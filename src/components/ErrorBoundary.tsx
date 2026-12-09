@@ -36,14 +36,14 @@ export class ErrorBoundary extends Component<Props, State> {
       }
 
       return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">Terjadi Kendala</h2>
-            <p className="text-sm text-slate-600 leading-relaxed">{friendly}</p>
+        <div className="min-h-screen bg-canvas flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-surface border border-line rounded-xl p-6 space-y-4">
+            <h2 className="text-lg font-semibold text-ink">Terjadi Kendala</h2>
+            <p className="text-sm text-ink-muted leading-relaxed">{friendly}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-4 py-2 text-sm font-medium text-white bg-teal-700 rounded-lg hover:bg-teal-800 transition-colors"
+              className="px-4 py-2 text-sm font-medium text-white bg-brand rounded-lg hover:bg-brand-hover transition-colors"
             >
               Muat Ulang Aplikasi
             </button>

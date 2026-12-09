@@ -380,3 +380,177 @@ export async function seedSampleFamilyData(ownerId: string, monthKey: string): P
     handleFirestoreError(error, OperationType.WRITE, 'transactions');
   }
 }
+
+export interface BillReminderInput {
+  title: string;
+  category: string;
+  amount: number;
+  dueDay: number;
+  remindDaysBefore: number;
+  fundingSourceId: string;
+  fundingSourceName: string;
+  isActive: boolean;
+  lastPaidMonth: string;
+}
+
+function sanitizeReminderInput(input: BillReminderInput) {
+  const amount = Math.min(Math.max(Number(input.amount) || 1, 1), SCHEMA_LIMITS.MAX_AMOUNT);
+  const dueDay = Math.min(Math.max(Math.round(Number(input.dueDay) || 1), 1), 31);
+  const remindDaysBefore = Math.min(
+    Math.max(Math.round(Number(input.remindDaysBefore) || 0), 0),
+    14,
+  );
+  const lastPaidMonth = SCHEMA_LIMITS.MONTH_PATTERN.test(input.lastPaidMonth)
+    ? input.lastPaidMonth
+    : '';
+  return {
+    title: clampText(input.title, SCHEMA_LIMITS.REMINDER_TITLE_MAX, 'Tagihan Rutin'),
+    category: clampText(input.category, SCHEMA_LIMITS.CATEGORY_MAX, 'Keperluan Rumah Tangga'),
+    amount,
+    dueDay,
+    remindDaysBefore,
+    fundingSourceId: input.fundingSourceId.trim().slice(0, 128),
+    fundingSourceName: clampText(input.fundingSourceName, SCHEMA_LIMITS.NAME_MAX, 'Kas Umum'),
+    isActive: Boolean(input.isActive),
+    lastPaidMonth,
+  };
+}
+
+export async function createBillReminder(
+  ownerId: string,
+  input: BillReminderInput,
+): Promise<void> {
+  const path = 'billReminders';
+  const safe = sanitizeReminderInput(input);
+  try {
+    await addDoc(collection(db, path), {
+      ownerId,
+      ...safe,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateBillReminder(
+  reminderId: string,
+  input: BillReminderInput,
+): Promise<void> {
+  const path = `billReminders/${reminderId}`;
+  const safe = sanitizeReminderInput(input);
+  try {
+    await updateDoc(doc(db, 'billReminders', reminderId), {
+      ...safe,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function setBillReminderPaidMonth(
+  reminderId: string,
+  lastPaidMonth: string,
+): Promise<void> {
+  const path = `billReminders/${reminderId}`;
+  const safeMonth = SCHEMA_LIMITS.MONTH_PATTERN.test(lastPaidMonth) ? lastPaidMonth : '';
+  try {
+    await updateDoc(doc(db, 'billReminders', reminderId), {
+      lastPaidMonth: safeMonth,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function toggleBillReminderActive(
+  reminderId: string,
+  isActive: boolean,
+): Promise<void> {
+  const path = `billReminders/${reminderId}`;
+  try {
+    await updateDoc(doc(db, 'billReminders', reminderId), {
+      isActive: Boolean(isActive),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeBillReminder(reminderId: string): Promise<void> {
+  const path = `billReminders/${reminderId}`;
+  try {
+    await deleteDoc(doc(db, 'billReminders', reminderId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function seedSampleReminders(
+  ownerId: string,
+  fundingSourceId: string,
+  fundingSourceName: string,
+): Promise<void> {
+  const batch = writeBatch(db);
+  const safeSourceId = fundingSourceId.trim().slice(0, 128);
+  const safeSourceName = clampText(fundingSourceName, SCHEMA_LIMITS.NAME_MAX, 'Kas Umum');
+
+  const presets = [
+    {
+      title: 'Angsuran KPR Rumah',
+      category: 'Angsuran Rumah',
+      amount: 4200000,
+      dueDay: 5,
+      remindDaysBefore: 3,
+    },
+    {
+      title: 'Token / Tagihan Listrik PLN',
+      category: 'Listrik',
+      amount: 650000,
+      dueDay: 15,
+      remindDaysBefore: 3,
+    },
+    {
+      title: 'Tagihan Internet & Wi-Fi Rumah',
+      category: 'Tagihan Internet',
+      amount: 420000,
+      dueDay: 20,
+      remindDaysBefore: 2,
+    },
+    {
+      title: 'Kiriman Bulanan Orang Tua',
+      category: 'Kasih Orang Tua',
+      amount: 1500000,
+      dueDay: 1,
+      remindDaysBefore: 2,
+    },
+  ];
+
+  for (const item of presets) {
+    const ref = doc(collection(db, 'billReminders'));
+    batch.set(ref, {
+      ownerId,
+      title: item.title,
+      category: item.category,
+      amount: item.amount,
+      dueDay: item.dueDay,
+      remindDaysBefore: item.remindDaysBefore,
+      fundingSourceId: safeSourceId,
+      fundingSourceName: safeSourceName,
+      isActive: true,
+      lastPaidMonth: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'billReminders');
+  }
+}

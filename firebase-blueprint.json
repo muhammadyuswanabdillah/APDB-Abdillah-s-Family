@@ -210,6 +210,89 @@
         }
       },
       "required": ["ownerId", "category", "monthlyLimit", "createdAt", "updatedAt"]
+    },
+    "BillReminder": {
+      "title": "BillReminder",
+      "description": "Jadwal pengingat tagihan dan pengeluaran rutin bulanan keluarga.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID pemilik pengingat",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Nama tagihan atau pengingat rutin",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "description": "Kategori pengeluaran terkait",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "amount": {
+          "type": "number",
+          "description": "Perkiraan nominal dalam Rupiah"
+        },
+        "dueDay": {
+          "type": "integer",
+          "description": "Tanggal jatuh tempo setiap bulan (1-31)"
+        },
+        "remindDaysBefore": {
+          "type": "integer",
+          "description": "Jumlah hari pengingat sebelum jatuh tempo (0-14)"
+        },
+        "fundingSourceId": {
+          "type": "string",
+          "description": "ID sumber dana default (atau string kosong)",
+          "maxLength": 128
+        },
+        "fundingSourceName": {
+          "type": "string",
+          "description": "Nama sumber dana default",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Status aktif pengingat"
+        },
+        "lastPaidMonth": {
+          "type": "string",
+          "description": "Bulan terakhir ditandai lunas format YYYY-MM atau string kosong",
+          "maxLength": 7,
+          "pattern": "^(\\d{4}-\\d{2})?$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu dibuat (serverTimestamp)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu diperbarui (serverTimestamp)"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "category",
+        "amount",
+        "dueDay",
+        "remindDaysBefore",
+        "fundingSourceId",
+        "fundingSourceName",
+        "isActive",
+        "lastPaidMonth",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -228,6 +311,10 @@
     "/categoryBudgets/{budgetId}": {
       "schema": { "$ref": "#/entities/CategoryBudget" },
       "description": "Target anggaran bulanan per kategori pengeluaran."
+    },
+    "/billReminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/BillReminder" },
+      "description": "Jadwal pengingat tagihan dan pengeluaran rutin bulanan keluarga."
     }
   }
 }

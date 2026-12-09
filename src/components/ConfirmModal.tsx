@@ -28,33 +28,33 @@ export function ConfirmModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-[2px] p-0 sm:p-4"
         >
           <motion.div
             initial={{ opacity: 0, y: 24, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.98 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="bg-white border border-slate-200 rounded-t-2xl sm:rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl"
+            className="bg-surface text-ink border border-line rounded-t-2xl sm:rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl"
           >
             <div className="flex items-start justify-between gap-4">
-              <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+              <h3 className="text-base font-semibold text-ink">{title}</h3>
               <button
                 type="button"
                 onClick={onCancel}
-                className="min-h-[40px] min-w-[40px] -mr-2 -mt-2 flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-lg transition-colors"
+                className="min-h-[40px] min-w-[40px] -mr-2 -mt-2 flex items-center justify-center text-ink-subtle hover:text-ink rounded-lg transition-colors"
                 aria-label="Tutup dialog"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-sm text-slate-600 leading-relaxed">{description}</p>
+            <p className="text-sm text-ink-muted leading-relaxed">{description}</p>
             <div className="pt-2 flex items-center justify-end gap-3">
               <button
                 type="button"
                 onClick={onCancel}
                 disabled={busy}
-                className="px-4 py-2.5 min-h-[44px] text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+                className="px-4 py-2.5 min-h-[44px] text-sm font-medium text-ink bg-surface border border-line rounded-lg hover:bg-surface-hover transition-colors"
               >
                 Batal
               </button>

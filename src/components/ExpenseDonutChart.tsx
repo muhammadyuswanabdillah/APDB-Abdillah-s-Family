@@ -61,7 +61,7 @@ export function ExpenseDonutChart({
             cy={size / 2}
             r={radius}
             fill="none"
-            stroke="#F1F5F9"
+            className="stroke-surface-muted"
             strokeWidth={strokeWidth}
           />
           {segments.map((seg, idx) => {
@@ -94,14 +94,14 @@ export function ExpenseDonutChart({
         </svg>
 
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 pointer-events-none">
-          <span className="text-[11px] font-medium text-slate-500 truncate max-w-[120px]">
+          <span className="text-[11px] font-medium text-ink-subtle truncate max-w-[120px]">
             {activeHover ? activeHover.category : 'Total Keluar'}
           </span>
-          <span className="text-sm font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+          <span className="text-sm font-bold font-mono tabular-nums text-ink mt-0.5">
             {formatRupiah(activeHover ? activeHover.spent : totalExpense)}
           </span>
           {activeHover && (
-            <span className="text-[11px] font-mono tabular-nums text-teal-700 mt-0.5">
+            <span className="text-[11px] font-mono tabular-nums text-brand-ink mt-0.5">
               {activeHover.share.toFixed(1)}%
             </span>
           )}
@@ -109,7 +109,7 @@ export function ExpenseDonutChart({
       </div>
 
       {activeItems.length === 0 ? (
-        <p className="text-xs text-slate-500 text-center sm:text-left">
+        <p className="text-xs text-ink-subtle text-center sm:text-left">
           Grafik proporsi akan muncul setelah ada pengeluaran tercatat pada bulan ini.
         </p>
       ) : (
@@ -124,7 +124,7 @@ export function ExpenseDonutChart({
                 onMouseLeave={() => setHoveredCategory(null)}
                 onClick={() => onSelectCategory(seg.category)}
                 className={`flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
-                  isHovered ? 'bg-slate-100' : 'hover:bg-slate-50'
+                  isHovered ? 'bg-surface-muted' : 'hover:bg-surface-hover'
                 }`}
               >
                 <span className="flex items-center gap-2 min-w-0">
@@ -133,18 +133,18 @@ export function ExpenseDonutChart({
                     style={{ backgroundColor: seg.color }}
                     aria-hidden="true"
                   />
-                  <span className="text-xs font-medium text-slate-700 truncate">
+                  <span className="text-xs font-medium text-ink-muted truncate">
                     {seg.category}
                   </span>
                 </span>
-                <span className="text-xs font-mono tabular-nums text-slate-500 shrink-0">
+                <span className="text-xs font-mono tabular-nums text-ink-subtle shrink-0">
                   {seg.share.toFixed(0)}%
                 </span>
               </button>
             );
           })}
           {segments.length > 5 && (
-            <p className="text-[11px] text-slate-400 px-2.5 pt-0.5">
+            <p className="text-[11px] text-ink-subtle px-2.5 pt-0.5">
               +{segments.length - 5} pos lainnya di daftar bawah
             </p>
           )}

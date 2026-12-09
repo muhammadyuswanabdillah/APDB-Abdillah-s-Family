@@ -48,4 +48,42 @@ export interface CategoryBudget {
   updatedAt?: Timestamp;
 }
 
-export type ActiveTab = 'overview' | 'ledger' | 'sources' | 'budgets' | 'sheets';
+export type ActiveTab = 'overview' | 'ledger' | 'sources' | 'reminders' | 'budgets' | 'sheets';
+
+export type ThemeId = 'emerald' | 'ocean' | 'sand' | 'midnight';
+export type LayoutMode = 'sidebar' | 'topnav' | 'compact';
+
+export interface BillReminder {
+  id: string;
+  ownerId: string;
+  title: string;
+  category: string;
+  amount: number;
+  dueDay: number; // 1-31
+  remindDaysBefore: number; // 0-14
+  fundingSourceId: string;
+  fundingSourceName: string;
+  isActive: boolean;
+  lastPaidMonth: string; // '' or YYYY-MM
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export type NotificationSeverity = 'urgent' | 'warning' | 'info';
+export type NotificationKind =
+  | 'reminder_overdue'
+  | 'reminder_due'
+  | 'budget_over'
+  | 'budget_warn'
+  | 'negative_balance';
+
+export interface AppNotification {
+  id: string;
+  severity: NotificationSeverity;
+  kind: NotificationKind;
+  title: string;
+  message: string;
+  amount?: number;
+  category?: string;
+  reminderId?: string;
+}

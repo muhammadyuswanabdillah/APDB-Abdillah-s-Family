@@ -35,8 +35,10 @@ export const SCHEMA_LIMITS = {
   DESCRIPTION_MAX: 160,
   CATEGORY_MAX: 60,
   MEMBER_MAX: 60,
+  REMINDER_TITLE_MAX: 80,
   MAX_AMOUNT: 100_000_000_000,
   DATE_PATTERN: /^\d{4}-\d{2}-\d{2}$/,
+  MONTH_PATTERN: /^\d{4}-\d{2}$/,
 } as const;
 
 export const EXPENSE_CATEGORY_COLORS: Record<string, string> = {

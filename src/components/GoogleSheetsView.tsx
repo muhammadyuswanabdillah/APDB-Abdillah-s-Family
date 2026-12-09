@@ -282,15 +282,15 @@ export function GoogleSheetsView({
   return (
     <div className="space-y-6">
       {/* Header / Authorization Banner */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <FileSpreadsheet className="w-5 h-5 text-teal-700 shrink-0" />
-            <h2 className="text-base font-semibold text-slate-900">
+            <FileSpreadsheet className="w-5 h-5 text-brand shrink-0" />
+            <h2 className="text-base font-semibold text-ink">
               Integrasi Laporan Google Sheets
             </h2>
           </div>
-          <p className="text-sm text-slate-600 leading-relaxed">
+          <p className="text-sm text-ink-muted leading-relaxed">
             Ekspor dan sinkronkan tab Ringkasan, Buku Kas, Sumber Dana, dan Anggaran ke file Google Sheets keluarga Anda.
           </p>
         </div>
@@ -300,7 +300,7 @@ export function GoogleSheetsView({
             type="button"
             onClick={handleAuthorizeSheets}
             disabled={authorizing}
-            className="inline-flex items-center justify-center gap-3 px-4 py-2.5 min-h-[44px] text-sm font-medium text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-3 px-4 py-2.5 min-h-[44px] text-sm font-medium text-ink bg-surface border border-line rounded-lg hover:bg-surface-hover disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
           >
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
               <path
@@ -323,7 +323,7 @@ export function GoogleSheetsView({
             <span>{authorizing ? 'Menghubungkan...' : 'Hubungkan Google Sheets'}</span>
           </button>
         ) : (
-          <div className="inline-flex items-center gap-2 text-xs font-medium text-emerald-700 shrink-0">
+          <div className="inline-flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-400 shrink-0">
             <CheckCircle2 className="w-4 h-4" />
             <span>Akses Google Sheets aktif</span>
           </div>
@@ -332,7 +332,7 @@ export function GoogleSheetsView({
 
       {statusMessage && (
         <div
-          className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl px-4 py-3 text-sm"
+          className="bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 rounded-xl px-4 py-3 text-sm"
           role="status"
         >
           {statusMessage}
@@ -341,7 +341,7 @@ export function GoogleSheetsView({
 
       {errorMessage && (
         <div
-          className="bg-red-50 border border-red-200 text-red-800 rounded-xl px-4 py-3 text-sm"
+          className="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200 rounded-xl px-4 py-3 text-sm"
           role="alert"
         >
           {errorMessage}
@@ -350,14 +350,14 @@ export function GoogleSheetsView({
 
       {/* Linked Spreadsheet Status Card */}
       {linkedSpreadsheetId ? (
-        <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5">
-          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+        <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-line-subtle pb-4">
             <div className="min-w-0 space-y-1">
-              <p className="text-xs font-medium text-slate-500">Spreadsheet Terhubung</p>
-              <h3 className="text-lg font-semibold text-slate-900 truncate">
+              <p className="text-xs font-medium text-ink-subtle">Spreadsheet Terhubung</p>
+              <h3 className="text-lg font-semibold text-ink truncate">
                 {metadata?.title || linkedSpreadsheetTitle || 'Spreadsheet Keluarga'}
               </h3>
-              <p className="text-xs text-slate-500 font-mono truncate">
+              <p className="text-xs text-ink-subtle font-mono truncate">
                 ID: {linkedSpreadsheetId}
                 {metadata?.sheetTitles.length
                   ? ` · Tab: ${metadata.sheetTitles.join(', ')}`
@@ -370,7 +370,7 @@ export function GoogleSheetsView({
                 href={sheetUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-medium text-ink bg-surface border border-line rounded-lg hover:bg-surface-hover transition-colors whitespace-nowrap"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>Buka di Google Sheets</span>
@@ -380,7 +380,7 @@ export function GoogleSheetsView({
                 type="button"
                 onClick={() => setConfirmSyncOpen(true)}
                 disabled={!hasToken || busyAction !== null}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 disabled:opacity-50 transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-brand rounded-lg hover:bg-brand-hover disabled:opacity-50 transition-colors whitespace-nowrap"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'sync' ? 'animate-spin' : ''}`} />
                 <span>
@@ -392,7 +392,7 @@ export function GoogleSheetsView({
                 type="button"
                 onClick={() => setConfirmUnlinkOpen(true)}
                 disabled={busyAction !== null}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[44px] text-xs font-medium text-slate-600 hover:text-red-600 rounded-lg transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[44px] text-xs font-medium text-ink-muted hover:text-red-600 dark:hover:text-red-400 rounded-lg transition-colors whitespace-nowrap"
               >
                 <Unlink className="w-3.5 h-3.5" />
                 <span>Putuskan</span>
@@ -404,8 +404,8 @@ export function GoogleSheetsView({
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Table2 className="w-4 h-4 text-slate-500" />
-                <span className="text-sm font-semibold text-slate-900">Pratinjau Isi Sheet</span>
+                <Table2 className="w-4 h-4 text-ink-subtle" />
+                <span className="text-sm font-semibold text-ink">Pratinjau Isi Sheet</span>
               </div>
 
               {hasToken && metadata && metadata.sheetTitles.length > 0 && (
@@ -414,7 +414,7 @@ export function GoogleSheetsView({
                     aria-label="Pilih tab Google Sheet"
                     value={selectedPreviewTab}
                     onChange={(e) => handleLoadPreview(e.target.value)}
-                    className="px-3 py-2 min-h-[44px] text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                    className="px-3 py-2 min-h-[44px] text-xs text-ink border border-line rounded-lg bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
                   >
                     {metadata.sheetTitles.map((tab) => (
                       <option key={tab} value={tab}>
@@ -426,7 +426,7 @@ export function GoogleSheetsView({
                     type="button"
                     onClick={() => handleLoadPreview(selectedPreviewTab)}
                     disabled={loadingPreview || !selectedPreviewTab}
-                    className="px-3.5 py-2 min-h-[44px] text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap"
+                    className="px-3.5 py-2 min-h-[44px] text-xs font-medium text-ink bg-surface-muted hover:opacity-90 rounded-lg transition-opacity whitespace-nowrap"
                   >
                     {loadingPreview ? 'Memuat...' : 'Muat Pratinjau'}
                   </button>
@@ -435,21 +435,21 @@ export function GoogleSheetsView({
             </div>
 
             {!hasToken ? (
-              <p className="text-xs text-slate-500 py-4">
+              <p className="text-xs text-ink-subtle py-4">
                 Klik tombol "Hubungkan Google Sheets" di atas untuk menyinkronkan atau melihat pratinjau langsung isi spreadsheet Anda.
               </p>
             ) : previewRows.length === 0 ? (
-              <p className="text-xs text-slate-500 py-4">
+              <p className="text-xs text-ink-subtle py-4">
                 Pilih tab lalu klik "Muat Pratinjau" untuk memeriksa isi baris di Google Sheets.
               </p>
             ) : (
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <div className="overflow-x-auto border border-line rounded-lg">
                 <table className="w-full text-left border-collapse text-xs">
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-line-subtle">
                     {previewRows.map((row, rowIdx) => (
-                      <tr key={rowIdx} className={rowIdx === 0 ? 'bg-slate-50 font-semibold' : ''}>
+                      <tr key={rowIdx} className={rowIdx === 0 ? 'bg-surface-hover font-semibold' : ''}>
                         {row.map((cell, cellIdx) => (
-                          <td key={cellIdx} className="py-2 px-3 text-slate-700 whitespace-nowrap">
+                          <td key={cellIdx} className="py-2 px-3 text-ink-muted whitespace-nowrap">
                             {cell}
                           </td>
                         ))}
@@ -464,18 +464,18 @@ export function GoogleSheetsView({
       ) : (
         /* Setup Options when no spreadsheet is linked */
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4">
+          <div className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-4">
             <div className="space-y-1">
-              <h3 className="text-base font-semibold text-slate-900">
+              <h3 className="text-base font-semibold text-ink">
                 1. Buat Spreadsheet Baru
               </h3>
-              <p className="text-xs text-slate-500 leading-relaxed">
+              <p className="text-xs text-ink-subtle leading-relaxed">
                 Otomatis membuat file baru di Google Drive Anda lengkap dengan tab Ringkasan, Buku Kas, Sumber Dana, dan Anggaran.
               </p>
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="new-sheet-title" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="new-sheet-title" className="block text-xs font-medium text-ink-muted">
                 Nama File Google Sheets
               </label>
               <input
@@ -484,7 +484,7 @@ export function GoogleSheetsView({
                 value={newSheetTitle}
                 onChange={(e) => setNewSheetTitle(e.target.value)}
                 maxLength={120}
-                className="w-full px-3 py-2.5 min-h-[44px] text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                className="w-full px-3 py-2.5 min-h-[44px] text-sm text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
               />
             </div>
 
@@ -492,7 +492,7 @@ export function GoogleSheetsView({
               type="button"
               onClick={handleCreateSpreadsheet}
               disabled={!hasToken || busyAction !== null}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium text-white bg-teal-700 rounded-lg hover:bg-teal-800 disabled:opacity-50 transition-colors"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium text-white bg-brand rounded-lg hover:bg-brand-hover disabled:opacity-50 transition-colors"
             >
               <Plus className="w-4 h-4" />
               <span>
@@ -501,18 +501,18 @@ export function GoogleSheetsView({
             </button>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4">
+          <div className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-4">
             <div className="space-y-1">
-              <h3 className="text-base font-semibold text-slate-900">
+              <h3 className="text-base font-semibold text-ink">
                 2. Hubungkan File yang Sudah Ada
               </h3>
-              <p className="text-xs text-slate-500 leading-relaxed">
+              <p className="text-xs text-ink-subtle leading-relaxed">
                 Tempel tautan (URL) atau ID Google Sheets yang sudah Anda miliki untuk dijadikan tujuan laporan rutin.
               </p>
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="existing-sheet-url" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="existing-sheet-url" className="block text-xs font-medium text-ink-muted">
                 URL atau ID Google Sheets
               </label>
               <input
@@ -521,7 +521,7 @@ export function GoogleSheetsView({
                 value={existingInput}
                 onChange={(e) => setExistingInput(e.target.value)}
                 placeholder="https://docs.google.com/spreadsheets/d/..."
-                className="w-full px-3 py-2.5 min-h-[44px] text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                className="w-full px-3 py-2.5 min-h-[44px] text-sm text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
               />
             </div>
 
@@ -529,7 +529,7 @@ export function GoogleSheetsView({
               type="button"
               onClick={handleLinkExistingSpreadsheet}
               disabled={!hasToken || busyAction !== null}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50 transition-colors"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium text-ink bg-surface border border-line rounded-lg hover:bg-surface-hover disabled:opacity-50 transition-colors"
             >
               <Link2 className="w-4 h-4" />
               <span>{busyAction === 'link' ? 'Memeriksa...' : 'Periksa & Hubungkan'}</span>

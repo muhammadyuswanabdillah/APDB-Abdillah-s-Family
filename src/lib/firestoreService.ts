@@ -1,5 +1,7 @@
 import {
   addDoc,
+  arrayRemove,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -12,7 +14,7 @@ import {
 import { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { getCurrentMonthKey, SCHEMA_LIMITS } from './constants';
-import { AccountType, TransactionType, UserProfile } from '../types/finance';
+import { AccountType, ChatMessageType, TransactionType, UserProfile } from '../types/finance';
 
 function clampText(value: string, maxLen: number, fallback: string): string {
   const trimmed = value.trim().slice(0, maxLen);
@@ -155,6 +157,47 @@ export async function removeTransaction(transactionId: string): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+export async function createTransactionsBatch(
+  ownerId: string,
+  items: TransactionInput[],
+): Promise<number> {
+  if (items.length === 0) return 0;
+  const CHUNK_SIZE = 400;
+  let totalWritten = 0;
+
+  for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+    const slice = items.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const input of slice) {
+      const amount = Math.min(Math.max(Number(input.amount) || 0, 1), SCHEMA_LIMITS.MAX_AMOUNT);
+      const transactionDate = SCHEMA_LIMITS.DATE_PATTERN.test(input.transactionDate)
+        ? input.transactionDate
+        : `${getCurrentMonthKey()}-01`;
+      const ref = doc(collection(db, 'transactions'));
+      batch.set(ref, {
+        ownerId,
+        type: input.type,
+        category: clampText(input.category, SCHEMA_LIMITS.CATEGORY_MAX, 'Lainnya'),
+        amount,
+        fundingSourceId: input.fundingSourceId.trim().slice(0, 128),
+        fundingSourceName: clampText(input.fundingSourceName, SCHEMA_LIMITS.NAME_MAX, 'Kas Umum'),
+        description: clampText(input.description, SCHEMA_LIMITS.DESCRIPTION_MAX, input.category),
+        transactionDate,
+        memberName: clampText(input.memberName, SCHEMA_LIMITS.MEMBER_MAX, 'Bersama'),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      totalWritten += 1;
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'transactions');
+    }
+  }
+  return totalWritten;
 }
 
 export interface FundingSourceInput {
@@ -552,5 +595,179 @@ export async function seedSampleReminders(
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'billReminders');
+  }
+}
+
+function generateShareableRoomCode(): string {
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const bytes = new Uint8Array(8);
+  window.crypto.getRandomValues(bytes);
+  let suffix = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    suffix += alphabet[bytes[i] % alphabet.length];
+  }
+  return `FAM-${suffix}`;
+}
+
+export async function createFamilyRoom(ownerId: string, name: string): Promise<string> {
+  const roomId = generateShareableRoomCode();
+  const path = `familyRooms/${roomId}`;
+  const safeName = clampText(name, 80, 'Obrolan Keluarga');
+  try {
+    await setDoc(doc(db, 'familyRooms', roomId), {
+      roomId,
+      name: safeName,
+      ownerId,
+      memberUids: [ownerId],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return roomId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function joinFamilyRoomByCode(uid: string, rawCode: string): Promise<string> {
+  const roomId = rawCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (roomId.length < 4 || roomId.length > 64) {
+    throw new Error('Format kode ruang tidak valid (minimal 4 karakter huruf/angka).');
+  }
+  const path = `familyRooms/${roomId}`;
+  try {
+    await updateDoc(doc(db, 'familyRooms', roomId), {
+      memberUids: arrayUnion(uid),
+      updatedAt: serverTimestamp(),
+    });
+    return roomId;
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === 'not-found') {
+      throw new Error('Kode ruang obrolan tidak ditemukan. Pastikan kode dari anggota keluarga sudah benar.');
+    }
+    if (code === 'permission-denied') {
+      throw new Error('Gagal bergabung: ruang penuh (maks. 15 akun) atau Anda sudah menjadi anggota ruang ini.');
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function renameFamilyRoom(roomId: string, newName: string): Promise<void> {
+  const path = `familyRooms/${roomId}`;
+  const safeName = clampText(newName, 80, 'Obrolan Keluarga');
+  try {
+    await updateDoc(doc(db, 'familyRooms', roomId), {
+      name: safeName,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function leaveFamilyRoom(roomId: string, uid: string): Promise<void> {
+  const path = `familyRooms/${roomId}`;
+  try {
+    await updateDoc(doc(db, 'familyRooms', roomId), {
+      memberUids: arrayRemove(uid),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteFamilyRoom(roomId: string): Promise<void> {
+  const path = `familyRooms/${roomId}`;
+  try {
+    await deleteDoc(doc(db, 'familyRooms', roomId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function sendFamilyChatMessage(params: {
+  roomId: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  messageType?: ChatMessageType;
+  sharedAmount?: number;
+  sharedCategory?: string;
+  memberUids?: string[];
+}): Promise<void> {
+  const path = `familyRooms/${params.roomId}/messages`;
+  const safeText = clampText(params.text, 800, '');
+  if (!safeText) return;
+  const safeSender = clampText(params.senderName, 60, 'Anggota Keluarga');
+  const messageType: ChatMessageType = params.messageType === 'tx_share' ? 'tx_share' : 'text';
+  const sharedAmount =
+    messageType === 'tx_share'
+      ? Math.min(Math.max(Number(params.sharedAmount) || 0, 0), SCHEMA_LIMITS.MAX_AMOUNT)
+      : 0;
+  const sharedCategory =
+    messageType === 'tx_share'
+      ? clampText(params.sharedCategory || 'Lainnya', SCHEMA_LIMITS.CATEGORY_MAX, 'Lainnya')
+      : '';
+
+  try {
+    const roomSnap = await getDoc(doc(db, 'familyRooms', params.roomId));
+    const serverMembers = roomSnap.exists()
+      ? ((roomSnap.data() as { memberUids?: unknown }).memberUids as unknown)
+      : null;
+    const rawMembers = Array.isArray(serverMembers)
+      ? serverMembers.filter((v): v is string => typeof v === 'string' && v.length > 0)
+      : Array.isArray(params.memberUids)
+        ? params.memberUids.filter((v): v is string => typeof v === 'string' && v.length > 0)
+        : [params.senderId];
+    const memberUids = rawMembers.includes(params.senderId)
+      ? rawMembers.slice(0, 15)
+      : [params.senderId, ...rawMembers].slice(0, 15);
+
+    await addDoc(collection(db, 'familyRooms', params.roomId, 'messages'), {
+      roomId: params.roomId,
+      senderId: params.senderId,
+      senderName: safeSender,
+      text: safeText,
+      messageType,
+      sharedAmount,
+      sharedCategory,
+      memberUids,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function syncOwnChatMessagesMembership(
+  roomId: string,
+  messageIds: string[],
+): Promise<void> {
+  if (!roomId || messageIds.length === 0) return;
+  const path = `familyRooms/${roomId}/messages`;
+  try {
+    const roomSnap = await getDoc(doc(db, 'familyRooms', roomId));
+    if (!roomSnap.exists()) return;
+    const serverMembers = (roomSnap.data() as { memberUids?: unknown }).memberUids;
+    if (!Array.isArray(serverMembers) || serverMembers.length === 0) return;
+    const batch = writeBatch(db);
+    for (const msgId of messageIds.slice(0, 50)) {
+      batch.update(doc(db, 'familyRooms', roomId, 'messages', msgId), {
+        memberUids: serverMembers,
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteFamilyChatMessage(roomId: string, messageId: string): Promise<void> {
+  const path = `familyRooms/${roomId}/messages/${messageId}`;
+  try {
+    await deleteDoc(doc(db, 'familyRooms', roomId, 'messages', messageId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

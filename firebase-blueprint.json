@@ -293,6 +293,115 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "FamilyChatRoom": {
+      "title": "FamilyChatRoom",
+      "description": "Ruang obrolan keluarga lintas akun Google untuk koordinasi kas dan tagihan.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "description": "Kode unik ruang obrolan",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Nama ruang obrolan keluarga",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID pembuat ruang obrolan",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Daftar UID anggota keluarga yang tergabung (maksimal 15 akun)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu dibuat (serverTimestamp)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu diperbarui (serverTimestamp)"
+        }
+      },
+      "required": ["roomId", "name", "ownerId", "memberUids", "createdAt", "updatedAt"]
+    },
+    "FamilyChatMessage": {
+      "title": "FamilyChatMessage",
+      "description": "Pesan obrolan real-time dalam ruang keluarga.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "description": "ID ruang obrolan induk",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderId": {
+          "type": "string",
+          "description": "UID pengirim pesan",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Nama tampilan pengirim pesan",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "text": {
+          "type": "string",
+          "description": "Isi pesan obrolan",
+          "minLength": 1,
+          "maxLength": 800
+        },
+        "messageType": {
+          "type": "string",
+          "description": "Jenis pesan (teks biasa atau bagikan catatan transaksi/tagihan)",
+          "enum": ["text", "tx_share"]
+        },
+        "sharedAmount": {
+          "type": "number",
+          "description": "Nominal transaksi yang dibagikan (0 jika teks biasa)"
+        },
+        "sharedCategory": {
+          "type": "string",
+          "description": "Kategori transaksi yang dibagikan (kosong jika teks biasa)",
+          "maxLength": 60
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Daftar UID anggota ruang yang berhak membaca pesan ini (maksimal 15 akun)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu kirim (serverTimestamp)"
+        }
+      },
+      "required": [
+        "roomId",
+        "senderId",
+        "senderName",
+        "text",
+        "messageType",
+        "sharedAmount",
+        "sharedCategory",
+        "memberUids",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -315,6 +424,14 @@
     "/billReminders/{reminderId}": {
       "schema": { "$ref": "#/entities/BillReminder" },
       "description": "Jadwal pengingat tagihan dan pengeluaran rutin bulanan keluarga."
+    },
+    "/familyRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/FamilyChatRoom" },
+      "description": "Ruang obrolan keluarga multi-akun."
+    },
+    "/familyRooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/FamilyChatMessage" },
+      "description": "Pesan real-time di dalam ruang obrolan keluarga."
     }
   }
 }

@@ -148,6 +148,55 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidFamilyChatRoom(data, roomId) {
+      return data.keys().hasAll(['roomId', 'name', 'ownerId', 'memberUids', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['roomId', 'name', 'ownerId', 'memberUids', 'createdAt', 'updatedAt'])
+        && isValidId(data.roomId)
+        && data.roomId == roomId
+        && data.roomId.size() >= 4
+        && data.roomId.size() <= 64
+        && isValidString(data.name, 1, 80)
+        && isValidId(data.ownerId)
+        && data.memberUids is list
+        && data.memberUids.size() >= 1
+        && data.memberUids.size() <= 15
+        && data.memberUids[0] is string
+        && isValidId(data.memberUids[0])
+        && data.ownerId in data.memberUids
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyChatMessage(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'senderId', 'senderName', 'text',
+          'messageType', 'sharedAmount', 'sharedCategory', 'memberUids', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'senderId', 'senderName', 'text',
+          'messageType', 'sharedAmount', 'sharedCategory', 'memberUids', 'createdAt'
+        ])
+        && isValidId(data.roomId)
+        && data.roomId == roomId
+        && isValidId(data.senderId)
+        && data.senderId == request.auth.uid
+        && isValidString(data.senderName, 1, 60)
+        && isValidString(data.text, 1, 800)
+        && data.messageType in ['text', 'tx_share']
+        && data.sharedAmount is number
+        && data.sharedAmount >= 0
+        && data.sharedAmount <= 100000000000
+        && data.sharedCategory is string
+        && data.sharedCategory.size() <= 60
+        && data.memberUids is list
+        && data.memberUids.size() >= 1
+        && data.memberUids.size() <= 15
+        && data.memberUids[0] is string
+        && isValidId(data.memberUids[0])
+        && request.auth.uid in data.memberUids
+        && data.createdAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
@@ -303,6 +352,104 @@ service cloud.firestore {
       allow delete: if isVerifiedUser()
         && isValidId(reminderId)
         && existing().ownerId == request.auth.uid;
+    }
+
+    match /familyRooms/{roomId} {
+      allow get: if isSignedIn()
+        && isValidId(roomId)
+        && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn()
+        && request.auth.uid in existing().memberUids;
+      allow create: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidFamilyChatRoom(incoming(), roomId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().memberUids.size() == 1
+        && incoming().memberUids[0] == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidFamilyChatRoom(incoming(), roomId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().roomId == existing().roomId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Join Room via roomId code (adds strictly self)
+          (
+            request.auth.uid != existing().ownerId
+            && !(request.auth.uid in existing().memberUids)
+            && incoming().name == existing().name
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && request.auth.uid in incoming().memberUids
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+          )
+          // Action: Leave Room (removes strictly self; owner uses delete)
+          || (
+            request.auth.uid != existing().ownerId
+            && request.auth.uid in existing().memberUids
+            && incoming().name == existing().name
+            && incoming().memberUids.size() == existing().memberUids.size() - 1
+            && existing().memberUids.hasAll(incoming().memberUids)
+            && !(request.auth.uid in incoming().memberUids)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+          )
+          // Action: Owner Rename Room
+          || (
+            existing().ownerId == request.auth.uid
+            && incoming().memberUids == existing().memberUids
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(roomId)
+        && existing().ownerId == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn()
+          && request.auth.uid in existing().memberUids;
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && isValidFamilyChatMessage(incoming(), roomId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/familyRooms/$(roomId))
+          && request.auth.uid in get(/databases/$(database)/documents/familyRooms/$(roomId)).data.memberUids
+          && incoming().memberUids == get(/databases/$(database)/documents/familyRooms/$(roomId)).data.memberUids;
+        allow update: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && isValidFamilyChatMessage(incoming(), roomId)
+          && existing().senderId == request.auth.uid
+          && incoming().roomId == existing().roomId
+          && incoming().senderId == existing().senderId
+          && incoming().senderName == existing().senderName
+          && incoming().text == existing().text
+          && incoming().messageType == existing().messageType
+          && incoming().sharedAmount == existing().sharedAmount
+          && incoming().sharedCategory == existing().sharedCategory
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids'])
+          && exists(/databases/$(database)/documents/familyRooms/$(roomId))
+          && request.auth.uid in get(/databases/$(database)/documents/familyRooms/$(roomId)).data.memberUids
+          && incoming().memberUids == get(/databases/$(database)/documents/familyRooms/$(roomId)).data.memberUids;
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && (
+            existing().senderId == request.auth.uid
+            || (
+              exists(/databases/$(database)/documents/familyRooms/$(roomId))
+              && get(/databases/$(database)/documents/familyRooms/$(roomId)).data.ownerId == request.auth.uid
+            )
+          );
+      }
     }
   }
 }

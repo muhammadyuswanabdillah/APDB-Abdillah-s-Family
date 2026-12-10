@@ -7,6 +7,7 @@
 4. **Strict Key & Type Enforcement**: No shadow/ghost fields allowed on `create` (`hasAll` + `hasOnly`) or `update` (`affectedKeys().hasOnly(...)`). All strings enforce strict min/max lengths matching `firebase-blueprint.json`.
 5. **Immutable Ownership & Creation Time**: `ownerId` (or `uid`) and `createdAt` can never be altered after creation. `createdAt` on create and `updatedAt` on create/update must equal `request.time`.
 6. **Valid Financial & Schedule Bounds**: `amount` in `transactions` and `billReminders` must be strictly `> 0` and `<= 100000000000`. `dueDay` must be integer `1..31`, `remindDaysBefore` integer `0..14`, and `lastPaidMonth` either `""` or `YYYY-MM`.
+7. **Multi-Account Chat Room Isolation & Membership Integrity**: Documents in `familyRooms/{roomId}` contain zero email PII and are readable/listable ONLY by authenticated users listed in `memberUids` (`size <= 15`). Non-members can only join by adding strictly their own `request.auth.uid` to `memberUids` (without removing existing members or changing `ownerId`/`name`). Messages under `familyRooms/{roomId}/messages/{messageId}` mirror the parent room's `memberUids` (enforced on `create`/`update` via parent `exists()` + `get()`), enforce `request.auth.uid in existing().memberUids` on `get`/`list`, and enforce `senderId == request.auth.uid` and `createdAt == request.time`.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must Return PERMISSION_DENIED)
 1. **Unauthenticated Transaction Create**: Create in `/transactions/tx1` with `request.auth == null`.
@@ -19,5 +20,5 @@
 8. **Orphaned / Cross-User Funding Source Link**: User A creates `/transactions/tx8` or `/billReminders/rem1` with `fundingSourceId: "userB_bank_id"`.
 9. **Path ID Poisoning**: Create `/fundingSources/invalid$id!with*badchars` (fails `isValidId`).
 10. **Immutable Field Tampering on Update**: Update `/billReminders/rem1` attempting to modify `createdAt` or `ownerId`.
-11. **Out-of-Bounds Reminder Schedule**: Create `/billReminders/rem2` with `dueDay: 45` or `remindDaysBefore: 99`.
-12. **Blanket List Scraping**: User A queries `collection(db, 'billReminders')` without `where('ownerId', '==', userA.uid)`.
+11. **Chat Membership Hijack / Mass Injection**: User B updates `/familyRooms/FAM-123` attempting to replace `memberUids`, remove `ownerId`, or add another UID beside `request.auth.uid`.
+12. **Unauthorized Chat Read / Sender Spoofing**: Non-member reads `/familyRooms/FAM-123/messages`, or Member B creates a message with `senderId: "userA"`.

@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { ArrowRight, BookOpen, ShieldCheck, Wallet } from 'lucide-react';
 import { signInWithGoogleSheets } from '../lib/firebase';
 import { EXPENSE_CATEGORIES } from '../lib/constants';
+import { getSavedBranding } from '../lib/preferences';
 
 function GoogleMark() {
   return (
@@ -30,6 +31,7 @@ function GoogleMark() {
 export function AuthGate() {
   const [signingIn, setSigningIn] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const branding = getSavedBranding();
 
   async function handleGoogleLogin() {
     setSigningIn(true);
@@ -49,7 +51,7 @@ export function AuthGate() {
       <header className="border-b border-line bg-surface">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
           <span className="text-lg font-bold tracking-tight text-ink whitespace-nowrap shrink-0">
-            Kas Keluarga
+            {branding.appName}
           </span>
           <button
             type="button"

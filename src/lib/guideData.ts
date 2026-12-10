@@ -899,6 +899,108 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       'Pemilik ruang dapat mengubah nama ruang atau menghapus ruang kapan saja, sedangkan anggota lain dapat keluar dari ruang kapan pun.',
     ],
   },
+  {
+    id: 'shared-family-ledger',
+    order: '32',
+    title: 'Buku Kas Bersama Real-Time Lintas Akun Google',
+    summary:
+      'Cara beberapa akun Google berbeda mencatat pemasukan dan pengeluaran ke dalam satu Buku Kas Bersama secara real-time.',
+    targetTab: 'collab',
+    targetLabel: 'Buka Keluarga & Akun',
+    steps: [
+      {
+        title: 'Buat atau gabung ke ruang grup keluarga',
+        detail:
+          'Buka menu "Keluarga & Akun" atau "Obrolan Akun". Jika belum memiliki ruang, buat ruang baru lalu bagikan kode FAM-... kepada akun Google anggota keluarga lain.',
+      },
+      {
+        title: 'Catat transaksi bersama atau salin transaksi bulan ini',
+        detail:
+          'Gunakan tombol "Catat ke Kas Bersama" untuk menambah catatan yang langsung tampil seketika di semua akun anggota ruang, atau klik "Salin Transaksi ... ke Bersama" untuk menyalin catatan bulan berjalan.',
+      },
+    ],
+    tips: [
+      'Pembuat catatan dapat mengubah atau menghapus catatannya sendiri, sedangkan pemilik ruang dapat membersihkan catatan di ruang tersebut.',
+    ],
+  },
+  {
+    id: 'whatsapp-telegram-hub',
+    order: '33',
+    title: 'Berbagi Notifikasi & Rekap ke WhatsApp & Bot Telegram',
+    summary:
+      'Cara mengirim pengingat tagihan jatuh tempo dan rekap keuangan bulanan ke WhatsApp pasangan dalam satu klik, atau menarik catatan dari Bot Telegram.',
+    targetTab: 'collab',
+    targetLabel: 'Buka Hub WhatsApp & Telegram',
+    steps: [
+      {
+        title: 'Kirim pengingat atau rekap 1-klik ke WhatsApp',
+        detail:
+          'Buka Pusat Notifikasi (ikon lonceng) lalu klik "Kirim ke WhatsApp", atau masuk ke menu "Keluarga & Akun" untuk mengirim ringkasan pemasukan/pengeluaran bulanan langsung ke nomor WA tujuan.',
+      },
+      {
+        title: 'Gunakan Bot Telegram /catat (Opsional)',
+        detail:
+          'Jika server sudah dikonfigurasi dengan TELEGRAM_BOT_TOKEN, isi Telegram Chat ID Anda di "Keluarga & Akun" untuk mengirim rekap atau menarik pesan "/catat ..." menjadi transaksi Buku Kas.',
+      },
+    ],
+    tips: [
+      'Simpan nomor WA pasangan dalam format 628... agar tautan "Kirim ke WhatsApp" langsung membuka obrolan tujuan tanpa perlu mencari kontak.',
+    ],
+  },
+  {
+    id: 'marketplace-text-bank-import',
+    order: '34',
+    title: 'Impor Mutasi Bank Indonesia, E-Wallet & Pesanan Shopee/Tokped',
+    summary:
+      'Cara mengimpor file CSV mutasi bank/e-wallet serta membaca rincian pesanan Shopee, Tokopedia, atau TikTok Shop lewat teks atau screenshot.',
+    targetTab: 'shopping',
+    targetLabel: 'Buka Belanja & Wishlist',
+    steps: [
+      {
+        title: 'Pilih preset Bank Indonesia atau Marketplace pada Impor CSV',
+        detail:
+          'Di menu "Buku Kas" klik "Impor CSV / Marketplace", lalu pilih preset Mutasi Bank (BCA/Mandiri/BRI/BNI), E-Wallet, atau Shopee/Tokopedia agar kolom Debit/Kredit (DB/CR) otomatis dikenali.',
+      },
+      {
+        title: 'Tempel teks pesanan atau scan screenshot checkout',
+        detail:
+          'Pindah ke tab "Tempel / Scan Pesanan Marketplace" (juga bisa diakses dari menu Belanja & Wishlist), tempel rincian email/order atau unggah screenshot checkout, lalu centang opsi auto-check Wishlist sebelum menyimpan.',
+      },
+    ],
+    tips: [
+      'Barang pada menu Belanja & Wishlist yang namanya cocok dengan rincian pesanan marketplace akan otomatis dicentang selesai.',
+    ],
+  },
+  {
+    id: 'split-bill-arisan',
+    order: '35',
+    title: 'Kalkulator Split Bill & Pengelola Arisan Keluarga',
+    summary:
+      'Cara membagi tagihan patungan makan/belanja, membuat piutang otomatis, serta mencatat iuran dan pemenang putaran arisan keluarga.',
+    targetTab: 'debts',
+    targetLabel: 'Buka Split Bill & Arisan',
+    steps: [
+      {
+        title: 'Buka tab Split Bill & Arisan di menu Hutang & Piutang',
+        detail:
+          'Masuk ke menu "Hutang & Piutang" lalu pilih tombol "Split Bill & Arisan" di bagian atas.',
+      },
+      {
+        title: 'Hitung Split Bill & jadikan Piutang otomatis',
+        detail:
+          'Masukkan total tagihan, pilih pembayar utama dan peserta, pilih bagi Rata atau Kustom, lalu klik "Kirim Tagihan ke WA" atau "Jadikan Piutang Otomatis".',
+      },
+      {
+        title: 'Kelola putaran Arisan Keluarga',
+        detail:
+          'Buat grup arisan, centang peserta yang sudah bayar, tandai pemenang putaran, dan klik "Catat Setoran ke Kas" untuk membukukan iuran ke Buku Kas.',
+      },
+    ],
+    tips: [
+      'Gunakan tombol "Putaran Berikutnya" setiap periode baru untuk mereset status pembayaran tanpa menghapus daftar peserta dan riwayat pemenang.',
+    ],
+  },
 ];
+
 
 

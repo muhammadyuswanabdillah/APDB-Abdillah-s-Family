@@ -197,6 +197,42 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidSharedLedgerEntry(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'authorId', 'authorName', 'type', 'category',
+          'amount', 'fundingSourceName', 'description', 'transactionDate',
+          'memberName', 'memberUids', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'authorId', 'authorName', 'type', 'category',
+          'amount', 'fundingSourceName', 'description', 'transactionDate',
+          'memberName', 'memberUids', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.roomId)
+        && data.roomId == roomId
+        && isValidId(data.authorId)
+        && data.authorId == request.auth.uid
+        && isValidString(data.authorName, 1, 60)
+        && data.type in ['income', 'expense']
+        && isValidString(data.category, 1, 60)
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 100000000000
+        && isValidString(data.fundingSourceName, 1, 60)
+        && isValidString(data.description, 1, 160)
+        && isValidString(data.transactionDate, 10, 10)
+        && data.transactionDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isValidString(data.memberName, 1, 60)
+        && data.memberUids is list
+        && data.memberUids.size() >= 1
+        && data.memberUids.size() <= 15
+        && data.memberUids[0] is string
+        && isValidId(data.memberUids[0])
+        && request.auth.uid in data.memberUids
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
@@ -444,6 +480,51 @@ service cloud.firestore {
           && isValidId(messageId)
           && (
             existing().senderId == request.auth.uid
+            || (
+              exists(/databases/$(database)/documents/familyRooms/$(roomId))
+              && get(/databases/$(database)/documents/familyRooms/$(roomId)).data.ownerId == request.auth.uid
+            )
+          );
+      }
+
+      match /ledger/{entryId} {
+        allow get: if isSignedIn()
+          && isValidId(roomId)
+          && isValidId(entryId)
+          && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn()
+          && request.auth.uid in existing().memberUids;
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(entryId)
+          && isValidSharedLedgerEntry(incoming(), roomId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/familyRooms/$(roomId))
+          && request.auth.uid in get(/databases/$(database)/documents/familyRooms/$(roomId)).data.memberUids
+          && incoming().memberUids == get(/databases/$(database)/documents/familyRooms/$(roomId)).data.memberUids;
+        allow update: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(entryId)
+          && isValidSharedLedgerEntry(incoming(), roomId)
+          && existing().authorId == request.auth.uid
+          && incoming().roomId == existing().roomId
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'category', 'amount', 'fundingSourceName',
+            'description', 'transactionDate', 'memberName',
+            'authorName', 'memberUids', 'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/familyRooms/$(roomId))
+          && request.auth.uid in get(/databases/$(database)/documents/familyRooms/$(roomId)).data.memberUids
+          && incoming().memberUids == get(/databases/$(database)/documents/familyRooms/$(roomId)).data.memberUids;
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(entryId)
+          && (
+            existing().authorId == request.auth.uid
             || (
               exists(/databases/$(database)/documents/familyRooms/$(roomId))
               && get(/databases/$(database)/documents/familyRooms/$(roomId)).data.ownerId == request.auth.uid

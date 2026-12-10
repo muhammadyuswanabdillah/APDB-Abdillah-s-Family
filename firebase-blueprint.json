@@ -402,6 +402,102 @@
         "memberUids",
         "createdAt"
       ]
+    },
+    "SharedLedgerEntry": {
+      "title": "SharedLedgerEntry",
+      "description": "Catatan transaksi buku kas bersama lintas akun Google dalam satu ruang keluarga.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "description": "ID ruang keluarga induk",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "description": "UID pembuat catatan bersama",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Nama akun pencatat",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "type": {
+          "type": "string",
+          "description": "Jenis transaksi bersama",
+          "enum": ["income", "expense"]
+        },
+        "category": {
+          "type": "string",
+          "description": "Kategori transaksi",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "amount": {
+          "type": "number",
+          "description": "Nominal transaksi dalam Rupiah"
+        },
+        "fundingSourceName": {
+          "type": "string",
+          "description": "Label sumber dana transaksi",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "description": "Keterangan transaksi",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "transactionDate": {
+          "type": "string",
+          "description": "Tanggal transaksi YYYY-MM-DD",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "memberName": {
+          "type": "string",
+          "description": "Anggota keluarga terkait",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Daftar UID anggota ruang keluarga (maksimal 15 akun)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu dibuat (serverTimestamp)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu diperbarui (serverTimestamp)"
+        }
+      },
+      "required": [
+        "roomId",
+        "authorId",
+        "authorName",
+        "type",
+        "category",
+        "amount",
+        "fundingSourceName",
+        "description",
+        "transactionDate",
+        "memberName",
+        "memberUids",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -432,6 +528,10 @@
     "/familyRooms/{roomId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/FamilyChatMessage" },
       "description": "Pesan real-time di dalam ruang obrolan keluarga."
+    },
+    "/familyRooms/{roomId}/ledger/{entryId}": {
+      "schema": { "$ref": "#/entities/SharedLedgerEntry" },
+      "description": "Catatan buku kas bersama real-time di dalam ruang keluarga."
     }
   }
 }

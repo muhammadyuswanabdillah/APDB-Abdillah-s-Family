@@ -3,7 +3,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import express, { NextFunction, Request, Response } from 'express';
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { GoogleGenAI, Type } from '@google/genai';
 import { WebSocket, WebSocketServer } from 'ws';
 
@@ -763,6 +764,483 @@ async function startServer() {
     }
   });
 
+  app.post('/api/parse-marketplace', async (req, res) => {
+    if (!req.is('application/json')) {
+      res.status(415).json({ error: 'Format permintaan harus berupa JSON.' });
+      return;
+    }
+
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({
+        error: 'Sesi login tidak valid. Silakan masuk ulang terlebih dahulu.',
+      });
+      return;
+    }
+
+    const userLimit = checkRateLimit(`ai_uid:${authUser.uid}`, 20, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu banyak permintaan AI dalam 1 menit. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'Layanan AI belum aktif karena GEMINI_API_KEY belum tersedia di Settings > Secrets.',
+      });
+      return;
+    }
+
+    const body = req.body as { rawText?: unknown; todayDate?: unknown; defaultMode?: unknown };
+    const rawText = typeof body?.rawText === 'string' ? body.rawText.trim() : '';
+    if (!rawText || rawText.length > 4000) {
+      res.status(400).json({
+        error: 'Tempel teks rincian pesanan/chat antara 1 hingga 4.000 karakter.',
+      });
+      return;
+    }
+
+    const todayDate =
+      typeof body?.todayDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.todayDate)
+        ? body.todayDate
+        : new Date().toISOString().slice(0, 10);
+    const defaultMode = body?.defaultMode === 'income' ? 'income' : 'expense';
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const prompt = [
+        `Tanggal hari ini: ${todayDate}. Mode bawaan: ${defaultMode}.`,
+        'Ekstrak data transaksi dari teks pesanan marketplace (Shopee, Tokopedia, TikTok Shop, Lazada, Blibli, Grab, Gojek) atau pesan WhatsApp/Telegram berikut:',
+        `"""${rawText.slice(0, 3800)}"""`,
+        `Jika pengeluaran, pilih kategori tepat dari: ${EXPENSE_CATEGORIES.join(', ')}.`,
+        `Jika pemasukan (misal pencairan saldo penjualan seller), pilih kategori tepat dari: ${INCOME_CATEGORIES.join(', ')}.`,
+        'Ekstrak daftar nama barang utama (maksimal 8 item) ke array items agar dapat dicocokkan dengan checklist belanja keluarga.',
+        'Nominal harus angka bulat Rupiah (total akhir pembayaran / transfer bersih). Tanggal format YYYY-MM-DD (gunakan tanggal hari ini jika tidak tertera).',
+      ].join(' ');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              type: { type: Type.STRING },
+              marketplace: { type: Type.STRING },
+              merchant: { type: Type.STRING },
+              category: { type: Type.STRING },
+              amount: { type: Type.INTEGER },
+              transactionDate: { type: Type.STRING },
+              description: { type: Type.STRING },
+              items: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+            },
+            required: [
+              'type',
+              'marketplace',
+              'merchant',
+              'category',
+              'amount',
+              'transactionDate',
+              'description',
+              'items',
+            ],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        type?: string;
+        marketplace?: string;
+        merchant?: string;
+        category?: string;
+        amount?: number;
+        transactionDate?: string;
+        description?: string;
+        items?: string[];
+      };
+
+      const txType = parsed.type === 'income' ? 'income' : 'expense';
+      const validCats: readonly string[] =
+        txType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+      const matchedCategory = validCats.includes(parsed.category || '')
+        ? (parsed.category as string)
+        : validCats[0];
+      const safeAmount = Math.max(0, Math.min(100_000_000_000, Math.round(Number(parsed.amount) || 0)));
+      const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(parsed.transactionDate || '')
+        ? (parsed.transactionDate as string)
+        : todayDate;
+
+      res.json({
+        type: txType,
+        marketplace: String(parsed.marketplace || 'Marketplace').slice(0, 40),
+        merchant: String(parsed.merchant || '').slice(0, 60),
+        category: matchedCategory,
+        amount: safeAmount,
+        transactionDate: safeDate,
+        description: String(parsed.description || 'Belanja Marketplace').slice(0, 140),
+        items: Array.isArray(parsed.items)
+          ? parsed.items.slice(0, 8).map((x) => String(x).trim().slice(0, 80)).filter(Boolean)
+          : [],
+      });
+    } catch {
+      res.status(500).json({
+        error: 'Gagal mengekstrak teks pesanan marketplace. Pastikan rincian nominal dan barang terlihat jelas.',
+      });
+    }
+  });
+
+  app.get('/api/messaging/status', async (req, res) => {
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({
+        error: 'Sesi login tidak valid. Silakan masuk ulang terlebih dahulu.',
+      });
+      return;
+    }
+    const telegramReady = Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim());
+    const whatsappReady = Boolean(
+      process.env.WHATSAPP_CLOUD_TOKEN?.trim() && process.env.WHATSAPP_PHONE_NUMBER_ID?.trim(),
+    );
+    res.json({ telegramReady, whatsappReady });
+  });
+
+  app.post('/api/messaging/telegram-send', async (req, res) => {
+    if (!req.is('application/json')) {
+      res.status(415).json({ error: 'Format permintaan harus berupa JSON.' });
+      return;
+    }
+
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({ error: 'Sesi login tidak valid.' });
+      return;
+    }
+
+    const userLimit = checkRateLimit(`msg_uid:${authUser.uid}`, 15, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu banyak pengiriman pesan. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+
+    const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    if (!botToken) {
+      res.status(503).json({
+        error: 'TELEGRAM_BOT_TOKEN belum diatur di Settings > Secrets.',
+      });
+      return;
+    }
+
+    const body = req.body as { chatId?: unknown; text?: unknown };
+    const chatId = typeof body?.chatId === 'string' ? body.chatId.trim() : '';
+    const text = typeof body?.text === 'string' ? body.text.trim() : '';
+
+    if (!/^-?\d{5,20}$/.test(chatId)) {
+      res.status(400).json({ error: 'Chat ID Telegram tidak valid (harus berupa angka, mis. 123456789).' });
+      return;
+    }
+    if (!text || text.length > 2000) {
+      res.status(400).json({ error: 'Panjang pesan harus antara 1 hingga 2.000 karakter.' });
+      return;
+    }
+
+    try {
+      const tgRes = await fetch(
+        `https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text,
+            disable_web_page_preview: true,
+          }),
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+      const tgPayload = (await tgRes.json()) as { ok?: boolean; description?: string };
+      if (!tgRes.ok || !tgPayload.ok) {
+        res.status(502).json({
+          error: `Telegram menolak pengiriman (${String(tgPayload.description || tgRes.status).slice(0, 120)}).`,
+        });
+        return;
+      }
+      res.json({ ok: true });
+    } catch {
+      res.status(502).json({ error: 'Gagal menghubungi server Telegram. Coba lagi sebentar.' });
+    }
+  });
+
+  app.post('/api/messaging/telegram-sync', async (req, res) => {
+    if (!req.is('application/json')) {
+      res.status(415).json({ error: 'Format permintaan harus berupa JSON.' });
+      return;
+    }
+
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({ error: 'Sesi login tidak valid.' });
+      return;
+    }
+
+    const userLimit = checkRateLimit(`msg_uid:${authUser.uid}`, 15, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu banyak sinkronisasi Telegram. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+
+    const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    if (!botToken) {
+      res.status(503).json({
+        error: 'TELEGRAM_BOT_TOKEN belum diatur di Settings > Secrets.',
+      });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY belum tersedia untuk membaca catatan chat Telegram.',
+      });
+      return;
+    }
+
+    const body = req.body as { chatId?: unknown; todayDate?: unknown };
+    const filterChatId = typeof body?.chatId === 'string' ? body.chatId.trim() : '';
+    if (filterChatId && !/^-?\d{5,20}$/.test(filterChatId)) {
+      res.status(400).json({ error: 'Format Chat ID Telegram tidak valid.' });
+      return;
+    }
+    const todayDate =
+      typeof body?.todayDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.todayDate)
+        ? body.todayDate
+        : new Date().toISOString().slice(0, 10);
+
+    try {
+      const tgRes = await fetch(
+        `https://api.telegram.org/bot${encodeURIComponent(botToken)}/getUpdates?limit=25&allowed_updates=%5B%22message%22%5D`,
+        { signal: AbortSignal.timeout(8000) },
+      );
+      if (!tgRes.ok) {
+        res.status(502).json({ error: 'Gagal mengambil pesan terbaru dari Bot Telegram.' });
+        return;
+      }
+      const tgJson = (await tgRes.json()) as {
+        ok?: boolean;
+        result?: Array<{
+          update_id?: number;
+          message?: {
+            text?: string;
+            date?: number;
+            chat?: { id?: number | string };
+            from?: { first_name?: string; username?: string };
+          };
+        }>;
+      };
+      const updates = Array.isArray(tgJson.result) ? tgJson.result : [];
+      const candidateMessages = updates
+        .filter((u) => {
+          const msg = u.message;
+          if (!msg?.text || msg.text.startsWith('/start')) return false;
+          if (filterChatId && String(msg.chat?.id ?? '') !== filterChatId) return false;
+          return true;
+        })
+        .slice(-10)
+        .map((u) => {
+          const msg = u.message!;
+          const msgDate = msg.date
+            ? new Date(msg.date * 1000).toISOString().slice(0, 10)
+            : todayDate;
+          return {
+            updateId: Number(u.update_id) || 0,
+            chatId: String(msg.chat?.id ?? ''),
+            senderName: String(msg.from?.first_name || msg.from?.username || 'Telegram').slice(0, 40),
+            rawText: msg.text!.replace(/^\/catat(@\S+)?\s*/i, '').trim().slice(0, 300),
+            dateHint: msgDate,
+          };
+        })
+        .filter((m) => m.rawText.length > 0);
+
+      if (candidateMessages.length === 0) {
+        res.json({ drafts: [] });
+        return;
+      }
+
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const prompt = [
+        `Tanggal hari ini: ${todayDate}.`,
+        'Ubah daftar pesan catatan kas Telegram berikut menjadi JSON array transaksi. Abaikan pesan yang tidak mengandung nominal atau transaksi (set amount = 0 untuk diabaikan).',
+        `Kategori pengeluaran valid: ${EXPENSE_CATEGORIES.join(', ')}.`,
+        `Kategori pemasukan valid: ${INCOME_CATEGORIES.join(', ')}.`,
+        `Daftar pesan: ${JSON.stringify(candidateMessages)}`,
+      ].join(' ');
+
+      const aiRes = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                updateId: { type: Type.INTEGER },
+                type: { type: Type.STRING },
+                category: { type: Type.STRING },
+                amount: { type: Type.INTEGER },
+                transactionDate: { type: Type.STRING },
+                description: { type: Type.STRING },
+              },
+              required: ['updateId', 'type', 'category', 'amount', 'transactionDate', 'description'],
+            },
+          },
+        },
+      });
+
+      const parsedArr = JSON.parse((aiRes.text ?? '[]').trim()) as Array<{
+        updateId?: number;
+        type?: string;
+        category?: string;
+        amount?: number;
+        transactionDate?: string;
+        description?: string;
+      }>;
+
+      const byUpdateId = new Map(candidateMessages.map((m) => [m.updateId, m]));
+      const drafts = (Array.isArray(parsedArr) ? parsedArr : [])
+        .map((item) => {
+          const orig = byUpdateId.get(Number(item.updateId) || 0);
+          if (!orig) return null;
+          const amount = Math.max(0, Math.min(100_000_000_000, Math.round(Number(item.amount) || 0)));
+          if (amount <= 0) return null;
+          const txType = item.type === 'income' ? 'income' : 'expense';
+          const validCats: readonly string[] =
+            txType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+          const category = validCats.includes(item.category || '')
+            ? (item.category as string)
+            : validCats[0];
+          const transactionDate = /^\d{4}-\d{2}-\d{2}$/.test(item.transactionDate || '')
+            ? (item.transactionDate as string)
+            : orig.dateHint;
+          return {
+            updateId: orig.updateId,
+            chatId: orig.chatId,
+            senderName: orig.senderName,
+            rawText: orig.rawText,
+            type: txType,
+            category,
+            amount,
+            transactionDate,
+            description: String(item.description || orig.rawText).slice(0, 140),
+          };
+        })
+        .filter(Boolean);
+
+      res.json({ drafts });
+    } catch {
+      res.status(500).json({ error: 'Gagal menyinkronkan pesan dari Bot Telegram.' });
+    }
+  });
+
+  app.post('/api/messaging/whatsapp-send', async (req, res) => {
+    if (!req.is('application/json')) {
+      res.status(415).json({ error: 'Format permintaan harus berupa JSON.' });
+      return;
+    }
+
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({ error: 'Sesi login tidak valid.' });
+      return;
+    }
+
+    const userLimit = checkRateLimit(`msg_uid:${authUser.uid}`, 15, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu banyak pengiriman pesan WhatsApp. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+
+    const waToken = process.env.WHATSAPP_CLOUD_TOKEN?.trim();
+    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
+    if (!waToken || !phoneNumberId || !/^\d{5,30}$/.test(phoneNumberId)) {
+      res.status(503).json({
+        error: 'WHATSAPP_CLOUD_TOKEN atau WHATSAPP_PHONE_NUMBER_ID belum diatur di Settings > Secrets.',
+      });
+      return;
+    }
+
+    const body = req.body as { phone?: unknown; text?: unknown };
+    const rawPhone = typeof body?.phone === 'string' ? body.phone.replace(/[^\d]/g, '') : '';
+    const normalizedPhone = rawPhone.startsWith('0') ? `62${rawPhone.slice(1)}` : rawPhone;
+    const text = typeof body?.text === 'string' ? body.text.trim() : '';
+
+    if (!/^\d{9,16}$/.test(normalizedPhone)) {
+      res.status(400).json({ error: 'Nomor WhatsApp tujuan tidak valid (gunakan awalan 628...).' });
+      return;
+    }
+    if (!text || text.length > 2000) {
+      res.status(400).json({ error: 'Panjang pesan harus antara 1 hingga 2.000 karakter.' });
+      return;
+    }
+
+    try {
+      const waRes = await fetch(
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}/messages`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${waToken}`,
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: normalizedPhone,
+            type: 'text',
+            text: { body: text },
+          }),
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+      if (!waRes.ok) {
+        const errPayload = (await waRes.json().catch(() => ({}))) as {
+          error?: { message?: string };
+        };
+        res.status(502).json({
+          error: `WhatsApp Cloud API menolak pengiriman (${String(errPayload.error?.message || waRes.status).slice(0, 120)}).`,
+        });
+        return;
+      }
+      res.json({ ok: true });
+    } catch {
+      res.status(502).json({ error: 'Gagal menghubungi WhatsApp Cloud API. Coba lagi sebentar.' });
+    }
+  });
+
   const server = http.createServer(app);
 
   interface ChatWsClient {
@@ -957,7 +1435,11 @@ async function startServer() {
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
-    app.get('/{*splat}', (_req, res) => {
+    app.use((req, res, next) => {
+      if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

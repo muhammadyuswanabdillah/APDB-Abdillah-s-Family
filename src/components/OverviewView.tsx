@@ -24,6 +24,7 @@ import {
 } from '../types/finance';
 import { AnimatedRupiah } from './AnimatedRupiah';
 import { ExpenseDonutChart } from './ExpenseDonutChart';
+import { MarketplaceQuickGrid } from './MarketplaceMenu';
 import { SlideshowBanner } from './SlideshowBanner';
 
 interface OverviewViewProps {
@@ -38,6 +39,7 @@ interface OverviewViewProps {
   reminders: BillReminder[];
   seeding: boolean;
   bannerSettings: BannerSettings;
+  activeNotifCount?: number;
   onSeedSample: () => void;
   onOpenNewTransaction: (type?: TransactionType) => void;
   onOpenNewSource: () => void;
@@ -47,6 +49,8 @@ interface OverviewViewProps {
   onNavigateLedgerCategory: (category: string) => void;
   onNavigateTab: (tab: ActiveTab) => void;
   onOpenBannerSettings: () => void;
+  onOpenImportMarketplace?: () => void;
+  onOpenAllMenus?: () => void;
 }
 
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
@@ -63,6 +67,7 @@ export function OverviewView({
   reminders,
   seeding,
   bannerSettings,
+  activeNotifCount = 0,
   onSeedSample,
   onOpenNewTransaction,
   onOpenNewSource,
@@ -72,6 +77,8 @@ export function OverviewView({
   onNavigateLedgerCategory,
   onNavigateTab,
   onOpenBannerSettings,
+  onOpenImportMarketplace,
+  onOpenAllMenus,
 }: OverviewViewProps) {
   const monthIncomeTx = monthTransactions.filter((t) => t.type === 'income');
   const monthExpenseTx = monthTransactions.filter((t) => t.type === 'expense');
@@ -597,6 +604,18 @@ export function OverviewView({
         settings={bannerSettings}
         onNavigateTab={onNavigateTab}
         onOpenBannerSettings={onOpenBannerSettings}
+      />
+
+      {/* Marketplace Quick Icon Grid (Mobile & Tablet only) */}
+      <MarketplaceQuickGrid
+        activeTab="overview"
+        activeNotifCount={activeNotifCount}
+        hasTransfers={fundingSources.length >= 2}
+        onNavigateTab={onNavigateTab}
+        onOpenNewTransaction={onOpenNewTransaction}
+        onOpenTransfer={onOpenTransfer}
+        onOpenImportMarketplace={onOpenImportMarketplace}
+        onOpenAllMenus={() => (onOpenAllMenus ? onOpenAllMenus() : onNavigateTab('ledger'))}
       />
 
       {/* 4-Column KPI Strip with Focal Balance Card */}

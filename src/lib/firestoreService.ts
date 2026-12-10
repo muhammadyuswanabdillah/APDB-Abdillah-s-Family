@@ -771,3 +771,169 @@ export async function deleteFamilyChatMessage(roomId: string, messageId: string)
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+export interface SharedLedgerInput {
+  type: TransactionType;
+  category: string;
+  amount: number;
+  fundingSourceName: string;
+  description: string;
+  transactionDate: string;
+  memberName: string;
+}
+
+async function resolveAuthoritativeRoomMembers(
+  roomId: string,
+  fallbackUid: string,
+): Promise<string[]> {
+  const roomSnap = await getDoc(doc(db, 'familyRooms', roomId));
+  if (!roomSnap.exists()) {
+    throw new Error('Ruang keluarga tidak ditemukan.');
+  }
+  const serverMembers = (roomSnap.data() as { memberUids?: unknown }).memberUids;
+  if (!Array.isArray(serverMembers) || serverMembers.length === 0) {
+    return [fallbackUid];
+  }
+  return serverMembers.filter((v): v is string => typeof v === 'string' && v.length > 0);
+}
+
+export async function addSharedLedgerEntry(
+  roomId: string,
+  authorId: string,
+  authorName: string,
+  input: SharedLedgerInput,
+): Promise<void> {
+  const path = `familyRooms/${roomId}/ledger`;
+  const amount = Math.min(Math.max(Number(input.amount) || 1, 1), SCHEMA_LIMITS.MAX_AMOUNT);
+  const transactionDate = SCHEMA_LIMITS.DATE_PATTERN.test(input.transactionDate)
+    ? input.transactionDate
+    : `${getCurrentMonthKey()}-01`;
+
+  try {
+    const memberUids = await resolveAuthoritativeRoomMembers(roomId, authorId);
+    await addDoc(collection(db, 'familyRooms', roomId, 'ledger'), {
+      roomId,
+      authorId,
+      authorName: clampText(authorName, 60, 'Anggota Keluarga'),
+      type: input.type,
+      category: clampText(input.category, SCHEMA_LIMITS.CATEGORY_MAX, 'Lainnya'),
+      amount,
+      fundingSourceName: clampText(input.fundingSourceName, SCHEMA_LIMITS.NAME_MAX, 'Kas Bersama'),
+      description: clampText(input.description, SCHEMA_LIMITS.DESCRIPTION_MAX, input.category),
+      transactionDate,
+      memberName: clampText(input.memberName, SCHEMA_LIMITS.MEMBER_MAX, authorName || 'Bersama'),
+      memberUids,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function addSharedLedgerBatch(
+  roomId: string,
+  authorId: string,
+  authorName: string,
+  inputs: SharedLedgerInput[],
+): Promise<number> {
+  if (inputs.length === 0) return 0;
+  const path = `familyRooms/${roomId}/ledger`;
+  try {
+    const memberUids = await resolveAuthoritativeRoomMembers(roomId, authorId);
+    const slice = inputs.slice(0, 100);
+    const batch = writeBatch(db);
+    for (const input of slice) {
+      const amount = Math.min(Math.max(Number(input.amount) || 1, 1), SCHEMA_LIMITS.MAX_AMOUNT);
+      const transactionDate = SCHEMA_LIMITS.DATE_PATTERN.test(input.transactionDate)
+        ? input.transactionDate
+        : `${getCurrentMonthKey()}-01`;
+      const ref = doc(collection(db, 'familyRooms', roomId, 'ledger'));
+      batch.set(ref, {
+        roomId,
+        authorId,
+        authorName: clampText(authorName, 60, 'Anggota Keluarga'),
+        type: input.type,
+        category: clampText(input.category, SCHEMA_LIMITS.CATEGORY_MAX, 'Lainnya'),
+        amount,
+        fundingSourceName: clampText(input.fundingSourceName, SCHEMA_LIMITS.NAME_MAX, 'Kas Bersama'),
+        description: clampText(input.description, SCHEMA_LIMITS.DESCRIPTION_MAX, input.category),
+        transactionDate,
+        memberName: clampText(input.memberName, SCHEMA_LIMITS.MEMBER_MAX, authorName || 'Bersama'),
+        memberUids,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return slice.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function updateSharedLedgerEntry(
+  roomId: string,
+  entryId: string,
+  authorId: string,
+  authorName: string,
+  input: SharedLedgerInput,
+): Promise<void> {
+  const path = `familyRooms/${roomId}/ledger/${entryId}`;
+  const amount = Math.min(Math.max(Number(input.amount) || 1, 1), SCHEMA_LIMITS.MAX_AMOUNT);
+  const transactionDate = SCHEMA_LIMITS.DATE_PATTERN.test(input.transactionDate)
+    ? input.transactionDate
+    : `${getCurrentMonthKey()}-01`;
+
+  try {
+    const memberUids = await resolveAuthoritativeRoomMembers(roomId, authorId);
+    await updateDoc(doc(db, 'familyRooms', roomId, 'ledger', entryId), {
+      type: input.type,
+      category: clampText(input.category, SCHEMA_LIMITS.CATEGORY_MAX, 'Lainnya'),
+      amount,
+      fundingSourceName: clampText(input.fundingSourceName, SCHEMA_LIMITS.NAME_MAX, 'Kas Bersama'),
+      description: clampText(input.description, SCHEMA_LIMITS.DESCRIPTION_MAX, input.category),
+      transactionDate,
+      memberName: clampText(input.memberName, SCHEMA_LIMITS.MEMBER_MAX, authorName || 'Bersama'),
+      authorName: clampText(authorName, 60, 'Anggota Keluarga'),
+      memberUids,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function syncOwnSharedLedgerMembership(
+  roomId: string,
+  entryIds: string[],
+): Promise<void> {
+  if (!roomId || entryIds.length === 0) return;
+  const path = `familyRooms/${roomId}/ledger`;
+  try {
+    const roomSnap = await getDoc(doc(db, 'familyRooms', roomId));
+    if (!roomSnap.exists()) return;
+    const serverMembers = (roomSnap.data() as { memberUids?: unknown }).memberUids;
+    if (!Array.isArray(serverMembers) || serverMembers.length === 0) return;
+    const batch = writeBatch(db);
+    for (const id of entryIds.slice(0, 50)) {
+      batch.update(doc(db, 'familyRooms', roomId, 'ledger', id), {
+        memberUids: serverMembers,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteSharedLedgerEntry(roomId: string, entryId: string): Promise<void> {
+  const path = `familyRooms/${roomId}/ledger/${entryId}`;
+  try {
+    await deleteDoc(doc(db, 'familyRooms', roomId, 'ledger', entryId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

@@ -329,3 +329,38 @@ export interface ChatPresenceUser {
   displayName: string;
 }
 
+export interface SharedLedgerEntry {
+  id: string;
+  roomId: string;
+  authorId: string;
+  authorName: string;
+  type: TransactionType;
+  category: string;
+  amount: number;
+  fundingSourceName: string;
+  description: string;
+  transactionDate: string; // YYYY-MM-DD
+  memberName: string;
+  memberUids: string[];
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface ArisanParticipant {
+  id: string;
+  name: string;
+  paidCurrentRound: boolean;
+  hasWon: boolean;
+}
+
+export interface ArisanGroup {
+  id: string;
+  title: string;
+  amountPerMember: number;
+  roundNumber: number;
+  dueDay: number;
+  participants: ArisanParticipant[];
+  notes: string;
+  createdAt: string;
+}
+

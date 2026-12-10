@@ -1,10 +1,12 @@
-import { ChangeEvent, useMemo, useState } from 'react';
+import { ChangeEvent, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, FileSpreadsheet, Upload, X } from 'lucide-react';
+import { Check, FileSpreadsheet, Loader2, ScanLine, ShoppingBag, Upload, Wand2, X } from 'lucide-react';
+import { auth } from '../lib/firebase';
 import {
   autoDetectColumns,
   buildDraftsFromCsv,
   CsvColumnMapping,
+  CsvImportPreset,
   ImportedTransactionDraft,
   ParsedCsvData,
   parseCsvText,
@@ -12,6 +14,7 @@ import {
 import {
   EXPENSE_CATEGORIES,
   formatRupiah,
+  getTodayDateString,
   INCOME_CATEGORIES,
 } from '../lib/constants';
 import { TransactionInput } from '../lib/firestoreService';
@@ -19,31 +22,81 @@ import { FundingSource, TransactionType } from '../types/finance';
 
 interface ImportModalProps {
   open: boolean;
+  initialTab?: 'csv' | 'marketplace';
   fundingSources: FundingSource[];
   memberOptions: string[];
   onImportBatch: (items: TransactionInput[]) => Promise<number>;
+  onAutoCheckShoppingItems?: (itemNames: string[]) => number;
   onClose: () => void;
 }
 
+interface ParsedMarketplaceDraft {
+  type: TransactionType;
+  marketplace: string;
+  merchant: string;
+  category: string;
+  amount: number;
+  transactionDate: string;
+  description: string;
+  items: string[];
+}
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('Gagal membaca file gambar.'));
+    };
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+const PRESET_LABELS: Array<{ id: CsvImportPreset; label: string }> = [
+  { id: 'auto', label: 'Deteksi Otomatis' },
+  { id: 'bank_indonesia', label: 'Mutasi Bank (BCA/Mandiri/BRI/BNI)' },
+  { id: 'ewallet_id', label: 'E-Wallet (GoPay/OVO/DANA)' },
+  { id: 'marketplace_expense', label: 'Belanja Marketplace (Shopee/Tokped)' },
+  { id: 'marketplace_income', label: 'Pencairan Seller Toko (Omzet)' },
+];
+
 export function ImportModal({
   open,
+  initialTab = 'csv',
   fundingSources,
   memberOptions,
   onImportBatch,
+  onAutoCheckShoppingItems,
   onClose,
 }: ImportModalProps) {
+  const [activeMode, setActiveMode] = useState<'csv' | 'marketplace'>(initialTab);
+
+  useEffect(() => {
+    if (open) {
+      setActiveMode(initialTab);
+      setErrorMsg(null);
+      setSuccessMsg(null);
+    }
+  }, [open, initialTab]);
+
+  // CSV states
   const [fileName, setFileName] = useState('');
   const [parsed, setParsed] = useState<ParsedCsvData | null>(null);
   const [mapping, setMapping] = useState<CsvColumnMapping | null>(null);
-  const [sourcePresetMode, setSourcePresetMode] = useState<
-    'auto' | 'marketplace_expense' | 'marketplace_income'
-  >('auto');
+  const [sourcePresetMode, setSourcePresetMode] = useState<CsvImportPreset>('auto');
   const [drafts, setDrafts] = useState<ImportedTransactionDraft[]>([]);
   const [targetSourceId, setTargetSourceId] = useState('');
   const [defaultMember, setDefaultMember] = useState('Bersama');
   const [importing, setImporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Marketplace order text / screenshot states
+  const [orderRawText, setOrderRawText] = useState('');
+  const [orderParsing, setOrderParsing] = useState(false);
+  const [orderDraft, setOrderDraft] = useState<ParsedMarketplaceDraft | null>(null);
+  const [autoCheckWishlist, setAutoCheckWishlist] = useState(true);
 
   const selectedCount = useMemo(() => drafts.filter((d) => d.selected).length, [drafts]);
   const selectedTotal = useMemo(
@@ -54,7 +107,7 @@ export function ImportModal({
   function rebuildDrafts(
     csvData: ParsedCsvData,
     colMap: CsvColumnMapping,
-    mode: 'auto' | 'marketplace_expense' | 'marketplace_income',
+    mode: CsvImportPreset,
   ) {
     const nextDrafts = buildDraftsFromCsv(csvData, colMap, mode);
     setDrafts(nextDrafts);
@@ -83,7 +136,7 @@ export function ImportModal({
         setErrorMsg('File CSV kosong atau format kolom tidak terbaca.');
         return;
       }
-      const detected = autoDetectColumns(csvData.headers);
+      const detected = autoDetectColumns(csvData.headers, sourcePresetMode);
       setParsed(csvData);
       setMapping(detected);
       if (!targetSourceId && fundingSources[0]) {
@@ -104,10 +157,12 @@ export function ImportModal({
     rebuildDrafts(parsed, nextMap, sourcePresetMode);
   }
 
-  function handleModeChange(mode: 'auto' | 'marketplace_expense' | 'marketplace_income') {
+  function handleModeChange(mode: CsvImportPreset) {
     setSourcePresetMode(mode);
-    if (parsed && mapping) {
-      rebuildDrafts(parsed, mapping, mode);
+    if (parsed) {
+      const nextMap = autoDetectColumns(parsed.headers, mode);
+      setMapping(nextMap);
+      rebuildDrafts(parsed, nextMap, mode);
     }
   }
 
@@ -161,6 +216,146 @@ export function ImportModal({
     }
   }
 
+  async function handleParseOrderText() {
+    if (!orderRawText.trim()) return;
+    setOrderParsing(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      if (!idToken) throw new Error('Sesi login tidak valid.');
+      const res = await fetch('/api/parse-marketplace', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          rawText: orderRawText.trim(),
+          todayDate: getTodayDateString(),
+        }),
+      });
+      const json = (await res.json()) as Partial<ParsedMarketplaceDraft> & { error?: string };
+      if (!res.ok) {
+        throw new Error(json.error || 'Gagal menganalisis teks pesanan.');
+      }
+      if (!targetSourceId && fundingSources[0]) {
+        setTargetSourceId(fundingSources[0].id);
+      }
+      setOrderDraft({
+        type: json.type === 'income' ? 'income' : 'expense',
+        marketplace: json.marketplace || 'Marketplace',
+        merchant: json.merchant || '',
+        category: json.category || EXPENSE_CATEGORIES[0],
+        amount: Number(json.amount) || 0,
+        transactionDate: json.transactionDate || getTodayDateString(),
+        description: json.description || 'Belanja Marketplace',
+        items: Array.isArray(json.items) ? json.items : [],
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membaca teks pesanan.');
+    } finally {
+      setOrderParsing(false);
+    }
+  }
+
+  async function handleOrderScreenshot(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setOrderParsing(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const dataUrl = await readFileAsBase64(file);
+      const idToken = await auth.currentUser?.getIdToken();
+      if (!idToken) throw new Error('Sesi login tidak valid.');
+      const res = await fetch('/api/scan-receipt', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          imageBase64: dataUrl,
+          mimeType: file.type || 'image/jpeg',
+        }),
+      });
+      const json = (await res.json()) as {
+        type?: TransactionType;
+        category?: string;
+        amount?: number;
+        transactionDate?: string;
+        merchant?: string;
+        description?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(json.error || 'Gagal memindai screenshot pesanan.');
+      }
+      if (!targetSourceId && fundingSources[0]) {
+        setTargetSourceId(fundingSources[0].id);
+      }
+      setOrderDraft({
+        type: json.type === 'income' ? 'income' : 'expense',
+        marketplace: json.merchant || 'Marketplace',
+        merchant: json.merchant || '',
+        category: json.category || EXPENSE_CATEGORIES[0],
+        amount: Number(json.amount) || 0,
+        transactionDate: json.transactionDate || getTodayDateString(),
+        description: json.description || 'Belanja Marketplace',
+        items: json.description ? [json.description] : [],
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memindai screenshot.');
+    } finally {
+      setOrderParsing(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handleSaveParsedOrder() {
+    if (!orderDraft || orderDraft.amount <= 0) {
+      setErrorMsg('Pastikan nominal transaksi lebih dari Rp 0.');
+      return;
+    }
+    const srcObj = fundingSources.find((s) => s.id === targetSourceId);
+    setImporting(true);
+    setErrorMsg(null);
+    try {
+      await onImportBatch([
+        {
+          type: orderDraft.type,
+          category: orderDraft.category,
+          amount: orderDraft.amount,
+          fundingSourceId: srcObj ? srcObj.id : '',
+          fundingSourceName: srcObj ? srcObj.name : 'Kas Umum',
+          description: orderDraft.description.slice(0, 150),
+          transactionDate: orderDraft.transactionDate,
+          memberName: defaultMember || 'Bersama',
+        },
+      ]);
+      let checkedWishlistCount = 0;
+      if (autoCheckWishlist && onAutoCheckShoppingItems && orderDraft.items.length > 0) {
+        checkedWishlistCount = onAutoCheckShoppingItems(orderDraft.items);
+      }
+      setSuccessMsg(
+        checkedWishlistCount > 0
+          ? `Pesanan tersimpan & ${checkedWishlistCount} item wishlist otomatis ditandai selesai.`
+          : 'Pesanan marketplace berhasil disimpan ke Buku Kas.',
+      );
+      window.setTimeout(() => {
+        setOrderDraft(null);
+        setOrderRawText('');
+        setSuccessMsg(null);
+        onClose();
+      }, 1200);
+    } catch {
+      setErrorMsg('Gagal menyimpan pesanan marketplace ke Buku Kas.');
+    } finally {
+      setImporting(false);
+    }
+  }
+
   return (
     <AnimatePresence>
       {open && (
@@ -187,10 +382,10 @@ export function ImportModal({
                 <FileSpreadsheet className="w-5 h-5 text-brand shrink-0" />
                 <div>
                   <h3 className="text-base font-semibold text-ink">
-                    Impor CSV Marketplace & Mutasi Bank
+                    Impor Bank, E-Wallet & Marketplace (Shopee / Tokopedia / TikTok)
                   </h3>
                   <p className="text-xs text-ink-subtle mt-0.5">
-                    Unggah file CSV dari Shopee, Tokopedia, TikTok Shop, mutasi BCA/Mandiri/BRI, atau CSV Buku Kas.
+                    Unggah CSV mutasi bank/toko atau tempel teks & screenshot rincian pesanan marketplace.
                   </p>
                 </div>
               </div>
@@ -204,114 +399,420 @@ export function ImportModal({
               </button>
             </div>
 
-            {/* File Upload & Mode Selector */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-              <div className="md:col-span-5 space-y-1.5">
-                <label className="block text-xs font-medium text-ink-muted">
-                  1. Pilih File CSV / TSV
-                </label>
-                <label className="flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] border border-dashed border-brand/60 bg-brand-soft/40 hover:bg-brand-soft/70 text-brand-ink rounded-lg cursor-pointer text-xs font-semibold transition-colors">
-                  <Upload className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{fileName || 'Pilih File .CSV / .TSV'}</span>
-                  <input
-                    type="file"
-                    accept=".csv,.tsv,.txt,text/csv"
-                    onChange={handleFileChange}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-
-              <div className="md:col-span-4 space-y-1.5">
-                <label htmlFor="import-mode" className="block text-xs font-medium text-ink-muted">
-                  2. Jenis Laporan Sumber
-                </label>
-                <select
-                  id="import-mode"
-                  value={sourcePresetMode}
-                  onChange={(e) =>
-                    handleModeChange(
-                      e.target.value as 'auto' | 'marketplace_expense' | 'marketplace_income',
-                    )
-                  }
-                  className="w-full px-3 py-2.5 min-h-[44px] text-xs text-ink border border-line rounded-lg bg-surface"
-                >
-                  <option value="auto">Deteksi Otomatis (Mutasi / Kas)</option>
-                  <option value="marketplace_expense">Belanja Marketplace (Pengeluaran)</option>
-                  <option value="marketplace_income">Pencairan Toko Marketplace (Pemasukan)</option>
-                </select>
-              </div>
-
-              <div className="md:col-span-3 space-y-1.5">
-                <label htmlFor="import-source" className="block text-xs font-medium text-ink-muted">
-                  3. Sumber Dana Tujuan
-                </label>
-                <select
-                  id="import-source"
-                  value={targetSourceId}
-                  onChange={(e) => setTargetSourceId(e.target.value)}
-                  className="w-full px-3 py-2.5 min-h-[44px] text-xs text-ink border border-line rounded-lg bg-surface"
-                >
-                  <option value="">Kas Umum</option>
-                  {fundingSources.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            {/* Mode Switcher */}
+            <div className="flex items-center gap-1 p-1 bg-surface-muted rounded-lg w-full sm:w-fit overflow-x-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveMode('csv');
+                  setErrorMsg(null);
+                }}
+                className={`px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  activeMode === 'csv'
+                    ? 'bg-surface text-ink shadow-xs'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                1. Impor File CSV (Bank & Toko)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveMode('marketplace');
+                  setErrorMsg(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  activeMode === 'marketplace'
+                    ? 'bg-surface text-ink shadow-xs'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <ShoppingBag className="w-3.5 h-3.5 text-brand" />
+                <span>2. Tempel / Scan Pesanan Marketplace</span>
+              </button>
             </div>
 
-            {/* Column Mapper when CSV loaded */}
-            {parsed && mapping && (
-              <div className="p-4 bg-surface-hover border border-line rounded-xl space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-ink">
-                    Pemetaan Kolom CSV ({parsed.rows.length} baris ditemukan)
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-ink-subtle">Anggota default:</span>
+            {activeMode === 'csv' ? (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                  <div className="md:col-span-5 space-y-1.5">
+                    <label className="block text-xs font-medium text-ink-muted">
+                      1. Pilih File CSV / TSV
+                    </label>
+                    <label className="flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] border border-dashed border-brand/60 bg-brand-soft/40 hover:bg-brand-soft/70 text-brand-ink rounded-lg cursor-pointer text-xs font-semibold transition-colors">
+                      <Upload className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{fileName || 'Pilih File .CSV / .TSV'}</span>
+                      <input
+                        type="file"
+                        accept=".csv,.tsv,.txt,text/csv"
+                        onChange={handleFileChange}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="md:col-span-4 space-y-1.5">
+                    <label htmlFor="import-mode" className="block text-xs font-medium text-ink-muted">
+                      2. Preset Format Laporan
+                    </label>
                     <select
-                      value={defaultMember}
-                      onChange={(e) => setDefaultMember(e.target.value)}
-                      className="px-2 py-1 text-xs text-ink bg-surface border border-line rounded-md"
-                      aria-label="Anggota default impor"
+                      id="import-mode"
+                      value={sourcePresetMode}
+                      onChange={(e) => handleModeChange(e.target.value as CsvImportPreset)}
+                      className="w-full px-3 py-2.5 min-h-[44px] text-xs text-ink border border-line rounded-lg bg-surface"
                     >
-                      {memberOptions.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
+                      {PRESET_LABELS.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="md:col-span-3 space-y-1.5">
+                    <label htmlFor="import-source" className="block text-xs font-medium text-ink-muted">
+                      3. Sumber Dana Tujuan
+                    </label>
+                    <select
+                      id="import-source"
+                      value={targetSourceId}
+                      onChange={(e) => setTargetSourceId(e.target.value)}
+                      className="w-full px-3 py-2.5 min-h-[44px] text-xs text-ink border border-line rounded-lg bg-surface"
+                    >
+                      <option value="">Kas Umum</option>
+                      {fundingSources.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
                         </option>
                       ))}
                     </select>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                  {(
-                    [
-                      ['dateCol', 'Kolom Tanggal'],
-                      ['descCol', 'Kolom Keterangan / Produk'],
-                      ['amountCol', 'Kolom Nominal'],
-                      ['categoryCol', 'Kolom Kategori (Opsional)'],
-                    ] as const
-                  ).map(([field, label]) => (
-                    <div key={field} className="space-y-1">
-                      <label className="block text-[11px] text-ink-subtle">{label}</label>
-                      <select
-                        value={mapping[field]}
-                        onChange={(e) => handleMappingChange(field, Number(e.target.value))}
-                        className="w-full px-2.5 py-2 text-xs text-ink bg-surface border border-line rounded-lg"
-                      >
-                        <option value={-1}>-- Tidak dipakai --</option>
-                        {parsed.headers.map((h, i) => (
-                          <option key={`${h}-${i}`} value={i}>
-                            {h || `Kolom ${i + 1}`}
-                          </option>
-                        ))}
-                      </select>
+                {parsed && mapping && (
+                  <div className="p-4 bg-surface-hover border border-line rounded-xl space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-ink">
+                        Pemetaan Kolom CSV ({parsed.rows.length} baris ditemukan)
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-ink-subtle">Anggota default:</span>
+                        <select
+                          value={defaultMember}
+                          onChange={(e) => setDefaultMember(e.target.value)}
+                          className="px-2 py-1 text-xs text-ink bg-surface border border-line rounded-md"
+                          aria-label="Anggota default impor"
+                        >
+                          {memberOptions.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
-                  ))}
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                      {(
+                        [
+                          ['dateCol', 'Kolom Tanggal'],
+                          ['descCol', 'Kolom Keterangan / Produk'],
+                          ['amountCol', 'Kolom Nominal'],
+                          ['categoryCol', 'Kolom Kategori (Opsional)'],
+                        ] as const
+                      ).map(([field, label]) => (
+                        <div key={field} className="space-y-1">
+                          <label className="block text-[11px] text-ink-subtle">{label}</label>
+                          <select
+                            value={mapping[field]}
+                            onChange={(e) => handleMappingChange(field, Number(e.target.value))}
+                            className="w-full px-2.5 py-2 text-xs text-ink bg-surface border border-line rounded-lg"
+                          >
+                            <option value={-1}>-- Tidak dipakai --</option>
+                            {parsed.headers.map((h, i) => (
+                              <option key={`${h}-${i}`} value={i}>
+                                {h || `Kolom ${i + 1}`}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {drafts.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-ink">
+                        Pratinjau Transaksi ({selectedCount} dipilih · Total{' '}
+                        <span className="font-mono tabular-nums">{formatRupiah(selectedTotal)}</span>)
+                      </span>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDrafts((prev) => prev.map((d) => ({ ...d, selected: true })))
+                          }
+                          className="text-brand-ink hover:underline"
+                        >
+                          Pilih Semua
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDrafts((prev) => prev.map((d) => ({ ...d, selected: false })))
+                          }
+                          className="text-ink-subtle hover:underline"
+                        >
+                          Batalkan Semua
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="border border-line rounded-xl overflow-x-auto max-h-72 overflow-y-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="sticky top-0 bg-surface-hover border-b border-line text-ink-subtle">
+                          <tr>
+                            <th className="py-2 px-3 w-8">Pilih</th>
+                            <th className="py-2 px-2">Tanggal</th>
+                            <th className="py-2 px-2">Keterangan</th>
+                            <th className="py-2 px-2">Jenis</th>
+                            <th className="py-2 px-2">Kategori</th>
+                            <th className="py-2 px-3 text-right">Nominal</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line-subtle">
+                          {drafts.slice(0, 120).map((row) => {
+                            const catList =
+                              row.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+                            return (
+                              <tr key={row.id} className="hover:bg-surface-hover">
+                                <td className="py-2 px-3">
+                                  <input
+                                    type="checkbox"
+                                    checked={row.selected}
+                                    onChange={() => toggleRow(row.id)}
+                                    className="w-4 h-4 accent-brand"
+                                    aria-label={`Pilih ${row.description}`}
+                                  />
+                                </td>
+                                <td className="py-2 px-2 font-mono tabular-nums whitespace-nowrap text-ink-subtle">
+                                  {row.transactionDate}
+                                </td>
+                                <td className="py-2 px-2 min-w-[180px]">
+                                  <input
+                                    type="text"
+                                    value={row.description}
+                                    onChange={(e) =>
+                                      updateRow(row.id, { description: e.target.value })
+                                    }
+                                    className="w-full px-2 py-1 text-xs bg-transparent border border-transparent hover:border-line focus:border-brand rounded"
+                                  />
+                                </td>
+                                <td className="py-2 px-2">
+                                  <select
+                                    value={row.type}
+                                    onChange={(e) => {
+                                      const nextType = e.target.value as TransactionType;
+                                      const nextCat =
+                                        nextType === 'income'
+                                          ? INCOME_CATEGORIES[0]
+                                          : EXPENSE_CATEGORIES[0];
+                                      updateRow(row.id, { type: nextType, category: nextCat });
+                                    }}
+                                    className="px-2 py-1 text-xs bg-surface border border-line rounded"
+                                  >
+                                    <option value="expense">Keluar</option>
+                                    <option value="income">Masuk</option>
+                                  </select>
+                                </td>
+                                <td className="py-2 px-2">
+                                  <select
+                                    value={row.category}
+                                    onChange={(e) =>
+                                      updateRow(row.id, { category: e.target.value })
+                                    }
+                                    className="px-2 py-1 text-xs bg-surface border border-line rounded"
+                                  >
+                                    {catList.map((c) => (
+                                      <option key={c} value={c}>
+                                        {c}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap">
+                                  {formatRupiah(row.amount)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="space-y-4">
+                <div className="p-4 bg-surface-hover border border-line rounded-xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-ink">
+                      Tempel Teks Rincian Pesanan / Chat WA, atau Unggah Screenshot Checkout
+                    </p>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold text-brand-ink bg-brand-soft hover:opacity-90 rounded-lg cursor-pointer">
+                      {orderParsing ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <ScanLine className="w-3.5 h-3.5" />
+                      )}
+                      <span>Scan Screenshot Pesanan</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        onChange={handleOrderScreenshot}
+                        disabled={orderParsing}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+
+                  <textarea
+                    rows={4}
+                    maxLength={4000}
+                    value={orderRawText}
+                    onChange={(e) => setOrderRawText(e.target.value)}
+                    placeholder="Contoh: Tempel teks email Shopee / Tokopedia / TikTok Shop (mis. Pesanan Shopee #261209 Beras Ramos 5kg + Minyak Goreng Total Pembayaran Rp 148.500 via ShopeePay)"
+                    className="w-full px-3 py-2.5 text-xs text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30"
+                  />
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={orderParsing || !orderRawText.trim()}
+                      onClick={handleParseOrderText}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg disabled:opacity-50"
+                    >
+                      {orderParsing ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Wand2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>{orderParsing ? 'Menganalisis...' : 'Baca Rincian Pesanan'}</span>
+                    </button>
+                  </div>
                 </div>
+
+                {orderDraft && (
+                  <div className="p-4 border border-brand/30 bg-brand-soft/20 rounded-xl space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-ink">
+                        Hasil Pembacaan ({orderDraft.marketplace}
+                        {orderDraft.merchant ? ` · ${orderDraft.merchant}` : ''})
+                      </p>
+                      <span className="font-mono text-sm font-bold tabular-nums text-brand-ink">
+                        {formatRupiah(orderDraft.amount)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-ink-subtle">Kategori</label>
+                        <select
+                          value={orderDraft.category}
+                          onChange={(e) =>
+                            setOrderDraft((prev) => (prev ? { ...prev, category: e.target.value } : prev))
+                          }
+                          className="w-full px-2.5 py-2 text-xs bg-surface border border-line rounded-lg"
+                        >
+                          {(orderDraft.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map(
+                            (c) => (
+                              <option key={c} value={c}>
+                                {c}
+                              </option>
+                            ),
+                          )}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-ink-subtle">Sumber Dana</label>
+                        <select
+                          value={targetSourceId}
+                          onChange={(e) => setTargetSourceId(e.target.value)}
+                          className="w-full px-2.5 py-2 text-xs bg-surface border border-line rounded-lg"
+                        >
+                          <option value="">Kas Umum</option>
+                          {fundingSources.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-ink-subtle">Tanggal</label>
+                        <input
+                          type="date"
+                          value={orderDraft.transactionDate}
+                          onChange={(e) =>
+                            setOrderDraft((prev) =>
+                              prev ? { ...prev, transactionDate: e.target.value } : prev,
+                            )
+                          }
+                          className="w-full px-2.5 py-2 text-xs bg-surface border border-line rounded-lg"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2 space-y-1">
+                        <label className="block text-[11px] text-ink-subtle">Keterangan</label>
+                        <input
+                          type="text"
+                          value={orderDraft.description}
+                          onChange={(e) =>
+                            setOrderDraft((prev) =>
+                              prev ? { ...prev, description: e.target.value } : prev,
+                            )
+                          }
+                          className="w-full px-2.5 py-2 text-xs bg-surface border border-line rounded-lg"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-ink-subtle">Nominal (Rp)</label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={String(orderDraft.amount)}
+                          onChange={(e) =>
+                            setOrderDraft((prev) =>
+                              prev
+                                ? { ...prev, amount: Number(e.target.value.replace(/[^\d]/g, '') || '0') }
+                                : prev,
+                            )
+                          }
+                          className="w-full px-2.5 py-2 font-mono text-xs bg-surface border border-line rounded-lg"
+                        />
+                      </div>
+                    </div>
+
+                    {orderDraft.items.length > 0 && onAutoCheckShoppingItems && (
+                      <label className="flex items-center gap-2 text-xs text-ink-muted cursor-pointer pt-1">
+                        <input
+                          type="checkbox"
+                          checked={autoCheckWishlist}
+                          onChange={(e) => setAutoCheckWishlist(e.target.checked)}
+                          className="w-4 h-4 accent-brand rounded"
+                        />
+                        <span>
+                          Cocokkan & centang otomatis barang di Belanja & Wishlist ({orderDraft.items.join(', ')})
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -331,120 +832,6 @@ export function ImportModal({
               </div>
             )}
 
-            {/* Preview Table */}
-            {drafts.length > 0 && (
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-ink">
-                    Pratinjau Transaksi ({selectedCount} dipilih · Total{' '}
-                    <span className="font-mono tabular-nums">{formatRupiah(selectedTotal)}</span>)
-                  </span>
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDrafts((prev) => prev.map((d) => ({ ...d, selected: true })))
-                      }
-                      className="text-brand-ink hover:underline"
-                    >
-                      Pilih Semua
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDrafts((prev) => prev.map((d) => ({ ...d, selected: false })))
-                      }
-                      className="text-ink-subtle hover:underline"
-                    >
-                      Batalkan Semua
-                    </button>
-                  </div>
-                </div>
-
-                <div className="border border-line rounded-xl overflow-x-auto max-h-72 overflow-y-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead className="sticky top-0 bg-surface-hover border-b border-line text-ink-subtle">
-                      <tr>
-                        <th className="py-2 px-3 w-8">Pilih</th>
-                        <th className="py-2 px-2">Tanggal</th>
-                        <th className="py-2 px-2">Keterangan</th>
-                        <th className="py-2 px-2">Jenis</th>
-                        <th className="py-2 px-2">Kategori</th>
-                        <th className="py-2 px-3 text-right">Nominal</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line-subtle">
-                      {drafts.slice(0, 120).map((row) => {
-                        const catList =
-                          row.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-                        return (
-                          <tr key={row.id} className="hover:bg-surface-hover">
-                            <td className="py-2 px-3">
-                              <input
-                                type="checkbox"
-                                checked={row.selected}
-                                onChange={() => toggleRow(row.id)}
-                                className="w-4 h-4 accent-brand"
-                                aria-label={`Pilih ${row.description}`}
-                              />
-                            </td>
-                            <td className="py-2 px-2 font-mono tabular-nums whitespace-nowrap text-ink-subtle">
-                              {row.transactionDate}
-                            </td>
-                            <td className="py-2 px-2 min-w-[180px]">
-                              <input
-                                type="text"
-                                value={row.description}
-                                onChange={(e) =>
-                                  updateRow(row.id, { description: e.target.value })
-                                }
-                                className="w-full px-2 py-1 text-xs bg-transparent border border-transparent hover:border-line focus:border-brand rounded"
-                              />
-                            </td>
-                            <td className="py-2 px-2">
-                              <select
-                                value={row.type}
-                                onChange={(e) => {
-                                  const nextType = e.target.value as TransactionType;
-                                  const nextCat =
-                                    nextType === 'income'
-                                      ? INCOME_CATEGORIES[0]
-                                      : EXPENSE_CATEGORIES[0];
-                                  updateRow(row.id, { type: nextType, category: nextCat });
-                                }}
-                                className="px-2 py-1 text-xs bg-surface border border-line rounded"
-                              >
-                                <option value="expense">Keluar</option>
-                                <option value="income">Masuk</option>
-                              </select>
-                            </td>
-                            <td className="py-2 px-2">
-                              <select
-                                value={row.category}
-                                onChange={(e) =>
-                                  updateRow(row.id, { category: e.target.value })
-                                }
-                                className="px-2 py-1 text-xs bg-surface border border-line rounded"
-                              >
-                                {catList.map((c) => (
-                                  <option key={c} value={c}>
-                                    {c}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
-                            <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap">
-                              {formatRupiah(row.amount)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
             <div className="pt-2 flex items-center justify-end gap-3 border-t border-line-subtle">
               <button
                 type="button"
@@ -454,14 +841,25 @@ export function ImportModal({
               >
                 Batal
               </button>
-              <button
-                type="button"
-                onClick={handleConfirmImport}
-                disabled={importing || selectedCount === 0}
-                className="px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg disabled:opacity-50 transition-colors"
-              >
-                {importing ? 'Mengimpor...' : `Impor ${selectedCount} Transaksi`}
-              </button>
+              {activeMode === 'csv' ? (
+                <button
+                  type="button"
+                  onClick={handleConfirmImport}
+                  disabled={importing || selectedCount === 0}
+                  className="px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg disabled:opacity-50 transition-colors"
+                >
+                  {importing ? 'Mengimpor...' : `Impor ${selectedCount} Transaksi`}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSaveParsedOrder}
+                  disabled={importing || !orderDraft || orderDraft.amount <= 0}
+                  className="px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg disabled:opacity-50 transition-colors"
+                >
+                  {importing ? 'Menyimpan...' : 'Simpan Pesanan ke Buku Kas'}
+                </button>
+              )}
             </div>
           </motion.div>
         </motion.div>

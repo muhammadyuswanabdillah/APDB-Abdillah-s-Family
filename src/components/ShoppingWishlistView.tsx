@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useState } from 'react';
-import { CheckCircle2, Circle, Plus, Receipt, ShoppingBag, Trash2 } from 'lucide-react';
+import { CheckCircle2, Circle, Plus, Receipt, ScanLine, ShoppingBag, Trash2 } from 'lucide-react';
 import { EXPENSE_CATEGORIES, formatRupiah } from '../lib/constants';
 import { SHOPPING_PRIORITIES } from '../lib/shoppingStorage';
 import { ShoppingPriority, ShoppingWishlistItem } from '../types/finance';
@@ -11,6 +11,7 @@ interface ShoppingWishlistViewProps {
   onDeleteItem: (id: string) => void;
   onClearChecked: () => void;
   onPurchaseToLedger: (item: ShoppingWishlistItem) => void;
+  onOpenMarketplaceImport?: () => void;
 }
 
 export function ShoppingWishlistView({
@@ -20,6 +21,7 @@ export function ShoppingWishlistView({
   onDeleteItem,
   onClearChecked,
   onPurchaseToLedger,
+  onOpenMarketplaceImport,
 }: ShoppingWishlistViewProps) {
   const [filterPriority, setFilterPriority] = useState<'Semua' | ShoppingPriority>('Semua');
   const [showForm, setShowForm] = useState(false);
@@ -93,6 +95,16 @@ export function ShoppingWishlistView({
                 {formatRupiah(totalEstimatedPending)}
               </p>
             </div>
+          )}
+          {onOpenMarketplaceImport && (
+            <button
+              type="button"
+              onClick={onOpenMarketplaceImport}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold text-brand-ink bg-brand-soft hover:opacity-90 rounded-lg transition-opacity whitespace-nowrap"
+            >
+              <ScanLine className="w-4 h-4" />
+              <span>Impor / Scan Shopee & Tokped</span>
+            </button>
           )}
           <button
             type="button"

@@ -2,6 +2,21 @@ import { ChangelogEntry } from '../types/finance';
 
 export const BUILTIN_CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'v3.0.0',
+    version: 'v3.0.0',
+    date: '2026-12-09',
+    title: 'Hub WhatsApp & Telegram, Impor Marketplace/Bank ID, Buku Kas Bersama & Split Bill/Arisan',
+    category: 'fitur',
+    summary:
+      'Menghadirkan integrasi pengiriman ringkasan & notifikasi 1-klik ke WhatsApp/Telegram, impor teks & CSV mutasi bank/e-wallet/marketplace Indonesia, Buku Kas Bersama real-time lintas akun Google, serta Kalkulator Split Bill dan Arisan Keluarga.',
+    items: [
+      'Hub WhatsApp & Bot Telegram: Kirim rekap keuangan bulanan, peringatan tagihan jatuh tempo, dan tagihan split bill langsung ke WhatsApp dalam 1 klik, serta dukungan opsional Bot Telegram (/catat) dan WhatsApp Cloud API via server aman.',
+      'Impor Marketplace & Mutasi Bank Indonesia: Preset pembacaan CSV khusus BCA/Mandiri/BRI/BNI (otomatis deteksi DB/CR), GoPay/OVO/DANA, dan laporan belanja/seller Shopee & Tokopedia, plus pemindaian teks rincian pesanan & centang otomatis ke Wishlist.',
+      'Buku Kas Bersama Real-Time Lintas Akun: Beberapa akun Google berbeda dalam satu ruang grup keluarga kini bisa langsung mencatat, menyunting, dan menyinkronkan Buku Kas Bersama secara real-time di menu Keluarga & Akun.',
+      'Split Bill & Arisan Keluarga (di menu Hutang & Piutang): Hitung pembagian tagihan patungan rata atau kustom, bagikan ke WA, ubah menjadi catatan Piutang otomatis, serta kelola putaran iuran & pemenang arisan keluarga.',
+    ],
+  },
+  {
     id: 'v2.9.0',
     version: 'v2.9.0',
     date: '2026-12-09',

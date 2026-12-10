@@ -784,9 +784,9 @@ export function OverviewView({
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.24, ease: EASE_OUT }}
-          className={`bg-surface border border-line rounded-xl ${cardPadding} flex flex-col xl:flex-row xl:items-center justify-between gap-5`}
+          className={`bg-surface border border-line rounded-xl ${cardPadding} flex flex-col xl:flex-row xl:items-center justify-between gap-4 xl:gap-6`}
         >
-          <div className="space-y-1.5 min-w-0 max-w-2xl">
+          <div className="space-y-1.5 min-w-0 xl:max-w-md">
             <h2 className="text-base font-semibold text-ink">
               Mulai Catat Keuangan Keluarga Anda
             </h2>
@@ -794,33 +794,33 @@ export function OverviewView({
               Tambahkan rekening atau dompet sebagai sumber dana, catat pemasukan pertama, atau muat contoh data keluarga untuk langsung melihat ringkasan kategori rumah tangga.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 xl:flex xl:items-center gap-2.5 shrink-0">
             <motion.button
               type="button"
               whileTap={{ scale: 0.97 }}
               onClick={onSeedSample}
               disabled={seeding}
-              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium text-ink bg-surface-muted hover:opacity-90 rounded-lg transition-opacity whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[44px] text-xs sm:text-sm font-medium text-ink bg-surface-muted hover:opacity-90 rounded-lg transition-opacity whitespace-nowrap"
             >
-              <Sparkles className="w-4 h-4 text-brand" />
+              <Sparkles className="w-4 h-4 text-brand shrink-0" />
               <span>{seeding ? 'Memuat Contoh...' : 'Muat Contoh Data'}</span>
             </motion.button>
             <motion.button
               type="button"
               whileTap={{ scale: 0.97 }}
               onClick={onOpenNewSource}
-              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[44px] text-xs sm:text-sm font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap"
             >
-              <Wallet className="w-4 h-4" />
+              <Wallet className="w-4 h-4 shrink-0" />
               <span>Tambah Sumber Dana</span>
             </motion.button>
             <motion.button
               type="button"
               whileTap={{ scale: 0.97 }}
               onClick={() => onOpenNewTransaction('income')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium text-white bg-brand hover:bg-brand-hover rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[44px] text-xs sm:text-sm font-medium text-white bg-brand hover:bg-brand-hover rounded-lg transition-colors whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4 shrink-0" />
               <span>Catat Pemasukan</span>
             </motion.button>
           </div>

@@ -2058,7 +2058,7 @@ function FinanceWorkspace() {
                 onClick={() => openAppearance('appearance')}
                 className={`${
                   showDesktopSidebar ? 'lg:hidden' : ''
-                } inline-flex items-center justify-center gap-1.5 min-h-[38px] min-w-[38px] lg:min-h-[40px] lg:px-3 text-xs font-medium text-ink-muted bg-surface border border-line hover:text-ink hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap shrink-0`}
+                } hidden md:inline-flex items-center justify-center gap-1.5 min-h-[38px] min-w-[38px] lg:min-h-[40px] lg:px-3 text-xs font-medium text-ink-muted bg-surface border border-line hover:text-ink hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap shrink-0`}
                 aria-label="Pengaturan header, tema dan banner"
                 title="Header, Tema & Banner"
               >
@@ -2072,7 +2072,7 @@ function FinanceWorkspace() {
                 type="button"
                 whileTap={{ scale: 0.97 }}
                 onClick={() => openNewTransaction('expense')}
-                className="inline-flex items-center justify-center gap-1.5 px-3 lg:px-4 min-h-[38px] lg:min-h-[40px] text-xs lg:text-sm font-medium text-white bg-brand rounded-lg hover:bg-brand-hover transition-colors whitespace-nowrap shrink-0 shadow-xs"
+                className="hidden md:inline-flex items-center justify-center gap-1.5 px-3 lg:px-4 min-h-[38px] lg:min-h-[40px] text-xs lg:text-sm font-medium text-white bg-brand rounded-lg hover:bg-brand-hover transition-colors whitespace-nowrap shrink-0 shadow-xs"
               >
                 <Plus className="w-4 h-4" />
                 <span className="hidden lg:inline">Catat Transaksi</span>

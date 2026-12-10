@@ -200,6 +200,7 @@ import { NotificationsModal } from './components/NotificationsModal';
 import { ConfirmModal } from './components/ConfirmModal';
 import { AppearanceModal, AppearanceSectionTab } from './components/AppearanceModal';
 import { PinLockScreen, PinSettingsModal } from './components/PinLockModal';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallPrompt';
 
 interface NavItemConfig {
   id: ActiveTab;
@@ -1914,6 +1915,7 @@ function FinanceWorkspace() {
               </p>
               <p className="text-xs text-ink-subtle truncate">{user.email}</p>
             </div>
+            <PWAInstallButton appName={branding.appName} variant="sidebar" />
             <button
               type="button"
               onClick={() => setPinSettingsOpen(true)}
@@ -2063,6 +2065,8 @@ function FinanceWorkspace() {
                 <Palette className="w-4 h-4 text-brand shrink-0" />
                 <span className="hidden lg:inline">Tampilan</span>
               </button>
+
+              <PWAInstallButton appName={branding.appName} variant="header" />
 
               <motion.button
                 type="button"
@@ -2422,6 +2426,7 @@ function FinanceWorkspace() {
                   onTogglePaidThisMonth={handleTogglePaidThisMonth}
                   onToggleActive={handleToggleReminderActive}
                   onQuickAddOnDate={(dateStr) => openNewTransaction('expense', dateStr)}
+                  onQuickAddIncomeOnDate={(dateStr) => openNewTransaction('income', dateStr)}
                 />
               )}
 
@@ -2927,6 +2932,8 @@ function FinanceWorkspace() {
         onTogglePrivacyMask={handleTogglePrivacyMask}
         onClearLogs={handleClearSecurityLogs}
       />
+
+      <OfflineIndicator />
     </div>
   );
 }

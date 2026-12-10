@@ -1,5 +1,15 @@
 import { FormEvent, useMemo, useState } from 'react';
-import { BarChart3, Download, Loader2, Printer, Send, Sparkles } from 'lucide-react';
+import {
+  BarChart3,
+  Check,
+  Copy,
+  Download,
+  Loader2,
+  MessageCircle,
+  Printer,
+  Send,
+  Sparkles,
+} from 'lucide-react';
 import { auth } from '../lib/firebase';
 import {
   EXPENSE_CATEGORIES,
@@ -50,6 +60,8 @@ export function ReportsView({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState<AiInsightResult | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [copiedSummary, setCopiedSummary] = useState(false);
+  const [showWaPreview, setShowWaPreview] = useState(false);
 
   const availableYears = useMemo(() => {
     const yearSet = new Set<string>([monthKey.slice(0, 4)]);
@@ -268,6 +280,63 @@ export function ReportsView({
     window.print();
   }
 
+  const currentMonthReport = useMemo(() => {
+    const txs = transactions.filter((t) => t.transactionDate.startsWith(monthKey));
+    const income = txs.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+    const expense = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+    const net = income - expense;
+    const rate = income > 0 ? (net / income) * 100 : 0;
+    const topCats = EXPENSE_CATEGORIES.map((cat) => ({
+      category: cat,
+      total: txs
+        .filter((t) => t.type === 'expense' && t.category === cat)
+        .reduce((s, t) => s + t.amount, 0),
+    }))
+      .filter((c) => c.total > 0)
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 3);
+
+    return { income, expense, net, rate, count: txs.length, topCats };
+  }, [monthKey, transactions]);
+
+  const waSummaryText = useMemo(() => {
+    const lines: string[] = [
+      `*RINGKASAN KEUANGAN · ${appName.toUpperCase()}*`,
+      `Keluarga: ${familyName}`,
+      `Periode: ${formatMonthLabel(monthKey)} (${currentMonthReport.count} transaksi)`,
+      '',
+      `*Pemasukan:* ${formatRupiah(currentMonthReport.income)}`,
+      `*Pengeluaran:* ${formatRupiah(currentMonthReport.expense)}`,
+      `*Arus Kas Bersih:* ${formatRupiah(currentMonthReport.net)} (${currentMonthReport.rate.toFixed(1)}%)`,
+      `*Total Saldo Rekening:* ${formatRupiah(totalBalanceNow)}`,
+    ];
+
+    if (currentMonthReport.topCats.length > 0) {
+      lines.push('', '*3 Pos Pengeluaran Terbesar:*');
+      currentMonthReport.topCats.forEach((c, idx) => {
+        lines.push(`${idx + 1}. ${c.category}: ${formatRupiah(c.total)}`);
+      });
+    }
+
+    if (aiResult?.headline) {
+      lines.push('', `*Catatan AI:* ${aiResult.headline}`);
+    }
+
+    lines.push('', `_Dikirim dari ${appName}_`);
+    return lines.join('\n');
+  }, [aiResult, appName, currentMonthReport, familyName, monthKey, totalBalanceNow]);
+
+  async function handleCopySummary() {
+    try {
+      await navigator.clipboard.writeText(waSummaryText);
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 2200);
+    } catch {
+      // fallback: open preview card so user can select manually
+      setShowWaPreview(true);
+    }
+  }
+
   async function requestAiInsight(customQuestion?: string) {
     const token = await auth.currentUser?.getIdToken();
     if (!token) {
@@ -375,6 +444,42 @@ export function ReportsView({
             ))}
           </div>
 
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(waSummaryText)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 hover:opacity-90 rounded-lg transition-opacity whitespace-nowrap"
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" />
+            <span>Kirim ke WhatsApp</span>
+          </a>
+
+          <button
+            type="button"
+            onClick={() => void handleCopySummary()}
+            className="inline-flex items-center gap-1.5 px-3 py-2.5 min-h-[42px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap"
+          >
+            {copiedSummary ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Tersalin</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Salin Ringkasan</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowWaPreview((prev) => !prev)}
+            className="px-3 py-2.5 min-h-[42px] text-xs font-medium text-ink-muted hover:text-ink border border-line rounded-lg transition-colors whitespace-nowrap"
+          >
+            {showWaPreview ? 'Tutup Struk WA' : 'Preview Kartu'}
+          </button>
+
           <button
             type="button"
             onClick={handlePrintPdf}
@@ -385,6 +490,27 @@ export function ReportsView({
           </button>
         </div>
       </section>
+
+      {showWaPreview && (
+        <section className="bg-surface border border-line rounded-xl p-4 sm:p-5 space-y-2.5 print:hidden">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold text-ink">
+              Format Kartu Ringkasan Bulanan ({formatMonthLabel(monthKey)})
+            </h3>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(waSummaryText)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-semibold text-brand-ink hover:underline whitespace-nowrap"
+            >
+              Buka WhatsApp Sekarang
+            </a>
+          </div>
+          <pre className="p-3.5 rounded-lg bg-surface-hover border border-line-subtle text-xs font-mono text-ink whitespace-pre-wrap leading-relaxed select-all">
+            {waSummaryText}
+          </pre>
+        </section>
+      )}
 
       {/* AI Financial Insights & Q&A */}
       <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-4 print:hidden">

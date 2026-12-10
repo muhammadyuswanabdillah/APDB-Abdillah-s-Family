@@ -19,6 +19,7 @@ import {
   MarketplaceTabMeta,
 } from '../lib/marketplaceMenuConfig';
 import { ActiveTab, TransactionType } from '../types/finance';
+import { PWAInstallButton } from './PWAInstallPrompt';
 
 interface MarketplaceQuickGridProps {
   activeTab?: ActiveTab;
@@ -350,8 +351,8 @@ export function MarketplaceMenuSheet({
               </button>
             </div>
 
-            {/* Search bar */}
-            <div className="px-4 sm:px-6 pt-3 pb-2 shrink-0">
+            {/* Search bar + optional mobile PWA Install Banner */}
+            <div className="px-4 sm:px-6 pt-3 pb-2 space-y-2.5 shrink-0">
               <div className="relative">
                 <Search className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -371,6 +372,9 @@ export function MarketplaceMenuSheet({
                     <X className="w-4 h-4" />
                   </button>
                 )}
+              </div>
+              <div className="flex justify-start">
+                <PWAInstallButton appName={appName} variant="card" />
               </div>
             </div>
 

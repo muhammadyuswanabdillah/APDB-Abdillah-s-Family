@@ -2,6 +2,21 @@ import { ChangelogEntry } from '../types/finance';
 
 export const BUILTIN_CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'v3.1.0',
+    version: 'v3.1.0',
+    date: '2026-12-09',
+    title: 'Tampilan Marketplace HP/Tablet, Aplikasi PWA Installable, Kalender Gajian & Kartu Laporan WhatsApp',
+    category: 'fitur',
+    summary:
+      'Menghadirkan antarmuka menu layanan bergaya marketplace untuk handphone dan tablet, dukungan pasang aplikasi ke layar utama (PWA + indikator offline), penanda tanggal gajian di Kalender Tagihan, serta pengiriman kartu laporan bulanan ke WhatsApp.',
+    items: [
+      'Menu Layanan Marketplace HP & Tablet: Grid ikon cepat di halaman Ringkasan, navigasi bawah 5 slot dengan tombol utama + Catat di tengah, serta laci Semua Layanan dengan pencarian fitur instan.',
+      'Pasang Aplikasi ke Layar Utama (PWA): Dilengkapi ikon aplikasi khusus (termasuk dukungan iOS Safari & Android maskable), service worker pembaruan otomatis, dan banner indikator saat perangkat sedang offline.',
+      'Kalender Tagihan & Jadwal Gajian: Atur tanggal gajian rutin bulanan langsung di Kalender Arus Kas, catat pemasukan gajian atau tandai tagihan lunas langsung dari detail tanggal.',
+      'Kirim Ringkasan & Struk Laporan ke WhatsApp: Bagikan kartu ringkasan pemasukan, pengeluaran, rasio tabungan, 3 pos terboros, dan sorotan AI dari menu Tren & PDF langsung ke WhatsApp atau salin teksnya.',
+    ],
+  },
+  {
     id: 'v3.0.0',
     version: 'v3.0.0',
     date: '2026-12-09',

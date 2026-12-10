@@ -62,6 +62,7 @@ interface RemindersViewProps {
   onTogglePaidThisMonth: (reminder: BillReminder, paid: boolean) => Promise<void>;
   onToggleActive: (reminder: BillReminder) => Promise<void>;
   onQuickAddOnDate?: (dateStr: string) => void;
+  onQuickAddIncomeOnDate?: (dateStr: string) => void;
 }
 
 const STATE_SORT_ORDER: Record<ReminderScheduleState, number> = {
@@ -103,6 +104,7 @@ export function RemindersView({
   onTogglePaidThisMonth,
   onToggleActive,
   onQuickAddOnDate,
+  onQuickAddIncomeOnDate,
 }: RemindersViewProps) {
   const [subTab, setSubTab] = useState<ReminderSubTab>('list');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -110,6 +112,14 @@ export function RemindersView({
     getBrowserNotificationPermission(),
   );
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
+  const [paydayDay, setPaydayDay] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('kas_keluarga_payday_day') || '25');
+      return Number.isFinite(saved) && saved >= 1 && saved <= 31 ? saved : 25;
+    } catch {
+      return 25;
+    }
+  });
 
   // Calendar state
   const [calendarMonth, setCalendarMonth] = useState<string>(monthKey || getCurrentMonthKey());
@@ -621,26 +631,52 @@ export function RemindersView({
                   Ketuk tanggal mana saja untuk melihat transaksi masuk/keluar, tagihan rutin, dan jatuh tempo hutang.
                 </p>
               </div>
-              <div className="flex items-center border border-line rounded-lg bg-surface-hover self-start sm:self-auto">
-                <button
-                  type="button"
-                  onClick={() => setCalendarMonth((prev) => shiftMonthKey(prev, -1))}
-                  className="min-h-[40px] min-w-[38px] flex items-center justify-center text-ink-muted hover:text-ink"
-                  aria-label="Bulan sebelumnya"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <span className="px-3 text-xs font-semibold text-ink tabular-nums min-w-[126px] text-center">
-                  {formatMonthLabel(calendarMonth)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setCalendarMonth((prev) => shiftMonthKey(prev, 1))}
-                  className="min-h-[40px] min-w-[38px] flex items-center justify-center text-ink-muted hover:text-ink"
-                  aria-label="Bulan berikutnya"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
+              <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[40px] rounded-lg border border-line bg-surface-hover text-xs text-ink-muted">
+                  <span className="whitespace-nowrap">Tgl Gajian:</span>
+                  <select
+                    aria-label="Tanggal jadwal gajian bulanan"
+                    value={paydayDay}
+                    onChange={(e) => {
+                      const next = Math.min(31, Math.max(1, Number(e.target.value) || 25));
+                      setPaydayDay(next);
+                      try {
+                        localStorage.setItem('kas_keluarga_payday_day', String(next));
+                      } catch {
+                        // ignore storage quota errors
+                      }
+                    }}
+                    className="bg-transparent font-mono font-semibold text-ink focus:outline-none"
+                  >
+                    {Array.from({ length: 31 }, (_, idx) => idx + 1).map((dayNum) => (
+                      <option key={dayNum} value={dayNum}>
+                        Tgl {dayNum}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="flex items-center border border-line rounded-lg bg-surface-hover">
+                  <button
+                    type="button"
+                    onClick={() => setCalendarMonth((prev) => shiftMonthKey(prev, -1))}
+                    className="min-h-[40px] min-w-[38px] flex items-center justify-center text-ink-muted hover:text-ink"
+                    aria-label="Bulan sebelumnya"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="px-3 text-xs font-semibold text-ink tabular-nums min-w-[126px] text-center">
+                    {formatMonthLabel(calendarMonth)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCalendarMonth((prev) => shiftMonthKey(prev, 1))}
+                    className="min-h-[40px] min-w-[38px] flex items-center justify-center text-ink-muted hover:text-ink"
+                    aria-label="Bulan berikutnya"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -657,6 +693,10 @@ export function RemindersView({
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-amber-500" />
                 <span>Tagihan / Hutang Jatuh Tempo</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-teal-600" />
+                <span>Jadwal Gajian (Tgl {Math.min(paydayDay, calendarData.daysInMonth)})</span>
               </span>
             </div>
 
@@ -679,6 +719,8 @@ export function RemindersView({
                 const isSelected = calendarData.selectedInfo?.day === d.day;
                 const isToday = d.dateStr === todayStr;
                 const hasDue = d.dayReminders.length > 0 || d.dayDebts.length > 0;
+                const effectivePayday = Math.min(paydayDay, calendarData.daysInMonth);
+                const isPayday = d.day === effectivePayday;
                 return (
                   <button
                     key={d.dateStr}
@@ -689,7 +731,9 @@ export function RemindersView({
                         ? 'border-brand bg-brand-soft/60'
                         : isToday
                           ? 'border-brand/50 bg-surface-hover'
-                          : 'border-line bg-surface hover:bg-surface-hover'
+                          : isPayday
+                            ? 'border-teal-500/40 bg-teal-50/40 dark:bg-teal-950/25 hover:bg-surface-hover'
+                            : 'border-line bg-surface hover:bg-surface-hover'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1 w-full">
@@ -700,10 +744,18 @@ export function RemindersView({
                       >
                         {d.day}
                       </span>
-                      {hasDue && <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />}
+                      <span className="flex items-center gap-1 shrink-0">
+                        {isPayday && <span className="w-2 h-2 rounded-full bg-teal-600" title="Jadwal Gajian" />}
+                        {hasDue && <span className="w-2 h-2 rounded-full bg-amber-500" title="Tagihan Jatuh Tempo" />}
+                      </span>
                     </div>
 
                     <div className="space-y-0.5 w-full overflow-hidden">
+                      {isPayday && (
+                        <p className="text-[10px] font-semibold text-teal-700 dark:text-teal-300 truncate">
+                          Gajian
+                        </p>
+                      )}
                       {d.income > 0 && (
                         <p className="text-[10px] font-mono tabular-nums text-emerald-700 dark:text-emerald-400 truncate">
                           <span className="hidden sm:inline">+</span>
@@ -753,6 +805,29 @@ export function RemindersView({
                 )}
               </div>
 
+              {calendarData.selectedInfo.day === Math.min(paydayDay, calendarData.daysInMonth) && (
+                <div className="p-3.5 rounded-lg border border-teal-500/35 bg-teal-50/60 dark:bg-teal-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div>
+                    <p className="text-xs font-semibold text-teal-800 dark:text-teal-300">
+                      Jadwal Gajian Bulanan Keluarga
+                    </p>
+                    <p className="text-xs text-ink-muted">
+                      Tanggal {calendarData.selectedInfo.day} adalah jadwal gajian rutin Anda.
+                    </p>
+                  </div>
+                  {onQuickAddIncomeOnDate && (
+                    <button
+                      type="button"
+                      onClick={() => onQuickAddIncomeOnDate(calendarData.selectedInfo.dateStr)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-lg whitespace-nowrap shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Catat Gajian</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
               {calendarData.selectedInfo.dayReminders.length === 0 &&
               calendarData.selectedInfo.dayDebts.length === 0 &&
               calendarData.selectedInfo.dayTx.length === 0 ? (
@@ -769,6 +844,7 @@ export function RemindersView({
                       <div className="divide-y divide-line-subtle border border-line rounded-lg">
                         {calendarData.selectedInfo.dayReminders.map((rem) => {
                           const paidForCalMonth = rem.lastPaidMonth === calendarMonth;
+                          const isBusy = busyId === rem.id;
                           return (
                             <div
                               key={rem.id}
@@ -780,8 +856,8 @@ export function RemindersView({
                                   {rem.category} · {rem.fundingSourceName}
                                 </p>
                               </div>
-                              <div className="flex items-center gap-2.5">
-                                <span className="font-mono font-semibold tabular-nums text-ink">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono font-semibold tabular-nums text-ink mr-1">
                                   {formatRupiah(rem.amount)}
                                 </span>
                                 {paidForCalMonth ? (
@@ -789,13 +865,23 @@ export function RemindersView({
                                     Lunas
                                   </span>
                                 ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => onPayReminder(rem)}
-                                    className="px-2.5 py-1.5 text-xs font-medium text-white bg-brand hover:bg-brand-hover rounded-md"
-                                  >
-                                    Catat Bayar
-                                  </button>
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => onPayReminder(rem)}
+                                      className="px-2.5 py-1.5 text-xs font-medium text-white bg-brand hover:bg-brand-hover rounded-md"
+                                    >
+                                      Catat Bayar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => handleQuickTogglePaid(rem, false)}
+                                      className="px-2.5 py-1.5 text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-md disabled:opacity-50"
+                                    >
+                                      Tandai Lunas
+                                    </button>
+                                  </>
                                 )}
                               </div>
                             </div>

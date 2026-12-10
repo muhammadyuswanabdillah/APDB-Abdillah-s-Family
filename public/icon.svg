@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#059669" />
+      <stop offset="100%" stop-color="#0f766e" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <!-- Geometric Family Roof -->
+  <path d="M96 226L256 106L416 226" fill="none" stroke="#ffffff" stroke-width="32" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Wallet / Ledger Body -->
+  <rect x="136" y="216" width="240" height="176" rx="34" fill="#ffffff" fill-opacity="0.16" stroke="#ffffff" stroke-width="26" />
+  <!-- Wallet Clasp & Coin Dot -->
+  <rect x="284" y="276" width="92" height="56" rx="20" fill="#ffffff" />
+  <circle cx="316" cy="304" r="11" fill="#059669" />
+  <!-- Ledger Lines -->
+  <line x1="176" y1="274" x2="252" y2="274" stroke="#ffffff" stroke-width="22" stroke-linecap="round" />
+  <line x1="176" y1="326" x2="236" y2="326" stroke="#ffffff" stroke-width="22" stroke-linecap="round" />
+</svg>

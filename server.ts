@@ -1419,6 +1419,9 @@ async function startServer() {
         wss.handleUpgrade(req, socket, head, (ws) => {
           wss.emit('connection', ws, req);
         });
+      } else if (reqUrl.pathname === '/__vite_ws') {
+        // Handled by Vite's attached WebSocket listener
+        return;
       } else {
         socket.destroy();
       }
@@ -1430,7 +1433,15 @@ async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        hmr: false,
+        ws: {
+          server,
+          path: '/__vite_ws',
+        },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

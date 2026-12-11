@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { motion } from 'motion/react';
-import { EXPENSE_CATEGORY_COLORS, formatRupiah } from '../lib/constants';
+import { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_COLORS } from '../lib/constants';
+import { AnimatedRupiah } from './AnimatedRupiah';
 
 export interface CategorySlice {
   category: string;
@@ -14,6 +15,8 @@ interface ExpenseDonutChartProps {
   onSelectCategory: (category: string) => void;
 }
 
+const EASE_OUT = [0.16, 1, 0.3, 1] as const;
+
 export function ExpenseDonutChart({
   items,
   totalExpense,
@@ -21,29 +24,58 @@ export function ExpenseDonutChart({
 }: ExpenseDonutChartProps) {
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
 
-  const activeItems = items.filter((item) => item.spent > 0);
   const size = 196;
   const strokeWidth = 22;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
 
-  let cumulativeFraction = 0;
-  const segments = activeItems.map((item) => {
-    const fraction = totalExpense > 0 ? item.spent / totalExpense : 0;
-    const gap = activeItems.length > 1 ? 0.008 : 0;
-    const visibleFraction = Math.max(fraction - gap, 0.004);
-    const strokeDasharray = `${visibleFraction * circumference} ${circumference}`;
-    const strokeDashoffset = -cumulativeFraction * circumference;
-    cumulativeFraction += fraction;
-    return {
-      ...item,
-      color: EXPENSE_CATEGORY_COLORS[item.category] || '#0F766E',
-      strokeDasharray,
-      strokeDashoffset,
-    };
-  });
+  const activeItems = useMemo(() => items.filter((item) => item.spent > 0), [items]);
 
-  const activeHover = segments.find((s) => s.category === hoveredCategory) || null;
+  // Keep a deterministic order along the circle so changing months smoothly morphs every slice
+  const ringSegments = useMemo(() => {
+    const itemMap = new Map(items.map((item) => [item.category, item]));
+    const orderedCategories = Array.from(
+      new Set<string>([
+        ...EXPENSE_CATEGORIES,
+        ...items.map((item) => item.category).sort(),
+      ]),
+    );
+    const activeCount = activeItems.length;
+    let cumulativeFraction = 0;
+
+    return orderedCategories.map((category) => {
+      const item = itemMap.get(category);
+      const spent = item?.spent ?? 0;
+      const share = item?.share ?? 0;
+      const fraction = totalExpense > 0 && spent > 0 ? spent / totalExpense : 0;
+      const gap = activeCount > 1 && spent > 0 ? Math.min(0.008, fraction * 0.25) : 0;
+      const visibleLength =
+        spent > 0 ? Math.max((fraction - gap) * circumference, 2.5) : 0;
+      const strokeDasharray = `${visibleLength.toFixed(2)} ${circumference.toFixed(2)}`;
+      const strokeDashoffset = -cumulativeFraction * circumference;
+      cumulativeFraction += fraction;
+
+      return {
+        category,
+        spent,
+        share,
+        color: EXPENSE_CATEGORY_COLORS[category] || '#0F766E',
+        strokeDasharray,
+        strokeDashoffset,
+      };
+    });
+  }, [activeItems.length, circumference, items, totalExpense]);
+
+  const legendSegments = useMemo(
+    () =>
+      activeItems.map((item) => ({
+        ...item,
+        color: EXPENSE_CATEGORY_COLORS[item.category] || '#0F766E',
+      })),
+    [activeItems],
+  );
+
+  const activeHover = legendSegments.find((s) => s.category === hoveredCategory) || null;
 
   return (
     <div className="flex flex-col sm:flex-row items-center gap-6">
@@ -64,8 +96,10 @@ export function ExpenseDonutChart({
             className="stroke-surface-muted"
             strokeWidth={strokeWidth}
           />
-          {segments.map((seg, idx) => {
-            const isHovered = hoveredCategory === seg.category;
+          {ringSegments.map((seg) => {
+            const isZero = seg.spent <= 0;
+            const isHovered = !isZero && hoveredCategory === seg.category;
+            const isDimmed = !isZero && Boolean(hoveredCategory) && !isHovered;
             return (
               <motion.circle
                 key={seg.category}
@@ -74,31 +108,50 @@ export function ExpenseDonutChart({
                 r={radius}
                 fill="none"
                 stroke={seg.color}
-                strokeWidth={isHovered ? strokeWidth + 4 : strokeWidth}
-                strokeDasharray={seg.strokeDasharray}
-                strokeDashoffset={seg.strokeDashoffset}
                 strokeLinecap="butt"
-                className="cursor-pointer transition-[stroke-width,opacity] duration-150"
-                style={{
-                  opacity: hoveredCategory && !isHovered ? 0.35 : 1,
+                style={{ pointerEvents: isZero ? 'none' : 'auto' }}
+                className="cursor-pointer outline-none"
+                initial={{
+                  opacity: 0,
+                  strokeDasharray: `0.00 ${circumference.toFixed(2)}`,
+                  strokeDashoffset: seg.strokeDashoffset,
+                  strokeWidth,
                 }}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: hoveredCategory && !isHovered ? 0.35 : 1 }}
-                transition={{ duration: 0.25, delay: idx * 0.03 }}
-                onMouseEnter={() => setHoveredCategory(seg.category)}
+                animate={{
+                  opacity: isZero ? 0 : isDimmed ? 0.35 : 1,
+                  strokeDasharray: seg.strokeDasharray,
+                  strokeDashoffset: seg.strokeDashoffset,
+                  strokeWidth: isHovered ? strokeWidth + 4 : strokeWidth,
+                }}
+                transition={{
+                  strokeDasharray: { duration: 0.55, ease: EASE_OUT },
+                  strokeDashoffset: { duration: 0.55, ease: EASE_OUT },
+                  opacity: { duration: 0.24, ease: EASE_OUT },
+                  strokeWidth: { duration: 0.16, ease: EASE_OUT },
+                }}
+                onMouseEnter={() => !isZero && setHoveredCategory(seg.category)}
                 onMouseLeave={() => setHoveredCategory(null)}
-                onClick={() => onSelectCategory(seg.category)}
+                onClick={() => !isZero && onSelectCategory(seg.category)}
               />
             );
           })}
         </svg>
 
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 pointer-events-none">
-          <span className="text-[11px] font-medium text-ink-subtle truncate max-w-[120px]">
-            {activeHover ? activeHover.category : 'Total Keluar'}
-          </span>
+          <AnimatePresence mode="wait">
+            <motion.span
+              key={activeHover ? activeHover.category : 'total-keluar'}
+              initial={{ opacity: 0, y: 2 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -2 }}
+              transition={{ duration: 0.18, ease: EASE_OUT }}
+              className="text-[11px] font-medium text-ink-subtle truncate max-w-[120px]"
+            >
+              {activeHover ? activeHover.category : 'Total Keluar'}
+            </motion.span>
+          </AnimatePresence>
           <span className="text-sm font-bold font-mono tabular-nums text-ink mt-0.5">
-            {formatRupiah(activeHover ? activeHover.spent : totalExpense)}
+            <AnimatedRupiah value={activeHover ? activeHover.spent : totalExpense} />
           </span>
           {activeHover && (
             <span className="text-[11px] font-mono tabular-nums text-brand-ink mt-0.5">
@@ -114,7 +167,7 @@ export function ExpenseDonutChart({
         </p>
       ) : (
         <div className="w-full grid grid-cols-1 gap-1.5">
-          {segments.slice(0, 5).map((seg) => {
+          {legendSegments.slice(0, 5).map((seg) => {
             const isHovered = hoveredCategory === seg.category;
             return (
               <button
@@ -143,9 +196,9 @@ export function ExpenseDonutChart({
               </button>
             );
           })}
-          {segments.length > 5 && (
+          {legendSegments.length > 5 && (
             <p className="text-[11px] text-ink-subtle px-2.5 pt-0.5">
-              +{segments.length - 5} pos lainnya di daftar bawah
+              +{legendSegments.length - 5} pos lainnya di daftar bawah
             </p>
           )}
         </div>

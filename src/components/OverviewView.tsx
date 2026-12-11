@@ -25,6 +25,7 @@ import {
 import { AnimatedRupiah } from './AnimatedRupiah';
 import { ExpenseDonutChart } from './ExpenseDonutChart';
 import { MarketplaceQuickGrid } from './MarketplaceMenu';
+import { MonthlyExpenseAnalysis } from './MonthlyExpenseAnalysis';
 import { SlideshowBanner } from './SlideshowBanner';
 
 interface OverviewViewProps {
@@ -901,6 +902,19 @@ export function OverviewView({
           </div>
         </motion.section>
       )}
+
+      {/* Monthly Household Expense Percentage Analysis Summary */}
+      <MonthlyExpenseAnalysis
+        monthKey={monthKey}
+        transactions={transactions}
+        monthTransactions={monthTransactions}
+        budgets={budgets}
+        isCompact={isCompact}
+        onNavigateLedgerCategory={onNavigateLedgerCategory}
+        onNavigateTab={onNavigateTab}
+        onOpenNewTransaction={onOpenNewTransaction}
+        onEditTransaction={onEditTransaction}
+      />
 
       {/* Compact mode elevates recent transactions right below KPIs for spreadsheet-first scanning */}
       {isCompact ? (

@@ -32,6 +32,7 @@ import {
   Play,
   Plus,
   Radio,
+  Repeat,
   Scale,
   ShieldCheck,
   ShoppingBag,
@@ -131,6 +132,12 @@ import {
 } from './lib/notifications';
 import { getSavedGoals, saveGoals } from './lib/goalsStorage';
 import {
+  buildRecurringTransactionDate,
+  getDueRecurringRulesForMonth,
+  getSavedRecurringRules,
+  saveRecurringRules,
+} from './lib/recurringStorage';
+import {
   computeFundingSourceStats,
   getSavedTransfers,
   saveTransfers,
@@ -162,6 +169,7 @@ import {
   LayoutMode,
   MusicTrack,
   RadioStation,
+  RecurringRule,
   SavingsGoal,
   ShoppingWishlistItem,
   ThemeId,
@@ -201,6 +209,14 @@ import { ConfirmModal } from './components/ConfirmModal';
 import { AppearanceModal, AppearanceSectionTab } from './components/AppearanceModal';
 import { PinLockScreen, PinSettingsModal } from './components/PinLockModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallPrompt';
+import {
+  MonthlyPdfReportModal,
+  MonthlyReportPrintSheet,
+} from './components/MonthlyPdfReportModal';
+import {
+  loadPdfSignatureSettings,
+  PdfReportSignatureSettings,
+} from './lib/pdfReportSignature';
 
 interface NavItemConfig {
   id: ActiveTab;
@@ -374,6 +390,9 @@ function FinanceWorkspace() {
   const [shoppingItems, setShoppingItems] = useState<ShoppingWishlistItem[]>([]);
   const [debts, setDebts] = useState<DebtReceivableItem[]>([]);
   const [assets, setAssets] = useState<FamilyAssetItem[]>([]);
+  const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
+  const [autoPostNotice, setAutoPostNotice] = useState<{ count: number; titles: string[] } | null>(null);
+  const autoPostedSessionRef = useRef<Set<string>>(new Set());
   const [goldPricePerGram, setGoldPricePerGram] = useState<number>(1_550_000);
   const [purchasingShoppingId, setPurchasingShoppingId] = useState<string | null>(null);
   const [collabSettings, setCollabSettings] = useState<FamilyCollabSettings>(() =>
@@ -386,6 +405,23 @@ function FinanceWorkspace() {
   const [autoLockMinutes, setAutoLockMinutes] = useState<AutoLockMinutes>(5);
   const [maskOnBlur, setMaskOnBlur] = useState(true);
   const [securityLogs, setSecurityLogs] = useState<SecurityEventLog[]>([]);
+  const [pdfReportModalOpen, setPdfReportModalOpen] = useState(false);
+  const [pdfSignatureSettings, setPdfSignatureSettings] = useState<PdfReportSignatureSettings>(
+    () => loadPdfSignatureSettings(),
+  );
+
+  const openMonthlyPdfReport = () => {
+    const ownerDefault =
+      collabSettings.members.find((m) => m.role === 'owner')?.name ||
+      profile?.displayName ||
+      memberOptions[0];
+    setPdfSignatureSettings((prev) =>
+      prev.headName === 'Kepala Keluarga' && ownerDefault
+        ? { ...prev, headName: ownerDefault }
+        : prev,
+    );
+    setPdfReportModalOpen(true);
+  };
 
   useEffect(() => {
     applyThemeToDocument(theme);
@@ -487,6 +523,9 @@ function FinanceWorkspace() {
       setShoppingItems([]);
       setDebts([]);
       setAssets([]);
+      setRecurringRules([]);
+      setAutoPostNotice(null);
+      autoPostedSessionRef.current.clear();
       setGoldPricePerGram(1_550_000);
       setCollabSettings(getSavedCollabSettings('default'));
       setPrivacyMasked(false);
@@ -505,6 +544,7 @@ function FinanceWorkspace() {
     setShoppingItems(getSavedShoppingItems(uid));
     setDebts(getSavedDebts(uid));
     setAssets(getSavedAssets(uid));
+    setRecurringRules(getSavedRecurringRules(uid));
     setGoldPricePerGram(getSavedGoldPricePerGram(uid));
     setCollabSettings(getSavedCollabSettings(uid));
 
@@ -793,6 +833,71 @@ function FinanceWorkspace() {
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [uid, maskOnBlur, privacyMasked]);
+
+  // Execute due Auto-Post recurring rules automatically once data is loaded
+  useEffect(() => {
+    if (!authReady || !uid || dataLoading || isAppLocked || recurringRules.length === 0) return;
+    const currentMonth = getCurrentMonthKey();
+    const todayDay = new Date().getDate();
+    const dueRules = getDueRecurringRulesForMonth(recurringRules, currentMonth, todayDay).filter(
+      (r) => !autoPostedSessionRef.current.has(`${currentMonth}:${r.id}`),
+    );
+    if (dueRules.length === 0) return;
+
+    const sessionKeys = dueRules.map((r) => `${currentMonth}:${r.id}`);
+    sessionKeys.forEach((k) => autoPostedSessionRef.current.add(k));
+
+    const previousRules = recurringRules;
+    const txByRule = new Map(
+      dueRules.map((rule) => [
+        rule.id,
+        buildRecurringTransactionDate(currentMonth, rule.dayOfMonth),
+      ]),
+    );
+    const updatedRules = previousRules.map((rule) => {
+      const postedDate = txByRule.get(rule.id);
+      if (!postedDate) return rule;
+      return {
+        ...rule,
+        lastPostedMonth: currentMonth,
+        lastPostedDate: postedDate,
+      };
+    });
+
+    saveRecurringRules(uid, updatedRules);
+    setRecurringRules(updatedRules);
+
+    const txInputs: TransactionInput[] = dueRules.map((rule) => {
+      const matchedSource = fundingSources.find((s) => s.id === rule.fundingSourceId);
+      return {
+        type: rule.type,
+        category: rule.category,
+        subCategory: rule.subCategory || '',
+        tags: Array.isArray(rule.tags) ? rule.tags : [],
+        amount: Math.max(1, Math.round(rule.amount)),
+        fundingSourceId: matchedSource ? matchedSource.id : '',
+        fundingSourceName: matchedSource?.name || rule.fundingSourceName || 'Kas Umum',
+        description: rule.title,
+        transactionDate: txByRule.get(rule.id) || `${currentMonth}-01`,
+        memberName: rule.memberName || 'Bersama',
+      };
+    });
+
+    void createTransactionsBatch(uid, txInputs)
+      .then((count) => {
+        if (count > 0) {
+          setAutoPostNotice({
+            count,
+            titles: dueRules.map((r) => r.title),
+          });
+        }
+      })
+      .catch(() => {
+        sessionKeys.forEach((k) => autoPostedSessionRef.current.delete(k));
+        saveRecurringRules(uid, previousRules);
+        setRecurringRules(previousRules);
+      });
+  }, [authReady, uid, dataLoading, isAppLocked, recurringRules, fundingSources]);
 
   if (!authReady) {
     return (
@@ -1509,6 +1614,8 @@ function FinanceWorkspace() {
     setTxPrefill({
       type: tx.type,
       category: tx.category,
+      subCategory: tx.subCategory || '',
+      tags: Array.isArray(tx.tags) ? tx.tags : [],
       amount: tx.amount,
       fundingSourceId: tx.fundingSourceId,
       description: tx.description,
@@ -1646,6 +1753,83 @@ function FinanceWorkspace() {
     await updateFamilyName(uid, newFamilyName, profile?.displayName || 'Anggota Keluarga');
   }
 
+  function handleSaveRecurringRules(nextRules: RecurringRule[]) {
+    if (!uid) return;
+    setRecurringRules(nextRules);
+    saveRecurringRules(uid, nextRules);
+  }
+
+  async function handleRunRecurringNow(targetRule?: RecurringRule): Promise<number> {
+    if (!uid) return 0;
+    const currentMonth = getCurrentMonthKey();
+    const todayDay = new Date().getDate();
+    const candidates = targetRule
+      ? targetRule.lastPostedMonth === currentMonth
+        ? []
+        : [targetRule]
+      : getDueRecurringRulesForMonth(recurringRules, currentMonth, todayDay);
+
+    const eligible = candidates.filter(
+      (r) => !autoPostedSessionRef.current.has(`${currentMonth}:${r.id}`),
+    );
+    if (eligible.length === 0) return 0;
+
+    const sessionKeys = eligible.map((r) => `${currentMonth}:${r.id}`);
+    sessionKeys.forEach((k) => autoPostedSessionRef.current.add(k));
+
+    const previousRules = recurringRules;
+    const txByRule = new Map(
+      eligible.map((rule) => [
+        rule.id,
+        buildRecurringTransactionDate(currentMonth, rule.dayOfMonth),
+      ]),
+    );
+    const updatedRules = previousRules.map((rule) => {
+      const postedDate = txByRule.get(rule.id);
+      if (!postedDate) return rule;
+      return {
+        ...rule,
+        lastPostedMonth: currentMonth,
+        lastPostedDate: postedDate,
+      };
+    });
+
+    saveRecurringRules(uid, updatedRules);
+    setRecurringRules(updatedRules);
+
+    const txInputs: TransactionInput[] = eligible.map((rule) => {
+      const matchedSource = fundingSources.find((s) => s.id === rule.fundingSourceId);
+      return {
+        type: rule.type,
+        category: rule.category,
+        subCategory: rule.subCategory || '',
+        tags: Array.isArray(rule.tags) ? rule.tags : [],
+        amount: Math.max(1, Math.round(rule.amount)),
+        fundingSourceId: matchedSource ? matchedSource.id : '',
+        fundingSourceName: matchedSource?.name || rule.fundingSourceName || 'Kas Umum',
+        description: rule.title,
+        transactionDate: txByRule.get(rule.id) || `${currentMonth}-01`,
+        memberName: rule.memberName || 'Bersama',
+      };
+    });
+
+    try {
+      const count = await createTransactionsBatch(uid, txInputs);
+      if (count > 0) {
+        setAutoPostNotice({
+          count,
+          titles: eligible.map((r) => r.title),
+        });
+      }
+      return count;
+    } catch (err) {
+      sessionKeys.forEach((k) => autoPostedSessionRef.current.delete(k));
+      saveRecurringRules(uid, previousRules);
+      setRecurringRules(previousRules);
+      throw err;
+    }
+  }
+
   async function handleImportBatchTransactions(items: TransactionInput[]): Promise<number> {
     if (!uid) return 0;
     return createTransactionsBatch(uid, items);
@@ -1677,6 +1861,8 @@ function FinanceWorkspace() {
         return {
           type: t.type === 'income' ? 'income' : 'expense',
           category: t.category || 'Keperluan Rumah Tangga',
+          subCategory: t.subCategory || '',
+          tags: Array.isArray(t.tags) ? t.tags : [],
           amount: Math.max(1, Math.round(Number(t.amount) || 0)),
           fundingSourceId: matched ? matched.id : '',
           fundingSourceName: t.fundingSourceName || 'Kas Umum',
@@ -1812,7 +1998,7 @@ function FinanceWorkspace() {
       : audioState.station?.name;
 
   return (
-    <div className="min-h-screen bg-canvas text-ink flex">
+    <div className="min-h-screen bg-canvas text-ink flex print:block print:bg-white">
       {/* Desktop Sidebar (Sidebar Klasik layout only) */}
       {showDesktopSidebar && (
         <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-surface border-r border-line print:hidden">
@@ -1945,7 +2131,11 @@ function FinanceWorkspace() {
       )}
 
       {/* Main Content Area */}
-      <div className={`flex-1 flex flex-col min-w-0 ${showDesktopSidebar ? 'lg:pl-64 print:lg:pl-0' : ''}`}>
+      <div
+        className={`flex-1 flex flex-col min-w-0 ${
+          showDesktopSidebar ? 'lg:pl-64 print:lg:pl-0' : ''
+        } ${pdfReportModalOpen ? 'print:hidden' : ''}`}
+      >
         {/* Top Bar (56px on mobile, 64px on desktop) */}
         <header className="h-14 lg:h-16 bg-surface/95 backdrop-blur-md border-b border-line sticky top-0 z-30 print:hidden">
           <div
@@ -2302,6 +2492,41 @@ function FinanceWorkspace() {
             layout === 'compact' ? 'py-4 sm:py-5' : 'py-4 sm:py-8'
           }`}
         >
+          {autoPostNotice && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-xl px-4 py-3 text-xs print:hidden">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Repeat className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                <p className="text-emerald-900 dark:text-emerald-200">
+                  <strong>{autoPostNotice.count} transaksi berulang otomatis</strong> dicatat bulan ini:{' '}
+                  <span className="text-emerald-700 dark:text-emerald-300">
+                    {autoPostNotice.titles.slice(0, 3).join(', ')}
+                    {autoPostNotice.titles.length > 3 ? ` (+${autoPostNotice.titles.length - 3} lainnya)` : ''}
+                  </span>
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigateToTab('ledger');
+                    setAutoPostNotice(null);
+                  }}
+                  className="px-2.5 py-1.5 font-semibold text-emerald-800 dark:text-emerald-200 hover:underline"
+                >
+                  Lihat Buku Kas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAutoPostNotice(null)}
+                  className="p-1 text-emerald-700 dark:text-emerald-300 hover:opacity-75"
+                  aria-label="Tutup pemberitahuan auto-post"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {!TABS_WITHOUT_MONTH_FILTER.includes(activeTab) && (
             <div className="sm:hidden mb-4 flex items-center justify-between bg-surface border border-line rounded-xl p-1 print:hidden">
               <button
@@ -2338,6 +2563,7 @@ function FinanceWorkspace() {
                 <OverviewView
                   layout={layout}
                   monthKey={monthKey}
+                  familyName={profile?.familyName || branding.appName}
                   loading={dataLoading}
                   transactions={transactions}
                   monthTransactions={monthTransactions}
@@ -2362,6 +2588,7 @@ function FinanceWorkspace() {
                   onOpenBannerSettings={() => openAppearance('banner')}
                   onOpenImportMarketplace={() => handleOpenImportModal('marketplace')}
                   onOpenAllMenus={() => setMobileMoreOpen(true)}
+                  onOpenMonthlyPdfReport={openMonthlyPdfReport}
                 />
               )}
 
@@ -2369,6 +2596,7 @@ function FinanceWorkspace() {
                 <LedgerView
                   layout={layout}
                   monthKey={monthKey}
+                  familyName={profile?.familyName || branding.appName}
                   transactions={transactions}
                   fundingSources={fundingSources}
                   memberOptions={memberOptions}
@@ -2379,6 +2607,7 @@ function FinanceWorkspace() {
                   onEditTransaction={openEditTransaction}
                   onDuplicateTransaction={handleDuplicateTransaction}
                   onDeleteTransaction={setDeletingTx}
+                  onOpenMonthlyPdfReport={openMonthlyPdfReport}
                 />
               )}
 
@@ -2412,9 +2641,15 @@ function FinanceWorkspace() {
                 <RemindersView
                   layout={layout}
                   monthKey={monthKey}
+                  uid={uid}
                   reminders={reminders}
                   transactions={transactions}
                   debts={debts}
+                  fundingSources={fundingSources}
+                  memberOptions={memberOptions}
+                  recurringRules={recurringRules}
+                  onSaveRecurringRules={handleSaveRecurringRules}
+                  onRunRecurringNow={handleRunRecurringNow}
                   browserNotifEnabled={browserNotifEnabled}
                   onToggleBrowserNotif={handleToggleBrowserNotif}
                   seeding={seedingReminders}
@@ -2493,6 +2728,8 @@ function FinanceWorkspace() {
                   budgets={budgets}
                   goals={goals}
                   transfers={transfers}
+                  onNavigateTab={navigateToTab}
+                  onOpenMonthlyPdfReport={openMonthlyPdfReport}
                 />
               )}
 
@@ -2932,6 +3169,36 @@ function FinanceWorkspace() {
         onTogglePrivacyMask={handleTogglePrivacyMask}
         onClearLogs={handleClearSecurityLogs}
       />
+
+      <MonthlyPdfReportModal
+        open={pdfReportModalOpen}
+        appName={branding.appName}
+        familyName={profile?.familyName || branding.appName}
+        monthKey={monthKey}
+        transactions={transactions}
+        fundingSources={fundingSources}
+        budgets={budgets}
+        transfers={transfers}
+        memberOptions={memberOptions}
+        settings={pdfSignatureSettings}
+        onUpdateSettings={setPdfSignatureSettings}
+        onClose={() => setPdfReportModalOpen(false)}
+      />
+
+      {pdfReportModalOpen && (
+        <div className="hidden print:block w-full bg-white text-slate-900">
+          <MonthlyReportPrintSheet
+            appName={branding.appName}
+            familyName={profile?.familyName || branding.appName}
+            monthKey={monthKey}
+            transactions={transactions}
+            fundingSources={fundingSources}
+            budgets={budgets}
+            transfers={transfers}
+            settings={pdfSignatureSettings}
+          />
+        </div>
+      )}
 
       <OfflineIndicator />
     </div>

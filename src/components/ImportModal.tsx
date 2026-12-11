@@ -1,6 +1,22 @@
 import { ChangeEvent, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, FileSpreadsheet, Loader2, ScanLine, ShoppingBag, Upload, Wand2, X } from 'lucide-react';
+import {
+  BookmarkPlus,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  FileSpreadsheet,
+  Loader2,
+  Plus,
+  RefreshCw,
+  ScanLine,
+  ShoppingBag,
+  Sparkles,
+  Trash2,
+  Upload,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { auth } from '../lib/firebase';
 import {
   autoDetectColumns,
@@ -17,8 +33,14 @@ import {
   getTodayDateString,
   INCOME_CATEGORIES,
 } from '../lib/constants';
+import { getSavedImportRules, saveImportRules } from '../lib/importRulesStorage';
+import {
+  DEFAULT_SUBCATEGORIES_BY_CATEGORY,
+  normalizeTagLabel,
+  registerUsedTags,
+} from '../lib/subCategoriesStorage';
 import { TransactionInput } from '../lib/firestoreService';
-import { FundingSource, TransactionType } from '../types/finance';
+import { FundingSource, SmartImportRule, TransactionType } from '../types/finance';
 
 interface ImportModalProps {
   open: boolean;
@@ -35,6 +57,8 @@ interface ParsedMarketplaceDraft {
   marketplace: string;
   merchant: string;
   category: string;
+  subCategory: string;
+  tags: string[];
   amount: number;
   transactionDate: string;
   description: string;
@@ -51,6 +75,15 @@ function readFileAsBase64(file: File): Promise<string> {
     reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
     reader.readAsDataURL(file);
   });
+}
+
+function extractPrimaryKeyword(desc: string): string {
+  const words = desc
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !/^(pembayaran|transaksi|transfer|ke|dari|via|rp|idr)$/.test(w));
+  return words[0] || desc.trim().slice(0, 20).toLowerCase();
 }
 
 const PRESET_LABELS: Array<{ id: CsvImportPreset; label: string }> = [
@@ -71,14 +104,26 @@ export function ImportModal({
   onClose,
 }: ImportModalProps) {
   const [activeMode, setActiveMode] = useState<'csv' | 'marketplace'>(initialTab);
+  const ruleUid = auth.currentUser?.uid || 'guest';
+
+  // Smart Import Rules states
+  const [importRules, setImportRules] = useState<SmartImportRule[]>([]);
+  const [showRulesPanel, setShowRulesPanel] = useState(false);
+  const [ruleKeyword, setRuleKeyword] = useState('');
+  const [ruleMatchMode, setRuleMatchMode] = useState<'contains' | 'startsWith'>('contains');
+  const [ruleType, setRuleType] = useState<TransactionType>('expense');
+  const [ruleCategory, setRuleCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
+  const [ruleSubCategory, setRuleSubCategory] = useState('');
+  const [ruleTagsText, setRuleTagsText] = useState('');
 
   useEffect(() => {
     if (open) {
       setActiveMode(initialTab);
+      setImportRules(getSavedImportRules(ruleUid));
       setErrorMsg(null);
       setSuccessMsg(null);
     }
-  }, [open, initialTab]);
+  }, [open, initialTab, ruleUid]);
 
   // CSV states
   const [fileName, setFileName] = useState('');
@@ -103,13 +148,18 @@ export function ImportModal({
     () => drafts.filter((d) => d.selected).reduce((s, d) => s + d.amount, 0),
     [drafts],
   );
+  const matchedRuleCount = useMemo(
+    () => drafts.filter((d) => Boolean(d.matchedRuleKeyword)).length,
+    [drafts],
+  );
 
   function rebuildDrafts(
     csvData: ParsedCsvData,
     colMap: CsvColumnMapping,
     mode: CsvImportPreset,
+    rulesToUse: SmartImportRule[] = importRules,
   ) {
-    const nextDrafts = buildDraftsFromCsv(csvData, colMap, mode);
+    const nextDrafts = buildDraftsFromCsv(csvData, colMap, mode, rulesToUse);
     setDrafts(nextDrafts);
     if (nextDrafts.length === 0) {
       setErrorMsg(
@@ -118,6 +168,80 @@ export function ImportModal({
     } else {
       setErrorMsg(null);
     }
+  }
+
+  function persistAndApplyRules(nextRules: SmartImportRule[]) {
+    setImportRules(nextRules);
+    saveImportRules(ruleUid, nextRules);
+    if (parsed && mapping) {
+      rebuildDrafts(parsed, mapping, sourcePresetMode, nextRules);
+    }
+  }
+
+  function handleAddSmartRule() {
+    const cleanKw = ruleKeyword.trim().slice(0, 60);
+    if (!cleanKw) return;
+    const parsedTags = ruleTagsText
+      .split(/[,\s]+/)
+      .map(normalizeTagLabel)
+      .filter(Boolean)
+      .slice(0, 8);
+    const nextRule: SmartImportRule = {
+      id: `rule-${Date.now()}`,
+      keyword: cleanKw,
+      matchMode: ruleMatchMode,
+      type: ruleType,
+      category: ruleCategory,
+      subCategory: ruleSubCategory.trim().slice(0, 60),
+      tags: parsedTags,
+      isActive: true,
+    };
+    const nextRules = [nextRule, ...importRules];
+    persistAndApplyRules(nextRules);
+    setRuleKeyword('');
+    setRuleSubCategory('');
+    setRuleTagsText('');
+    setSuccessMsg(`Aturan impor untuk kata kunci "${cleanKw}" berhasil disimpan.`);
+  }
+
+  function handleToggleRuleActive(id: string) {
+    const nextRules = importRules.map((r) => (r.id === id ? { ...r, isActive: !r.isActive } : r));
+    persistAndApplyRules(nextRules);
+  }
+
+  function handleDeleteRule(id: string) {
+    const nextRules = importRules.filter((r) => r.id !== id);
+    persistAndApplyRules(nextRules);
+  }
+
+  function handleSaveRowAsRule(row: ImportedTransactionDraft) {
+    const kw = extractPrimaryKeyword(row.description);
+    if (!kw) return;
+    const exists = importRules.some(
+      (r) => r.keyword.toLowerCase() === kw.toLowerCase() && r.type === row.type,
+    );
+    const nextRule: SmartImportRule = {
+      id: `rule-${Date.now()}`,
+      keyword: kw,
+      matchMode: 'contains',
+      type: row.type,
+      category: row.category,
+      subCategory: row.subCategory.trim().slice(0, 60),
+      tags: row.tags.slice(0, 8),
+      isActive: true,
+    };
+    const nextRules = exists
+      ? importRules.map((r) =>
+          r.keyword.toLowerCase() === kw.toLowerCase() && r.type === row.type ? nextRule : r,
+        )
+      : [nextRule, ...importRules];
+    persistAndApplyRules(nextRules);
+    setShowRulesPanel(true);
+    setSuccessMsg(
+      `Aturan disimpan: kata kunci "${kw}" otomatis masuk ke ${row.category}${
+        row.subCategory ? ` (${row.subCategory})` : ''
+      }.`,
+    );
   }
 
   async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
@@ -142,7 +266,7 @@ export function ImportModal({
       if (!targetSourceId && fundingSources[0]) {
         setTargetSourceId(fundingSources[0].id);
       }
-      rebuildDrafts(csvData, detected, sourcePresetMode);
+      rebuildDrafts(csvData, detected, sourcePresetMode, importRules);
     } catch {
       setErrorMsg('Gagal membaca file CSV. Pastikan file berformat .csv atau .tsv UTF-8.');
     } finally {
@@ -154,7 +278,7 @@ export function ImportModal({
     if (!parsed || !mapping) return;
     const nextMap = { ...mapping, [field]: val };
     setMapping(nextMap);
-    rebuildDrafts(parsed, nextMap, sourcePresetMode);
+    rebuildDrafts(parsed, nextMap, sourcePresetMode, importRules);
   }
 
   function handleModeChange(mode: CsvImportPreset) {
@@ -162,7 +286,7 @@ export function ImportModal({
     if (parsed) {
       const nextMap = autoDetectColumns(parsed.headers, mode);
       setMapping(nextMap);
-      rebuildDrafts(parsed, nextMap, mode);
+      rebuildDrafts(parsed, nextMap, mode, importRules);
     }
   }
 
@@ -190,9 +314,14 @@ export function ImportModal({
     setImporting(true);
     setErrorMsg(null);
     try {
+      const allUsedTags = chosen.flatMap((d) => d.tags || []);
+      if (allUsedTags.length > 0) registerUsedTags(ruleUid, allUsedTags);
+
       const payload: TransactionInput[] = chosen.map((d) => ({
         type: d.type,
         category: d.category,
+        subCategory: d.subCategory || '',
+        tags: d.tags || [],
         amount: d.amount,
         fundingSourceId: srcId,
         fundingSourceName: srcName,
@@ -247,6 +376,8 @@ export function ImportModal({
         marketplace: json.marketplace || 'Marketplace',
         merchant: json.merchant || '',
         category: json.category || EXPENSE_CATEGORIES[0],
+        subCategory: '',
+        tags: ['marketplace'],
         amount: Number(json.amount) || 0,
         transactionDate: json.transactionDate || getTodayDateString(),
         description: json.description || 'Belanja Marketplace',
@@ -283,10 +414,13 @@ export function ImportModal({
       const json = (await res.json()) as {
         type?: TransactionType;
         category?: string;
+        subCategory?: string;
+        tags?: string[];
         amount?: number;
         transactionDate?: string;
         merchant?: string;
         description?: string;
+        items?: Array<{ name?: string }>;
         error?: string;
       };
       if (!res.ok) {
@@ -295,15 +429,20 @@ export function ImportModal({
       if (!targetSourceId && fundingSources[0]) {
         setTargetSourceId(fundingSources[0].id);
       }
+      const extractedItems = Array.isArray(json.items)
+        ? json.items.map((i) => String(i.name || '').trim()).filter(Boolean)
+        : [];
       setOrderDraft({
         type: json.type === 'income' ? 'income' : 'expense',
         marketplace: json.merchant || 'Marketplace',
         merchant: json.merchant || '',
         category: json.category || EXPENSE_CATEGORIES[0],
+        subCategory: json.subCategory || '',
+        tags: Array.isArray(json.tags) ? json.tags : ['marketplace'],
         amount: Number(json.amount) || 0,
         transactionDate: json.transactionDate || getTodayDateString(),
         description: json.description || 'Belanja Marketplace',
-        items: json.description ? [json.description] : [],
+        items: extractedItems.length > 0 ? extractedItems : json.description ? [json.description] : [],
       });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memindai screenshot.');
@@ -322,10 +461,13 @@ export function ImportModal({
     setImporting(true);
     setErrorMsg(null);
     try {
+      if (orderDraft.tags.length > 0) registerUsedTags(ruleUid, orderDraft.tags);
       await onImportBatch([
         {
           type: orderDraft.type,
           category: orderDraft.category,
+          subCategory: orderDraft.subCategory || '',
+          tags: orderDraft.tags || [],
           amount: orderDraft.amount,
           fundingSourceId: srcObj ? srcObj.id : '',
           fundingSourceName: srcObj ? srcObj.name : 'Kas Umum',
@@ -356,6 +498,9 @@ export function ImportModal({
     }
   }
 
+  const ruleCategoryList = ruleType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const ruleSubCatSuggestions = DEFAULT_SUBCATEGORIES_BY_CATEGORY[ruleCategory] || [];
+
   return (
     <AnimatePresence>
       {open && (
@@ -385,7 +530,7 @@ export function ImportModal({
                     Impor Bank, E-Wallet & Marketplace (Shopee / Tokopedia / TikTok)
                   </h3>
                   <p className="text-xs text-ink-subtle mt-0.5">
-                    Unggah CSV mutasi bank/toko atau tempel teks & screenshot rincian pesanan marketplace.
+                    Unggah CSV dengan aturan kata kunci pintar, atau tempel/scan screenshot pesanan marketplace.
                   </p>
                 </div>
               </div>
@@ -400,40 +545,229 @@ export function ImportModal({
             </div>
 
             {/* Mode Switcher */}
-            <div className="flex items-center gap-1 p-1 bg-surface-muted rounded-lg w-full sm:w-fit overflow-x-auto">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMode('csv');
-                  setErrorMsg(null);
-                }}
-                className={`px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                  activeMode === 'csv'
-                    ? 'bg-surface text-ink shadow-xs'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                1. Impor File CSV (Bank & Toko)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMode('marketplace');
-                  setErrorMsg(null);
-                }}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                  activeMode === 'marketplace'
-                    ? 'bg-surface text-ink shadow-xs'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                <ShoppingBag className="w-3.5 h-3.5 text-brand" />
-                <span>2. Tempel / Scan Pesanan Marketplace</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 p-1 bg-surface-muted rounded-lg w-full sm:w-fit overflow-x-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveMode('csv');
+                    setErrorMsg(null);
+                  }}
+                  className={`px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                    activeMode === 'csv'
+                      ? 'bg-surface text-ink shadow-xs'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  1. Impor File CSV (Bank & Toko)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveMode('marketplace');
+                    setErrorMsg(null);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                    activeMode === 'marketplace'
+                      ? 'bg-surface text-ink shadow-xs'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <ShoppingBag className="w-3.5 h-3.5 text-brand" />
+                  <span>2. Tempel / Scan Pesanan Marketplace</span>
+                </button>
+              </div>
+
+              {activeMode === 'csv' && (
+                <button
+                  type="button"
+                  onClick={() => setShowRulesPanel((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium text-brand-ink bg-brand-soft rounded-lg hover:opacity-90 transition-opacity whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Aturan Impor Pintar ({importRules.filter((r) => r.isActive).length})</span>
+                  {showRulesPanel ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
             </div>
 
             {activeMode === 'csv' ? (
               <>
+                {showRulesPanel && (
+                  <div className="p-4 bg-surface-hover border border-line rounded-xl space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-ink">
+                          Aturan Kategorisasi Otomatis Berdasarkan Kata Kunci
+                        </p>
+                        <p className="text-[11px] text-ink-subtle">
+                          Setiap baris CSV yang mengandung kata kunci di bawah otomatis diberi kategori, sub-kategori, dan tag.
+                        </p>
+                      </div>
+                      {parsed && mapping && (
+                        <button
+                          type="button"
+                          onClick={() => rebuildDrafts(parsed, mapping, sourcePresetMode, importRules)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-brand-ink bg-brand-soft rounded-lg hover:opacity-90"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Terapkan Ulang</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Add New Rule Row */}
+                    <div className="grid grid-cols-1 sm:grid-cols-6 gap-2 items-end pt-1">
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-ink-subtle">Kata Kunci</label>
+                        <input
+                          type="text"
+                          value={ruleKeyword}
+                          onChange={(e) => setRuleKeyword(e.target.value)}
+                          placeholder="mis. alfamart / pln"
+                          maxLength={60}
+                          className="w-full px-2.5 py-1.5 min-h-[36px] text-xs text-ink bg-surface border border-line rounded-lg"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-ink-subtle">Cocokkan</label>
+                        <select
+                          value={ruleMatchMode}
+                          onChange={(e) =>
+                            setRuleMatchMode(e.target.value === 'startsWith' ? 'startsWith' : 'contains')
+                          }
+                          className="w-full px-2 py-1.5 min-h-[36px] text-xs text-ink bg-surface border border-line rounded-lg"
+                        >
+                          <option value="contains">Mengandung</option>
+                          <option value="startsWith">Diawali</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-ink-subtle">Jenis & Kategori</label>
+                        <div className="flex gap-1">
+                          <select
+                            value={ruleType}
+                            onChange={(e) => {
+                              const nextType: TransactionType =
+                                e.target.value === 'income' ? 'income' : 'expense';
+                              setRuleType(nextType);
+                              setRuleCategory(
+                                nextType === 'income'
+                                  ? INCOME_CATEGORIES[0]
+                                  : EXPENSE_CATEGORIES[0],
+                              );
+                            }}
+                            className="px-1.5 py-1.5 min-h-[36px] text-xs text-ink bg-surface border border-line rounded-lg"
+                          >
+                            <option value="expense">Keluar</option>
+                            <option value="income">Masuk</option>
+                          </select>
+                          <select
+                            value={ruleCategory}
+                            onChange={(e) => setRuleCategory(e.target.value)}
+                            className="flex-1 min-w-0 px-2 py-1.5 min-h-[36px] text-xs text-ink bg-surface border border-line rounded-lg"
+                          >
+                            {ruleCategoryList.map((c) => (
+                              <option key={c} value={c}>
+                                {c}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-ink-subtle">Sub-Kategori</label>
+                        <input
+                          type="text"
+                          list="smart-rule-subcats"
+                          value={ruleSubCategory}
+                          onChange={(e) => setRuleSubCategory(e.target.value)}
+                          placeholder="Opsional..."
+                          maxLength={60}
+                          className="w-full px-2.5 py-1.5 min-h-[36px] text-xs text-ink bg-surface border border-line rounded-lg"
+                        />
+                        <datalist id="smart-rule-subcats">
+                          {ruleSubCatSuggestions.map((s) => (
+                            <option key={s} value={s} />
+                          ))}
+                        </datalist>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-ink-subtle">Tag (#tag)</label>
+                        <input
+                          type="text"
+                          value={ruleTagsText}
+                          onChange={(e) => setRuleTagsText(e.target.value)}
+                          placeholder="mis. rutin, promo"
+                          className="w-full px-2.5 py-1.5 min-h-[36px] text-xs font-mono text-ink bg-surface border border-line rounded-lg"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAddSmartRule}
+                        disabled={!ruleKeyword.trim()}
+                        className="inline-flex items-center justify-center gap-1 px-3 py-1.5 min-h-[36px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg disabled:opacity-50"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Tambah Aturan</span>
+                      </button>
+                    </div>
+
+                    {/* Existing Rules List */}
+                    <div className="divide-y divide-line-subtle bg-surface border border-line rounded-lg max-h-44 overflow-y-auto">
+                      {importRules.length === 0 ? (
+                        <p className="p-3 text-xs text-ink-subtle text-center">
+                          Belum ada aturan impor. Tambahkan kata kunci di atas.
+                        </p>
+                      ) : (
+                        importRules.map((rule) => (
+                          <div
+                            key={rule.id}
+                            className={`px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                              !rule.isActive ? 'opacity-50' : ''
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={rule.isActive}
+                                onChange={() => handleToggleRuleActive(rule.id)}
+                                className="w-4 h-4 accent-brand shrink-0"
+                                aria-label={`Aktifkan aturan ${rule.keyword}`}
+                              />
+                              <div className="min-w-0">
+                                <p className="font-medium text-ink truncate">
+                                  <span className="font-mono text-brand-ink">"{rule.keyword}"</span>
+                                  {' → '}
+                                  {rule.category}
+                                  {rule.subCategory ? ` · ${rule.subCategory}` : ''}
+                                </p>
+                                {rule.tags.length > 0 && (
+                                  <p className="text-[11px] font-mono text-ink-subtle truncate">
+                                    {rule.tags.map((t) => `#${t}`).join(' · ')}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRule(rule.id)}
+                              className="p-1.5 text-ink-subtle hover:text-red-600 dark:hover:text-red-400 rounded"
+                              aria-label={`Hapus aturan ${rule.keyword}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
                   <div className="md:col-span-5 space-y-1.5">
                     <label className="block text-xs font-medium text-ink-muted">
@@ -546,7 +880,11 @@ export function ImportModal({
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-medium text-ink">
                         Pratinjau Transaksi ({selectedCount} dipilih · Total{' '}
-                        <span className="font-mono tabular-nums">{formatRupiah(selectedTotal)}</span>)
+                        <span className="font-mono tabular-nums">{formatRupiah(selectedTotal)}</span>
+                        {matchedRuleCount > 0 && (
+                          <span className="text-brand-ink"> · {matchedRuleCount} cocok aturan pintar</span>
+                        )}
+                        )
                       </span>
                       <div className="flex items-center gap-3">
                         <button
@@ -578,8 +916,9 @@ export function ImportModal({
                             <th className="py-2 px-2">Tanggal</th>
                             <th className="py-2 px-2">Keterangan</th>
                             <th className="py-2 px-2">Jenis</th>
-                            <th className="py-2 px-2">Kategori</th>
+                            <th className="py-2 px-2">Kategori & Sub</th>
                             <th className="py-2 px-3 text-right">Nominal</th>
+                            <th className="py-2 px-2 text-right">Aturan</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-line-subtle">
@@ -609,6 +948,13 @@ export function ImportModal({
                                     }
                                     className="w-full px-2 py-1 text-xs bg-transparent border border-transparent hover:border-line focus:border-brand rounded"
                                   />
+                                  {(row.matchedRuleKeyword || row.tags.length > 0) && (
+                                    <p className="px-2 text-[11px] text-ink-subtle">
+                                      {row.matchedRuleKeyword ? `Cocok: "${row.matchedRuleKeyword}"` : ''}
+                                      {row.matchedRuleKeyword && row.tags.length > 0 ? ' · ' : ''}
+                                      {row.tags.map((t) => `#${t}`).join(' ')}
+                                    </p>
+                                  )}
                                 </td>
                                 <td className="py-2 px-2">
                                   <select
@@ -627,13 +973,13 @@ export function ImportModal({
                                     <option value="income">Masuk</option>
                                   </select>
                                 </td>
-                                <td className="py-2 px-2">
+                                <td className="py-2 px-2 space-y-1">
                                   <select
                                     value={row.category}
                                     onChange={(e) =>
                                       updateRow(row.id, { category: e.target.value })
                                     }
-                                    className="px-2 py-1 text-xs bg-surface border border-line rounded"
+                                    className="w-full px-2 py-1 text-xs bg-surface border border-line rounded"
                                   >
                                     {catList.map((c) => (
                                       <option key={c} value={c}>
@@ -641,9 +987,29 @@ export function ImportModal({
                                       </option>
                                     ))}
                                   </select>
+                                  <input
+                                    type="text"
+                                    value={row.subCategory}
+                                    onChange={(e) =>
+                                      updateRow(row.id, { subCategory: e.target.value })
+                                    }
+                                    placeholder="Sub-kategori..."
+                                    className="w-full px-2 py-0.5 text-[11px] text-ink-muted bg-transparent border border-line-subtle rounded"
+                                  />
                                 </td>
                                 <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap">
                                   {formatRupiah(row.amount)}
+                                </td>
+                                <td className="py-2 px-2 text-right whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveRowAsRule(row)}
+                                    title="Simpan pola baris ini jadi Aturan Pintar"
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-brand-ink hover:bg-brand-soft rounded"
+                                  >
+                                    <BookmarkPlus className="w-3 h-3" />
+                                    <span>Aturan</span>
+                                  </button>
                                 </td>
                               </tr>
                             );
@@ -722,7 +1088,9 @@ export function ImportModal({
                         <select
                           value={orderDraft.category}
                           onChange={(e) =>
-                            setOrderDraft((prev) => (prev ? { ...prev, category: e.target.value } : prev))
+                            setOrderDraft((prev) =>
+                              prev ? { ...prev, category: e.target.value } : prev,
+                            )
                           }
                           className="w-full px-2.5 py-2 text-xs bg-surface border border-line rounded-lg"
                         >
@@ -734,6 +1102,22 @@ export function ImportModal({
                             ),
                           )}
                         </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-ink-subtle">Sub-Kategori</label>
+                        <input
+                          type="text"
+                          value={orderDraft.subCategory}
+                          onChange={(e) =>
+                            setOrderDraft((prev) =>
+                              prev ? { ...prev, subCategory: e.target.value } : prev,
+                            )
+                          }
+                          placeholder="Opsional..."
+                          maxLength={60}
+                          className="w-full px-2.5 py-2 text-xs bg-surface border border-line rounded-lg"
+                        />
                       </div>
 
                       <div className="space-y-1">
@@ -766,7 +1150,7 @@ export function ImportModal({
                         />
                       </div>
 
-                      <div className="sm:col-span-2 space-y-1">
+                      <div className="space-y-1">
                         <label className="block text-[11px] text-ink-subtle">Keterangan</label>
                         <input
                           type="text"
@@ -789,7 +1173,10 @@ export function ImportModal({
                           onChange={(e) =>
                             setOrderDraft((prev) =>
                               prev
-                                ? { ...prev, amount: Number(e.target.value.replace(/[^\d]/g, '') || '0') }
+                                ? {
+                                    ...prev,
+                                    amount: Number(e.target.value.replace(/[^\d]/g, '') || '0'),
+                                  }
                                 : prev,
                             )
                           }

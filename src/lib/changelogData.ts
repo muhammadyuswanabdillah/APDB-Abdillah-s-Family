@@ -2,6 +2,21 @@ import { ChangelogEntry } from '../types/finance';
 
 export const BUILTIN_CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'v3.2.0',
+    version: 'v3.2.0',
+    date: '2026-12-10',
+    title: 'Catat Suara & Struk Multi-Item, Sub-Kategori/Tag, Auto-Post Berulang, Aturan Impor & Grafik Tren Kategori',
+    category: 'fitur',
+    summary:
+      'Menghadirkan pencatatan suara langsung lewat mikrofon, rincian item struk belanja, sub-kategori kustom dan #tag transaksi, transaksi berulang otomatis (Auto-Post), aturan pemetaan CSV pintar, grafik tren kategori 6/12 bulan, serta upgrade simulator Dana Pendidikan Anak dan Dana Darurat.',
+    items: [
+      'Catat Pakai Suara & Scan Struk Multi-Item (AI): Rekam ucapan langsung di formulir Catat Transaksi untuk pengisian otomatis serta lihat rincian item dari foto struk belanja.',
+      'Sub-Kategori Kustom & #Tag Transaksi: Kelompokkan transaksi lebih detail memakai sub-kategori dan tag bebas, lengkap dengan penyaring di Buku Kas dan rincian diagram donat Ringkasan.',
+      'Transaksi Berulang Otomatis (Auto-Post) & Aturan Impor CSV: Jadwalkan pemasukan/pengeluaran rutin agar tercatat otomatis tiap bulan pada tanggalnya, dan atur kata kunci otomatis saat impor mutasi CSV.',
+      'Grafik Tren Kategori 6/12 Bulan & Simulator Dana Pendidikan/Darurat: Bandingkan tren hingga 5 kategori antarbulan di Tren & PDF serta hitung proyeksi tahun-ke-tahun Dana Pendidikan Anak dengan asumsi imbal hasil investasi dan kesiapan Dana Darurat.',
+    ],
+  },
+  {
     id: 'v3.1.0',
     version: 'v3.1.0',
     date: '2026-12-09',

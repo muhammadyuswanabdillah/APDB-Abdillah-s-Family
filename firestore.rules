@@ -78,7 +78,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'type', 'category', 'amount', 'fundingSourceId',
           'fundingSourceName', 'description', 'transactionDate', 'memberName',
-          'createdAt', 'updatedAt'
+          'subCategory', 'tags', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
@@ -95,6 +95,8 @@ service cloud.firestore {
         && isValidString(data.transactionDate, 10, 10)
         && data.transactionDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && isValidString(data.memberName, 1, 60)
+        && (!('subCategory' in data) || (data.subCategory is string && data.subCategory.size() <= 60))
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 8 && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() >= 1 && data.tags[0].size() <= 30))))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -311,7 +313,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'type', 'category', 'amount', 'fundingSourceId',
-          'fundingSourceName', 'description', 'transactionDate', 'memberName', 'updatedAt'
+          'fundingSourceName', 'description', 'transactionDate', 'memberName',
+          'subCategory', 'tags', 'updatedAt'
         ])
         && (
           incoming().fundingSourceId == ''

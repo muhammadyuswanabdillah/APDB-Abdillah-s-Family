@@ -30,6 +30,8 @@ export interface TransactionItem {
   ownerId: string;
   type: TransactionType;
   category: string;
+  subCategory?: string;
+  tags?: string[];
   amount: number;
   fundingSourceId: string;
   fundingSourceName: string;
@@ -364,3 +366,32 @@ export interface ArisanGroup {
   createdAt: string;
 }
 
+export interface RecurringRule {
+  id: string;
+  title: string;
+  type: TransactionType;
+  category: string;
+  subCategory?: string;
+  tags?: string[];
+  amount: number;
+  fundingSourceId: string;
+  fundingSourceName: string;
+  memberName: string;
+  dayOfMonth: number; // 1-31
+  isActive: boolean;
+  lastPostedMonth: string; // YYYY-MM or ''
+  lastPostedDate?: string; // YYYY-MM-DD or ''
+  createdAt: string;
+}
+
+export interface SmartImportRule {
+  id: string;
+  keyword: string;
+  matchMode: 'contains' | 'startsWith';
+  type: TransactionType;
+  category: string;
+  subCategory: string;
+  tags: string[];
+  isActive: boolean;
+  isBuiltin?: boolean;
+}

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_COLORS } from '../lib/constants';
 import { AnimatedRupiah } from './AnimatedRupiah';
+import { AnimatedDonutArc, AnimatedPercent } from './DonutPrimitives';
 
 export interface CategorySlice {
   category: string;
@@ -12,6 +13,7 @@ export interface CategorySlice {
 interface ExpenseDonutChartProps {
   items: CategorySlice[];
   totalExpense: number;
+  monthLabel?: string;
   onSelectCategory: (category: string) => void;
 }
 
@@ -20,6 +22,7 @@ const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 export function ExpenseDonutChart({
   items,
   totalExpense,
+  monthLabel,
   onSelectCategory,
 }: ExpenseDonutChartProps) {
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
@@ -51,7 +54,6 @@ export function ExpenseDonutChart({
       const gap = activeCount > 1 && spent > 0 ? Math.min(0.008, fraction * 0.25) : 0;
       const visibleLength =
         spent > 0 ? Math.max((fraction - gap) * circumference, 2.5) : 0;
-      const strokeDasharray = `${visibleLength.toFixed(2)} ${circumference.toFixed(2)}`;
       const strokeDashoffset = -cumulativeFraction * circumference;
       cumulativeFraction += fraction;
 
@@ -60,7 +62,7 @@ export function ExpenseDonutChart({
         spent,
         share,
         color: EXPENSE_CATEGORY_COLORS[category] || '#0F766E',
-        strokeDasharray,
+        visibleLength,
         strokeDashoffset,
       };
     });
@@ -101,34 +103,23 @@ export function ExpenseDonutChart({
             const isHovered = !isZero && hoveredCategory === seg.category;
             const isDimmed = !isZero && Boolean(hoveredCategory) && !isHovered;
             return (
-              <motion.circle
+              <AnimatedDonutArc
                 key={seg.category}
                 cx={size / 2}
                 cy={size / 2}
                 r={radius}
-                fill="none"
-                stroke={seg.color}
-                strokeLinecap="butt"
-                style={{ pointerEvents: isZero ? 'none' : 'auto' }}
-                className="cursor-pointer outline-none"
-                initial={{
-                  opacity: 0,
-                  strokeDasharray: `0.00 ${circumference.toFixed(2)}`,
-                  strokeDashoffset: seg.strokeDashoffset,
-                  strokeWidth,
-                }}
-                animate={{
-                  opacity: isZero ? 0 : isDimmed ? 0.35 : 1,
-                  strokeDasharray: seg.strokeDasharray,
-                  strokeDashoffset: seg.strokeDashoffset,
-                  strokeWidth: isHovered ? strokeWidth + 4 : strokeWidth,
-                }}
-                transition={{
-                  strokeDasharray: { duration: 0.55, ease: EASE_OUT },
-                  strokeDashoffset: { duration: 0.55, ease: EASE_OUT },
-                  opacity: { duration: 0.24, ease: EASE_OUT },
-                  strokeWidth: { duration: 0.16, ease: EASE_OUT },
-                }}
+                circumference={circumference}
+                visibleLength={seg.visibleLength}
+                strokeDashoffset={seg.strokeDashoffset}
+                color={seg.color}
+                strokeWidth={isHovered ? strokeWidth + 4 : strokeWidth}
+                opacity={isZero ? 0 : isDimmed ? 0.35 : 1}
+                isZero={isZero}
+                ariaLabel={
+                  isZero
+                    ? undefined
+                    : `${seg.category}: ${seg.share.toFixed(1)}%`
+                }
                 onMouseEnter={() => !isZero && setHoveredCategory(seg.category)}
                 onMouseLeave={() => setHoveredCategory(null)}
                 onClick={() => !isZero && onSelectCategory(seg.category)}
@@ -140,7 +131,7 @@ export function ExpenseDonutChart({
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 pointer-events-none">
           <AnimatePresence mode="wait">
             <motion.span
-              key={activeHover ? activeHover.category : 'total-keluar'}
+              key={activeHover ? activeHover.category : `total-${monthLabel ?? 'keluar'}`}
               initial={{ opacity: 0, y: 2 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -2 }}
@@ -153,11 +144,24 @@ export function ExpenseDonutChart({
           <span className="text-sm font-bold font-mono tabular-nums text-ink mt-0.5">
             <AnimatedRupiah value={activeHover ? activeHover.spent : totalExpense} />
           </span>
-          {activeHover && (
+          {activeHover ? (
             <span className="text-[11px] font-mono tabular-nums text-brand-ink mt-0.5">
-              {activeHover.share.toFixed(1)}%
+              <AnimatedPercent value={activeHover.share} decimals={1} />
             </span>
-          )}
+          ) : monthLabel ? (
+            <AnimatePresence mode="wait">
+              <motion.span
+                key={monthLabel}
+                initial={{ opacity: 0, y: 2 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -2 }}
+                transition={{ duration: 0.2, ease: EASE_OUT }}
+                className="text-[10px] font-medium text-ink-subtle mt-0.5 truncate max-w-[116px]"
+              >
+                {monthLabel}
+              </motion.span>
+            </AnimatePresence>
+          ) : null}
         </div>
       </div>
 
@@ -166,42 +170,48 @@ export function ExpenseDonutChart({
           Grafik proporsi akan muncul setelah ada pengeluaran tercatat pada bulan ini.
         </p>
       ) : (
-        <div className="w-full grid grid-cols-1 gap-1.5">
-          {legendSegments.slice(0, 5).map((seg) => {
-            const isHovered = hoveredCategory === seg.category;
-            return (
-              <button
-                key={seg.category}
-                type="button"
-                onMouseEnter={() => setHoveredCategory(seg.category)}
-                onMouseLeave={() => setHoveredCategory(null)}
-                onClick={() => onSelectCategory(seg.category)}
-                className={`flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
-                  isHovered ? 'bg-surface-muted' : 'hover:bg-surface-hover'
-                }`}
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <span
-                    className="w-2.5 h-2.5 rounded-xs shrink-0"
-                    style={{ backgroundColor: seg.color }}
-                    aria-hidden="true"
-                  />
-                  <span className="text-xs font-medium text-ink-muted truncate">
-                    {seg.category}
+        <LayoutGroup id="overview-donut-legend">
+          <div className="w-full grid grid-cols-1 gap-1.5">
+            {legendSegments.slice(0, 5).map((seg) => {
+              const isHovered = hoveredCategory === seg.category;
+              return (
+                <motion.button
+                  layout
+                  key={seg.category}
+                  type="button"
+                  transition={{ layout: { duration: 0.38, ease: EASE_OUT } }}
+                  onMouseEnter={() => setHoveredCategory(seg.category)}
+                  onMouseLeave={() => setHoveredCategory(null)}
+                  onClick={() => onSelectCategory(seg.category)}
+                  className={`flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
+                    isHovered ? 'bg-surface-muted' : 'hover:bg-surface-hover'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-2.5 h-2.5 rounded-xs shrink-0"
+                      style={{ backgroundColor: seg.color }}
+                      aria-hidden="true"
+                    />
+                    <span className="text-xs font-medium text-ink-muted truncate">
+                      {seg.category}
+                    </span>
                   </span>
-                </span>
-                <span className="text-xs font-mono tabular-nums text-ink-subtle shrink-0">
-                  {seg.share.toFixed(0)}%
-                </span>
-              </button>
-            );
-          })}
-          {legendSegments.length > 5 && (
-            <p className="text-[11px] text-ink-subtle px-2.5 pt-0.5">
-              +{legendSegments.length - 5} pos lainnya di daftar bawah
-            </p>
-          )}
-        </div>
+                  <AnimatedPercent
+                    value={seg.share}
+                    decimals={1}
+                    className="text-xs font-mono text-ink-subtle shrink-0"
+                  />
+                </motion.button>
+              );
+            })}
+            {legendSegments.length > 5 && (
+              <p className="text-[11px] text-ink-subtle px-2.5 pt-0.5">
+                +{legendSegments.length - 5} pos lainnya di daftar bawah
+              </p>
+            )}
+          </div>
+        </LayoutGroup>
       )}
     </div>
   );

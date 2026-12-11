@@ -14,18 +14,23 @@ import {
   ListChecks,
   PauseCircle,
   Pencil,
+  Play,
   PlayCircle,
   Plus,
   Receipt,
+  Repeat,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import {
+  EXPENSE_CATEGORIES,
+  FAMILY_MEMBERS,
   formatMonthLabel,
   formatRupiah,
   formatShortDate,
   getCurrentMonthKey,
   getTodayDateString,
+  INCOME_CATEGORIES,
   shiftMonthKey,
 } from '../lib/constants';
 import {
@@ -37,20 +42,34 @@ import {
   sendBrowserNotification,
 } from '../lib/notifications';
 import {
+  getCustomSubCategories,
+  getSubCategorySuggestions,
+  normalizeTagLabel,
+} from '../lib/subCategoriesStorage';
+import {
   BillReminder,
   DebtReceivableItem,
+  FundingSource,
   LayoutMode,
+  RecurringRule,
   TransactionItem,
+  TransactionType,
 } from '../types/finance';
 
-type ReminderSubTab = 'list' | 'calendar' | 'audit';
+type ReminderSubTab = 'list' | 'recurring' | 'calendar' | 'audit';
 
 interface RemindersViewProps {
   layout: LayoutMode;
   monthKey: string;
+  uid?: string;
   reminders: BillReminder[];
   transactions: TransactionItem[];
   debts: DebtReceivableItem[];
+  fundingSources?: FundingSource[];
+  memberOptions?: string[];
+  recurringRules?: RecurringRule[];
+  onSaveRecurringRules?: (rules: RecurringRule[]) => void;
+  onRunRecurringNow?: (rule?: RecurringRule) => Promise<number>;
   browserNotifEnabled: boolean;
   onToggleBrowserNotif: (enabled: boolean) => void;
   seeding: boolean;
@@ -90,9 +109,15 @@ function getMondayFirstOffset(ym: string): number {
 export function RemindersView({
   layout,
   monthKey,
+  uid = 'guest',
   reminders,
   transactions,
   debts,
+  fundingSources = [],
+  memberOptions = [...FAMILY_MEMBERS],
+  recurringRules = [],
+  onSaveRecurringRules,
+  onRunRecurringNow,
   browserNotifEnabled,
   onToggleBrowserNotif,
   seeding,
@@ -112,6 +137,22 @@ export function RemindersView({
     getBrowserNotificationPermission(),
   );
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
+
+  // Recurring Auto-Post form state
+  const [editingRecId, setEditingRecId] = useState<string | null>(null);
+  const [showRecForm, setShowRecForm] = useState(false);
+  const [recTitle, setRecTitle] = useState('');
+  const [recType, setRecType] = useState<TransactionType>('expense');
+  const [recCategory, setRecCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
+  const [recSubCategory, setRecSubCategory] = useState('');
+  const [recTagsText, setRecTagsText] = useState('');
+  const [recAmount, setRecAmount] = useState('');
+  const [recDay, setRecDay] = useState(5);
+  const [recSourceId, setRecSourceId] = useState('');
+  const [recMember, setRecMember] = useState('Bersama');
+  const [recRunning, setRecRunning] = useState(false);
+  const [recNotice, setRecNotice] = useState<string | null>(null);
+
   const [paydayDay, setPaydayDay] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem('kas_keluarga_payday_day') || '25');
@@ -308,6 +349,134 @@ export function RemindersView({
     }
   }
 
+  const customSubMap = useMemo(() => getCustomSubCategories(uid), [uid]);
+  const recSubSuggestions = useMemo(
+    () => getSubCategorySuggestions(recCategory, customSubMap, recType),
+    [recCategory, customSubMap, recType],
+  );
+
+  function openNewRecurringForm() {
+    setEditingRecId(null);
+    setRecTitle('');
+    setRecType('expense');
+    setRecCategory(EXPENSE_CATEGORIES[0]);
+    setRecSubCategory('');
+    setRecTagsText('');
+    setRecAmount('');
+    setRecDay(5);
+    setRecSourceId(fundingSources[0]?.id || '');
+    setRecMember('Bersama');
+    setShowRecForm(true);
+    setRecNotice(null);
+  }
+
+  function handleConvertReminderToRecurring(rem: BillReminder) {
+    setEditingRecId(null);
+    setRecTitle(rem.title);
+    setRecType('expense');
+    setRecCategory(rem.category);
+    setRecSubCategory('');
+    setRecTagsText('rutin');
+    setRecAmount(String(rem.amount));
+    setRecDay(rem.dueDay);
+    setRecSourceId(rem.fundingSourceId || fundingSources[0]?.id || '');
+    setRecMember('Bersama');
+    setSubTab('recurring');
+    setShowRecForm(true);
+    setRecNotice(`Lengkapi & simpan jadwal otomatis untuk "${rem.title}".`);
+  }
+
+  function openEditRecurringForm(rule: RecurringRule) {
+    setEditingRecId(rule.id);
+    setRecTitle(rule.title);
+    setRecType(rule.type);
+    setRecCategory(rule.category);
+    setRecSubCategory(rule.subCategory || '');
+    setRecTagsText((rule.tags || []).join(', '));
+    setRecAmount(String(rule.amount));
+    setRecDay(rule.dayOfMonth);
+    setRecSourceId(rule.fundingSourceId || '');
+    setRecMember(rule.memberName || 'Bersama');
+    setShowRecForm(true);
+    setRecNotice(null);
+  }
+
+  function handleSaveRecurringRule() {
+    if (!onSaveRecurringRules) return;
+    const numericAmount = Number(recAmount.replace(/[^\d]/g, '') || '0');
+    const cleanTitle = recTitle.trim().slice(0, 80);
+    if (!cleanTitle || Number.isNaN(numericAmount) || numericAmount <= 0) {
+      setRecNotice('Isi judul dan nominal lebih dari Rp 0.');
+      return;
+    }
+    const src = fundingSources.find((s) => s.id === recSourceId);
+    const parsedTags = recTagsText
+      .split(/[,\s]+/)
+      .map(normalizeTagLabel)
+      .filter(Boolean)
+      .slice(0, 8);
+
+    const existingRule = editingRecId
+      ? recurringRules.find((r) => r.id === editingRecId)
+      : undefined;
+
+    const nextRule: RecurringRule = {
+      id: editingRecId || `rec-${Date.now()}`,
+      title: cleanTitle,
+      type: recType,
+      category: recCategory,
+      subCategory: recSubCategory.trim().slice(0, 60),
+      tags: parsedTags,
+      amount: Math.round(numericAmount),
+      fundingSourceId: src ? src.id : '',
+      fundingSourceName: src ? src.name : 'Kas Umum',
+      memberName: recMember || 'Bersama',
+      dayOfMonth: Math.min(31, Math.max(1, Math.round(recDay) || 1)),
+      isActive: existingRule ? existingRule.isActive : true,
+      lastPostedMonth: existingRule?.lastPostedMonth || '',
+      lastPostedDate: existingRule?.lastPostedDate || '',
+      createdAt: existingRule?.createdAt || getTodayDateString(),
+    };
+
+    const nextList = editingRecId
+      ? recurringRules.map((r) => (r.id === editingRecId ? nextRule : r))
+      : [nextRule, ...recurringRules];
+    onSaveRecurringRules(nextList);
+    setShowRecForm(false);
+    setEditingRecId(null);
+    setRecNotice(`Jadwal auto-post "${cleanTitle}" tersimpan.`);
+  }
+
+  function handleToggleRecurringActive(id: string) {
+    if (!onSaveRecurringRules) return;
+    onSaveRecurringRules(
+      recurringRules.map((r) => (r.id === id ? { ...r, isActive: !r.isActive } : r)),
+    );
+  }
+
+  function handleDeleteRecurring(id: string) {
+    if (!onSaveRecurringRules) return;
+    onSaveRecurringRules(recurringRules.filter((r) => r.id !== id));
+  }
+
+  async function handleTriggerRecurring(rule?: RecurringRule) {
+    if (!onRunRecurringNow) return;
+    setRecRunning(true);
+    setRecNotice(null);
+    try {
+      const postedCount = await onRunRecurringNow(rule);
+      if (postedCount > 0) {
+        setRecNotice(`${postedCount} transaksi rutin berhasil diposting ke Buku Kas.`);
+      } else {
+        setRecNotice('Semua jadwal aktif yang sudah masuk tanggal jatuh tempo bulan ini telah diposting.');
+      }
+    } catch {
+      setRecNotice('Gagal memposting transaksi berulang ke Buku Kas.');
+    } finally {
+      setRecRunning(false);
+    }
+  }
+
   return (
     <div className={isCompact ? 'space-y-4' : 'space-y-6'}>
       {/* Summary Strip */}
@@ -354,7 +523,7 @@ export function RemindersView({
         <div
           role="tablist"
           aria-label="Tampilan pengingat & arus kas"
-          className="grid grid-cols-3 sm:inline-flex p-1 bg-surface border border-line rounded-xl gap-1"
+          className="grid grid-cols-2 sm:inline-flex p-1 bg-surface border border-line rounded-xl gap-1"
         >
           <button
             type="button"
@@ -367,6 +536,20 @@ export function RemindersView({
           >
             <ListChecks className="w-3.5 h-3.5 shrink-0" />
             <span>Daftar Tagihan</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'recurring'}
+            onClick={() => setSubTab('recurring')}
+            className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+              subTab === 'recurring'
+                ? 'bg-brand text-white shadow-xs'
+                : 'text-ink-muted hover:text-ink'
+            }`}
+          >
+            <Repeat className="w-3.5 h-3.5 shrink-0" />
+            <span>Auto-Post ({recurringRules.filter((r) => r.isActive).length})</span>
           </button>
           <button
             type="button"
@@ -396,11 +579,15 @@ export function RemindersView({
 
         <button
           type="button"
-          onClick={onOpenNewReminder}
+          onClick={subTab === 'recurring' ? openNewRecurringForm : onOpenNewReminder}
           className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-medium text-white bg-brand rounded-lg hover:bg-brand-hover transition-colors whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4" />
-          <span>Tambah Pengingat / Langganan</span>
+          <span>
+            {subTab === 'recurring'
+              ? 'Buat Jadwal Auto-Post'
+              : 'Tambah Pengingat / Langganan'}
+          </span>
         </button>
       </div>
 
@@ -594,6 +781,16 @@ export function RemindersView({
 
                           <button
                             type="button"
+                            onClick={() => handleConvertReminderToRecurring(reminder)}
+                            className="min-h-[40px] min-w-[40px] flex items-center justify-center text-ink-subtle hover:text-brand-ink rounded-lg transition-colors"
+                            aria-label={`Jadikan Auto-Post ${reminder.title}`}
+                            title="Jadikan transaksi berulang otomatis (Auto-Post)"
+                          >
+                            <Repeat className="w-4 h-4" />
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={() => onEditReminder(reminder)}
                             className="min-h-[40px] min-w-[40px] flex items-center justify-center text-ink-subtle hover:text-ink rounded-lg transition-colors"
                             aria-label={`Ubah ${reminder.title}`}
@@ -618,6 +815,354 @@ export function RemindersView({
             )}
           </section>
         </>
+      )}
+
+      {/* TAB 1B: TRANSAKSI BERULANG OTOMATIS (AUTO-POST) */}
+      {subTab === 'recurring' && (
+        <div className="space-y-5">
+          <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-ink">
+                  Transaksi Berulang Otomatis (Auto-Post Bulanan)
+                </h2>
+                <p className="text-xs text-ink-subtle mt-0.5">
+                  Atur gaji, cicilan, listrik, atau internet agar otomatis dicatat ke Buku Kas saat tanggal jatuh tempo tiba setiap bulan.
+                </p>
+              </div>
+              {recurringRules.length > 0 && onRunRecurringNow && (
+                <button
+                  type="button"
+                  disabled={recRunning}
+                  onClick={() => void handleTriggerRecurring()}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-brand-ink bg-brand-soft rounded-lg hover:opacity-90 disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>{recRunning ? 'Memposting...' : 'Cek & Post Yang Jatuh Tempo'}</span>
+                </button>
+              )}
+            </div>
+
+            {recNotice && (
+              <p
+                className="text-xs font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg px-3 py-2"
+                role="status"
+              >
+                {recNotice}
+              </p>
+            )}
+
+            {showRecForm && (
+              <div className="p-4 bg-surface-hover border border-line rounded-xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-ink">
+                    {editingRecId ? 'Ubah Jadwal Auto-Post' : 'Jadwal Auto-Post Baru'}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowRecForm(false)}
+                    className="text-xs text-ink-subtle hover:text-ink"
+                  >
+                    Tutup
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="block text-[11px] font-medium text-ink-muted">
+                      Nama Transaksi Rutin
+                    </label>
+                    <input
+                      type="text"
+                      value={recTitle}
+                      onChange={(e) => setRecTitle(e.target.value)}
+                      maxLength={80}
+                      placeholder="Contoh: Gaji Bulanan Ayah / Wi-Fi Biznet"
+                      className="w-full px-3 py-2 min-h-[40px] text-xs text-ink bg-surface border border-line rounded-lg"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-ink-muted">Jenis</label>
+                    <select
+                      value={recType}
+                      onChange={(e) => {
+                        const nt: TransactionType =
+                          e.target.value === 'income' ? 'income' : 'expense';
+                        setRecType(nt);
+                        setRecCategory(
+                          nt === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0],
+                        );
+                        setRecSubCategory('');
+                      }}
+                      className="w-full px-3 py-2 min-h-[40px] text-xs text-ink bg-surface border border-line rounded-lg"
+                    >
+                      <option value="expense">Pengeluaran Rutin</option>
+                      <option value="income">Pemasukan Rutin</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-ink-muted">Kategori</label>
+                    <select
+                      value={recCategory}
+                      onChange={(e) => {
+                        setRecCategory(e.target.value);
+                        setRecSubCategory('');
+                      }}
+                      className="w-full px-3 py-2 min-h-[40px] text-xs text-ink bg-surface border border-line rounded-lg"
+                    >
+                      {(recType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-ink-muted">
+                      Sub-Kategori (Opsional)
+                    </label>
+                    <select
+                      value={recSubCategory}
+                      onChange={(e) => setRecSubCategory(e.target.value)}
+                      className="w-full px-3 py-2 min-h-[40px] text-xs text-ink bg-surface border border-line rounded-lg"
+                    >
+                      <option value="">— Tanpa sub-kategori —</option>
+                      {recSubSuggestions.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-ink-muted">
+                      Nominal (Rp)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={
+                        recAmount
+                          ? new Intl.NumberFormat('id-ID').format(
+                              Number(recAmount.replace(/[^\d]/g, '') || '0'),
+                            )
+                          : ''
+                      }
+                      onChange={(e) => setRecAmount(e.target.value.replace(/[^\d]/g, ''))}
+                      placeholder="420.000"
+                      className="w-full px-3 py-2 min-h-[40px] font-mono text-xs text-ink bg-surface border border-line rounded-lg"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-ink-muted">
+                      Tanggal Auto-Post (Tiap Bulan)
+                    </label>
+                    <select
+                      value={recDay}
+                      onChange={(e) => setRecDay(Number(e.target.value) || 1)}
+                      className="w-full px-3 py-2 min-h-[40px] font-mono text-xs text-ink bg-surface border border-line rounded-lg"
+                    >
+                      {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d}>
+                          Tanggal {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-ink-muted">
+                      Sumber Dana
+                    </label>
+                    <select
+                      value={recSourceId}
+                      onChange={(e) => setRecSourceId(e.target.value)}
+                      className="w-full px-3 py-2 min-h-[40px] text-xs text-ink bg-surface border border-line rounded-lg"
+                    >
+                      <option value="">Kas Umum</option>
+                      {fundingSources.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-ink-muted">Anggota</label>
+                    <select
+                      value={recMember}
+                      onChange={(e) => setRecMember(e.target.value)}
+                      className="w-full px-3 py-2 min-h-[40px] text-xs text-ink bg-surface border border-line rounded-lg"
+                    >
+                      {memberOptions.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-3">
+                    <label className="block text-[11px] font-medium text-ink-muted">
+                      Tag (#tag, pisahkan dengan koma)
+                    </label>
+                    <input
+                      type="text"
+                      value={recTagsText}
+                      onChange={(e) => setRecTagsText(e.target.value)}
+                      placeholder="contoh: rutin, kpr, bulanan"
+                      className="w-full px-3 py-2 min-h-[38px] font-mono text-xs text-ink bg-surface border border-line rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowRecForm(false)}
+                    className="px-4 py-2 min-h-[40px] text-xs font-medium text-ink bg-surface border border-line rounded-lg"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveRecurringRule}
+                    className="px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg"
+                  >
+                    Simpan Jadwal Auto-Post
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {recurringRules.length === 0 ? (
+              <div className="py-10 text-center space-y-3 border border-dashed border-line rounded-xl">
+                <Repeat className="w-8 h-8 text-ink-subtle mx-auto" />
+                <div className="space-y-1 max-w-md mx-auto px-4">
+                  <p className="text-sm font-semibold text-ink">
+                    Belum Ada Transaksi Berulang Otomatis
+                  </p>
+                  <p className="text-xs text-ink-subtle">
+                    Buat jadwal gajian, KPR, internet, atau listrik agar tercatat otomatis setiap bulan tanpa input berulang.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openNewRecurringForm}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Buat Jadwal Pertama</span>
+                </button>
+              </div>
+            ) : (
+              <div className="divide-y divide-line-subtle border border-line rounded-xl overflow-hidden">
+                {recurringRules.map((rule) => {
+                  const postedThisMonth = rule.lastPostedMonth === currentMonth;
+                  return (
+                    <div
+                      key={rule.id}
+                      className={`p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+                        !rule.isActive ? 'opacity-60 bg-surface-hover/40' : ''
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-semibold text-ink">{rule.title}</h3>
+                          <span
+                            className={`text-xs font-medium ${
+                              !rule.isActive
+                                ? 'text-ink-subtle'
+                                : postedThisMonth
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {!rule.isActive
+                              ? 'Dijeda'
+                              : postedThisMonth
+                                ? `Sudah diposting (${formatShortDate(rule.lastPostedDate || `${currentMonth}-01`)})`
+                                : `Menunggu tanggal ${rule.dayOfMonth}`}
+                          </span>
+                        </div>
+                        <p className="text-xs text-ink-subtle">
+                          {rule.type === 'income' ? 'Pemasukan' : 'Pengeluaran'} · {rule.category}
+                          {rule.subCategory ? ` · ${rule.subCategory}` : ''} · {rule.fundingSourceName} ·{' '}
+                          {rule.memberName} · Tiap tgl {rule.dayOfMonth}
+                          {Array.isArray(rule.tags) && rule.tags.length > 0 && (
+                            <span className="font-mono text-brand-ink">
+                              {' · '}
+                              {rule.tags.map((t) => `#${t}`).join(' ')}
+                            </span>
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5 shrink-0">
+                        <span
+                          className={`font-mono text-sm font-bold tabular-nums mr-1 ${
+                            rule.type === 'income'
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-ink'
+                          }`}
+                        >
+                          {rule.type === 'income' ? '+' : '-'}
+                          {formatRupiah(rule.amount)}
+                        </span>
+
+                        {!postedThisMonth && onRunRecurringNow && (
+                          <button
+                            type="button"
+                            disabled={recRunning}
+                            onClick={() => void handleTriggerRecurring(rule)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] text-xs font-medium text-brand-ink bg-brand-soft hover:opacity-90 rounded-lg disabled:opacity-50"
+                          >
+                            <Play className="w-3 h-3" />
+                            <span>Post Sekarang</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleToggleRecurringActive(rule.id)}
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center text-ink-subtle hover:text-ink rounded-lg"
+                          aria-label={rule.isActive ? `Jeda ${rule.title}` : `Aktifkan ${rule.title}`}
+                        >
+                          {rule.isActive ? (
+                            <PauseCircle className="w-4 h-4" />
+                          ) : (
+                            <PlayCircle className="w-4 h-4 text-brand" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditRecurringForm(rule)}
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center text-ink-subtle hover:text-ink rounded-lg"
+                          aria-label={`Ubah ${rule.title}`}
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRecurring(rule.id)}
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center text-ink-subtle hover:text-red-600 dark:hover:text-red-400 rounded-lg"
+                          aria-label={`Hapus ${rule.title}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
       {/* TAB 2: KALENDER ARUS KAS & JATUH TEMPO */}

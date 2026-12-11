@@ -151,6 +151,15 @@
           "minLength": 1,
           "maxLength": 60
         },
+        "subCategory": {
+          "type": "string",
+          "description": "Sub-kategori opsional transaksi (bawaan atau kustom)",
+          "maxLength": 60
+        },
+        "tags": {
+          "type": "array",
+          "description": "Daftar tag transaksi tanpa spasi (#tag, maksimal 8 tag)"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

@@ -39,6 +39,42 @@ const ALLOWED_IMAGE_MIME = new Set([
   'image/gif',
 ]);
 
+const ALLOWED_AUDIO_MIME = new Set([
+  'audio/webm',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/ogg',
+  'audio/wav',
+]);
+
+function normalizeAudioMime(rawMime: string): string {
+  const base = rawMime.split(';')[0].trim().toLowerCase();
+  if (base === 'audio/mp3') return 'audio/mpeg';
+  return base;
+}
+
+function sanitizeAiTags(tags: unknown): string[] {
+  if (!Array.isArray(tags)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of tags) {
+    if (typeof item !== 'string') continue;
+    const norm = item
+      .trim()
+      .toLowerCase()
+      .replace(/^#+/, '')
+      .replace(/[^a-z0-9\-_]/g, '')
+      .slice(0, 30);
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      out.push(norm);
+    }
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+
 interface FirebaseConfigFile {
   apiKey?: string;
   projectId?: string;
@@ -196,7 +232,7 @@ async function startServer() {
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader(
       'Permissions-Policy',
-      'geolocation=(), camera=(), microphone=(), payment=(), usb=()',
+      'geolocation=(), camera=(self), microphone=(self), payment=(), usb=()',
     );
     res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
@@ -402,6 +438,8 @@ async function startServer() {
         'Ekstrak informasi transaksi dalam Bahasa Indonesia.',
         `Untuk pengeluaran, pilih kategori yang paling sesuai dari daftar tepat ini: ${EXPENSE_CATEGORIES.join(', ')}.`,
         `Untuk pemasukan (misalnya bukti transfer masuk atau pencairan dana penjualan toko), pilih kategori dari daftar tepat ini: ${INCOME_CATEGORIES.join(', ')}.`,
+        'Tentukan juga subCategory singkat (misal: "Belanja Dapur & Sembako", "Kebutuhan Anak & Susu", "Makan Luar & Jajan", "Token Listrik Prabayar") dan maksimal 4 tag singkat huruf kecil tanpa spasi (misal: ["harian", "promo"]).',
+        'Jika struk memiliki rincian barang, ekstrak daftar barang ke array items (maksimal 8 item utama dengan nama, qty singkat opsional, dan harga satuan/total angka bulat).',
         'Nominal harus berupa angka bulat Rupiah (tanpa titik/koma). Jika tanggal terbaca, format YYYY-MM-DD; jika tidak terbaca, kembalikan string kosong "".',
         'Deskripsi singkat maksimal 100 karakter mencantumkan nama toko/marketplace dan barang/keperluan utama.',
       ].join(' ');
@@ -432,6 +470,15 @@ async function startServer() {
                 type: Type.STRING,
                 description: 'Best matching category from the provided list.',
               },
+              subCategory: {
+                type: Type.STRING,
+                description: 'Short Indonesian sub-category label.',
+              },
+              tags: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Up to 4 lowercase short tags without spaces or #.',
+              },
               amount: {
                 type: Type.INTEGER,
                 description: 'Total transaction amount in Indonesian Rupiah.',
@@ -452,6 +499,18 @@ async function startServer() {
                 type: Type.STRING,
                 description: 'Brief note in Indonesian on what was read from the image.',
               },
+              items: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING },
+                    qty: { type: Type.STRING },
+                    price: { type: Type.INTEGER },
+                  },
+                  required: ['name'],
+                },
+              },
             },
             required: ['type', 'category', 'amount', 'transactionDate', 'merchant', 'description'],
           },
@@ -462,11 +521,14 @@ async function startServer() {
       const parsed = JSON.parse(rawText) as {
         type?: string;
         category?: string;
+        subCategory?: string;
+        tags?: unknown;
         amount?: number;
         transactionDate?: string;
         merchant?: string;
         description?: string;
         confidenceNote?: string;
+        items?: Array<{ name?: string; qty?: string; price?: number }>;
       };
 
       const txType = parsed.type === 'income' ? 'income' : 'expense';
@@ -481,14 +543,31 @@ async function startServer() {
         ? (parsed.transactionDate as string)
         : '';
 
+      const safeItems = Array.isArray(parsed.items)
+        ? parsed.items
+            .slice(0, 8)
+            .map((it) => ({
+              name: String(it?.name || '').trim().slice(0, 60),
+              qty: typeof it?.qty === 'string' ? it.qty.trim().slice(0, 20) : '',
+              price:
+                typeof it?.price === 'number' && Number.isFinite(it.price) && it.price > 0
+                  ? Math.min(100_000_000_000, Math.round(it.price))
+                  : undefined,
+            }))
+            .filter((it) => it.name.length > 0)
+        : [];
+
       res.json({
         type: txType,
         category: matchedCategory,
+        subCategory: String(parsed.subCategory || '').trim().slice(0, 60),
+        tags: sanitizeAiTags(parsed.tags),
         amount: safeAmount,
         transactionDate: safeDate,
         merchant: String(parsed.merchant || '').slice(0, 60),
         description: String(parsed.description || matchedCategory).slice(0, 140),
         confidenceNote: String(parsed.confidenceNote || '').slice(0, 160),
+        items: safeItems,
       });
     } catch (error) {
       const msg = error instanceof Error ? error.message : '';
@@ -586,6 +665,7 @@ async function startServer() {
         'Pahami singkatan angka Indonesia seperti "rb"/"ribu" (x1.000), "jt"/"juta" (x1.000.000), "k" (x1.000).',
         `Jika pengeluaran, pilih kategori tepat dari: ${EXPENSE_CATEGORIES.join(', ')}.`,
         `Jika pemasukan, pilih kategori tepat dari: ${INCOME_CATEGORIES.join(', ')}.`,
+        'Berikan juga subCategory singkat yang relevan (atau "" jika tidak spesifik) serta maksimal 4 tag singkat huruf kecil tanpa spasi/#.',
         sourceNames.length > 0
           ? `Cocokkan nama sumber dana paling dekat dari daftar ini jika disebut (atau string kosong ""): ${sourceNames.join(', ')}.`
           : 'Jika sumber dana disebut, tulis namanya; jika tidak, string kosong "".',
@@ -603,6 +683,8 @@ async function startServer() {
             properties: {
               type: { type: Type.STRING, description: '"expense" or "income"' },
               category: { type: Type.STRING },
+              subCategory: { type: Type.STRING },
+              tags: { type: Type.ARRAY, items: { type: Type.STRING } },
               amount: { type: Type.INTEGER },
               transactionDate: { type: Type.STRING },
               fundingSourceName: { type: Type.STRING },
@@ -625,6 +707,8 @@ async function startServer() {
       const parsed = JSON.parse((response.text ?? '{}').trim()) as {
         type?: string;
         category?: string;
+        subCategory?: string;
+        tags?: unknown;
         amount?: number;
         transactionDate?: string;
         fundingSourceName?: string;
@@ -647,6 +731,8 @@ async function startServer() {
       res.json({
         type: txType,
         category: matchedCategory,
+        subCategory: String(parsed.subCategory || '').trim().slice(0, 60),
+        tags: sanitizeAiTags(parsed.tags),
         amount: safeAmount,
         transactionDate: safeDate,
         fundingSourceName: String(parsed.fundingSourceName || '').slice(0, 60),
@@ -656,6 +742,205 @@ async function startServer() {
     } catch {
       res.status(500).json({
         error: 'Gagal memahami kalimat transaksi. Coba sertakan nominal yang jelas, misalnya "Beli bensin 100rb".',
+      });
+    }
+  });
+
+  app.post('/api/voice-parse', async (req, res) => {
+    if (!req.is('application/json')) {
+      res.status(415).json({ error: 'Format permintaan harus berupa JSON.' });
+      return;
+    }
+
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({
+        error: 'Sesi login tidak valid. Silakan masuk ulang terlebih dahulu.',
+      });
+      return;
+    }
+
+    const userLimit = checkRateLimit(`ai_uid:${authUser.uid}`, 20, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu banyak permintaan AI dalam 1 menit. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'Layanan suara AI belum aktif karena GEMINI_API_KEY belum tersedia di Settings > Secrets.',
+      });
+      return;
+    }
+
+    const body = req.body as {
+      audioBase64?: unknown;
+      mimeType?: unknown;
+      transcriptHint?: unknown;
+      todayDate?: unknown;
+      sourceNames?: unknown;
+      memberNames?: unknown;
+    };
+
+    const rawBase64 = typeof body?.audioBase64 === 'string' ? body.audioBase64.trim() : '';
+    const rawMime = typeof body?.mimeType === 'string' ? body.mimeType : '';
+    const normalizedMime = normalizeAudioMime(rawMime || 'audio/webm');
+    const transcriptHint =
+      typeof body?.transcriptHint === 'string'
+        ? body.transcriptHint.replace(/[\r\n`]/g, ' ').trim().slice(0, 400)
+        : '';
+
+    if (!rawBase64 || rawBase64.length > 6_000_000) {
+      res.status(400).json({ error: 'Rekaman suara kosong atau durasi terlalu panjang.' });
+      return;
+    }
+    if (!ALLOWED_AUDIO_MIME.has(normalizedMime)) {
+      res.status(400).json({ error: 'Format audio tidak didukung oleh server.' });
+      return;
+    }
+
+    const cleanBase64 = rawBase64.replace(/^data:[^;]+;base64,/, '');
+    if (!cleanBase64 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+      res.status(400).json({ error: 'Data rekaman audio tidak valid.' });
+      return;
+    }
+
+    const todayDate =
+      typeof body?.todayDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.todayDate)
+        ? body.todayDate
+        : new Date().toISOString().slice(0, 10);
+    const sourceNames = Array.isArray(body?.sourceNames)
+      ? body.sourceNames
+          .filter((s): s is string => typeof s === 'string')
+          .map((s) => s.replace(/[\r\n"`]/g, ' ').trim().slice(0, 50))
+          .slice(0, 30)
+      : [];
+    const memberNames = Array.isArray(body?.memberNames)
+      ? body.memberNames
+          .filter((m): m is string => typeof m === 'string')
+          .map((m) => m.replace(/[\r\n"`]/g, ' ').trim().slice(0, 40))
+          .slice(0, 20)
+      : ['Ayah', 'Ibu', 'Bersama'];
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const transcribeRes = await ai.models.generateContent({
+        model: 'gemini-3.5-transcribe',
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType: normalizedMime,
+                data: cleanBase64,
+              },
+            },
+            {
+              text: 'Transcribe this Indonesian voice note accurately, preserving numbers and Indonesian currency terms like ribu, rb, juta, jt.',
+            },
+          ],
+        },
+      });
+
+      const spokenText = (transcribeRes.text ?? '').replace(/[\r\n`]/g, ' ').trim().slice(0, 400);
+      const effectiveTranscript = spokenText || transcriptHint;
+      if (!effectiveTranscript) {
+        res.status(400).json({
+          error: 'Suara belum terdengar jelas. Coba ucapkan lebih dekat dengan mikrofon.',
+        });
+        return;
+      }
+
+      const parsePrompt = [
+        `Tanggal hari ini: ${todayDate}.`,
+        `Ubah hasil transkrip suara transaksi keluarga berbahasa Indonesia berikut menjadi JSON terstruktur: "${effectiveTranscript}".`,
+        'Pahami singkatan angka Indonesia seperti "rb"/"ribu" (x1.000), "jt"/"juta" (x1.000.000), "k" (x1.000).',
+        `Jika pengeluaran, pilih kategori tepat dari: ${EXPENSE_CATEGORIES.join(', ')}.`,
+        `Jika pemasukan, pilih kategori tepat dari: ${INCOME_CATEGORIES.join(', ')}.`,
+        'Berikan juga subCategory singkat yang relevan (atau "" jika tidak spesifik) serta maksimal 4 tag singkat huruf kecil tanpa spasi/#.',
+        sourceNames.length > 0
+          ? `Cocokkan nama sumber dana paling dekat dari daftar ini jika disebut (atau string kosong ""): ${sourceNames.join(', ')}.`
+          : 'Jika sumber dana disebut, tulis namanya; jika tidak, string kosong "".',
+        `Cocokkan anggota pencatat paling dekat dari: ${memberNames.join(', ')} (default "Bersama").`,
+        'Jika tanggal disebut (mis. "kemarin", "tanggal 5"), ubah menjadi YYYY-MM-DD relatif terhadap tanggal hari ini; jika tidak disebut, gunakan tanggal hari ini.',
+      ].join(' ');
+
+      const parseRes = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: parsePrompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              type: { type: Type.STRING },
+              category: { type: Type.STRING },
+              subCategory: { type: Type.STRING },
+              tags: { type: Type.ARRAY, items: { type: Type.STRING } },
+              amount: { type: Type.INTEGER },
+              transactionDate: { type: Type.STRING },
+              fundingSourceName: { type: Type.STRING },
+              memberName: { type: Type.STRING },
+              description: { type: Type.STRING },
+            },
+            required: [
+              'type',
+              'category',
+              'amount',
+              'transactionDate',
+              'fundingSourceName',
+              'memberName',
+              'description',
+            ],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((parseRes.text ?? '{}').trim()) as {
+        type?: string;
+        category?: string;
+        subCategory?: string;
+        tags?: unknown;
+        amount?: number;
+        transactionDate?: string;
+        fundingSourceName?: string;
+        memberName?: string;
+        description?: string;
+      };
+
+      const txType = parsed.type === 'income' ? 'income' : 'expense';
+      const validCats: readonly string[] =
+        txType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+      const matchedCategory = validCats.includes(parsed.category || '')
+        ? (parsed.category as string)
+        : validCats[0];
+      const safeAmount = Math.max(0, Math.min(100_000_000_000, Math.round(Number(parsed.amount) || 0)));
+      const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(parsed.transactionDate || '')
+        ? (parsed.transactionDate as string)
+        : todayDate;
+
+      res.json({
+        transcript: effectiveTranscript,
+        type: txType,
+        category: matchedCategory,
+        subCategory: String(parsed.subCategory || '').trim().slice(0, 60),
+        tags: sanitizeAiTags(parsed.tags),
+        amount: safeAmount,
+        transactionDate: safeDate,
+        fundingSourceName: String(parsed.fundingSourceName || '').slice(0, 60),
+        memberName: String(parsed.memberName || 'Bersama').slice(0, 40),
+        description: String(parsed.description || effectiveTranscript).slice(0, 140),
+      });
+    } catch {
+      res.status(500).json({
+        error: 'Gagal memproses rekaman suara. Pastikan mikrofon jelas dan coba lagi.',
       });
     }
   });

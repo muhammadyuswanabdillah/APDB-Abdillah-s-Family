@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { useMemo, useState } from 'react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   ArrowDownRight,
   ArrowRight,
@@ -27,6 +27,11 @@ import {
   TransactionType,
 } from '../types/finance';
 import { AnimatedRupiah } from './AnimatedRupiah';
+import {
+  AnimatedDonutArc,
+  AnimatedPercent,
+  formatPercentId as formatPercent,
+} from './DonutPrimitives';
 
 type AnalysisTab = 'groups' | 'categories' | 'members';
 type GroupFilterId = 'all' | 'essentials' | 'housing' | 'transport' | 'family';
@@ -110,13 +115,6 @@ function matchesGroupFilter(category: string, groupId: GroupFilterId): boolean {
   return group ? group.categories.includes(category) : true;
 }
 
-function formatPercent(value: number, decimals = 1): string {
-  return `${new Intl.NumberFormat('id-ID', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }).format(value)}%`;
-}
-
 function formatSignedPercent(value: number): string {
   const prefix = value > 0 ? '+' : '';
   return `${prefix}${formatPercent(value, 1)}`;
@@ -126,63 +124,6 @@ function getDeterministicCategoryColor(category: string, orderedCategories: stri
   if (EXPENSE_CATEGORY_COLORS[category]) return EXPENSE_CATEGORY_COLORS[category];
   const idx = Math.max(0, orderedCategories.indexOf(category));
   return FALLBACK_CATEGORY_COLORS[idx % FALLBACK_CATEGORY_COLORS.length];
-}
-
-function AnimatedPercent({
-  value,
-  decimals = 1,
-  className = '',
-}: {
-  value: number;
-  decimals?: number;
-  className?: string;
-}) {
-  const [displayValue, setDisplayValue] = useState(value);
-  const currentRef = useRef(value);
-
-  useEffect(() => {
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (prefersReduced) {
-      currentRef.current = value;
-      setDisplayValue(value);
-      return;
-    }
-
-    const startValue = currentRef.current;
-    const diff = value - startValue;
-    if (Math.abs(diff) < 0.05) {
-      currentRef.current = value;
-      setDisplayValue(value);
-      return;
-    }
-
-    const duration = 420;
-    const startTime = performance.now();
-    let frameId = 0;
-
-    const step = (now: number) => {
-      const elapsed = now - startTime;
-      const t = Math.min(elapsed / duration, 1);
-      const eased = 1 - Math.pow(1 - t, 3);
-      const next = startValue + diff * eased;
-      currentRef.current = next;
-      setDisplayValue(next);
-      if (t < 1) {
-        frameId = requestAnimationFrame(step);
-      } else {
-        currentRef.current = value;
-        setDisplayValue(value);
-      }
-    };
-
-    frameId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frameId);
-  }, [value]);
-
-  return <span className={`tabular-nums ${className}`}>{formatPercent(displayValue, decimals)}</span>;
 }
 
 export function MonthlyExpenseAnalysis({
@@ -201,6 +142,8 @@ export function MonthlyExpenseAnalysis({
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [subMemberFilter, setSubMemberFilter] = useState<string>('all');
+  const [subCatBreakdownFilter, setSubCatBreakdownFilter] = useState<string>('all');
+  const [subTagFilter, setSubTagFilter] = useState<string>('all');
   const [subSearchQuery, setSubSearchQuery] = useState('');
   const [subSortBy, setSubSortBy] = useState<SubSortBy>('amount');
 
@@ -401,7 +344,6 @@ export function MonthlyExpenseAnalysis({
         spent > 0
           ? Math.max((fraction - gapFraction) * donutCircumference, 2.5)
           : 0;
-      const strokeDasharray = `${visibleLength.toFixed(2)} ${donutCircumference.toFixed(2)}`;
       const strokeDashoffset = -cumulativeFraction * donutCircumference;
       cumulativeFraction += fraction;
 
@@ -413,7 +355,7 @@ export function MonthlyExpenseAnalysis({
         shareInScope,
         shareOfIncome,
         color,
-        strokeDasharray,
+        visibleLength,
         strokeDashoffset,
       };
     });
@@ -449,12 +391,32 @@ export function MonthlyExpenseAnalysis({
     );
 
     const memberBreakMap = new Map<string, { spent: number; count: number }>();
+    const customSubMap = new Map<string, { spent: number; count: number }>();
+    const tagBreakMap = new Map<string, { spent: number; count: number }>();
+
     allInCat.forEach((tx) => {
       const m = tx.memberName?.trim() || 'Bersama';
       const cur = memberBreakMap.get(m) ?? { spent: 0, count: 0 };
       cur.spent += tx.amount;
       cur.count += 1;
       memberBreakMap.set(m, cur);
+
+      const subLabel = tx.subCategory?.trim() || 'Umum / Tanpa Sub-Kategori';
+      const subCur = customSubMap.get(subLabel) ?? { spent: 0, count: 0 };
+      subCur.spent += tx.amount;
+      subCur.count += 1;
+      customSubMap.set(subLabel, subCur);
+
+      if (Array.isArray(tx.tags)) {
+        tx.tags.forEach((tag) => {
+          const clean = tag.trim();
+          if (!clean) return;
+          const tCur = tagBreakMap.get(clean) ?? { spent: 0, count: 0 };
+          tCur.spent += tx.amount;
+          tCur.count += 1;
+          tagBreakMap.set(clean, tCur);
+        });
+      }
     });
 
     const memberSplits = Array.from(memberBreakMap.entries())
@@ -466,6 +428,27 @@ export function MonthlyExpenseAnalysis({
       }))
       .sort((a, b) => b.spent - a.spent);
 
+    const customSubSplits = Array.from(customSubMap.entries())
+      .map(([name, info]) => ({
+        name,
+        spent: info.spent,
+        count: info.count,
+        share: pinnedCategoryItem.spent > 0 ? (info.spent / pinnedCategoryItem.spent) * 100 : 0,
+      }))
+      .sort((a, b) => b.spent - a.spent);
+
+    const tagSplits = Array.from(tagBreakMap.entries())
+      .map(([tag, info]) => ({
+        tag,
+        spent: info.spent,
+        count: info.count,
+      }))
+      .sort((a, b) => b.spent - a.spent);
+
+    const hasNamedSubCategories = customSubSplits.some(
+      (s) => s.name !== 'Umum / Tanpa Sub-Kategori',
+    );
+
     const normalizedQuery = subSearchQuery.trim().toLowerCase();
     const filteredItems = allInCat
       .filter((tx) => {
@@ -473,8 +456,17 @@ export function MonthlyExpenseAnalysis({
           const m = tx.memberName?.trim() || 'Bersama';
           if (m !== subMemberFilter) return false;
         }
+        if (subCatBreakdownFilter !== 'all') {
+          const subLabel = tx.subCategory?.trim() || 'Umum / Tanpa Sub-Kategori';
+          if (subLabel !== subCatBreakdownFilter) return false;
+        }
+        if (subTagFilter !== 'all') {
+          if (!(tx.tags || []).includes(subTagFilter)) return false;
+        }
         if (normalizedQuery) {
-          const hay = `${tx.description} ${tx.fundingSourceName} ${tx.memberName}`.toLowerCase();
+          const tagText = Array.isArray(tx.tags) ? tx.tags.map((t) => `#${t}`).join(' ') : '';
+          const hay =
+            `${tx.description} ${tx.subCategory || ''} ${tagText} ${tx.fundingSourceName} ${tx.memberName}`.toLowerCase();
           if (!hay.includes(normalizedQuery)) return false;
         }
         return true;
@@ -488,12 +480,17 @@ export function MonthlyExpenseAnalysis({
     return {
       totalCount: allInCat.length,
       memberSplits,
+      customSubSplits,
+      hasNamedSubCategories,
+      tagSplits,
       filteredItems,
     };
   }, [
     analysis.monthExpenseTx,
     pinnedCategoryItem,
     subMemberFilter,
+    subCatBreakdownFilter,
+    subTagFilter,
     subSearchQuery,
     subSortBy,
   ]);
@@ -504,6 +501,8 @@ export function MonthlyExpenseAnalysis({
     if (selectedCategory && !matchesGroupFilter(selectedCategory, nextGroup)) {
       setSelectedCategory(null);
       setSubMemberFilter('all');
+      setSubCatBreakdownFilter('all');
+      setSubTagFilter('all');
       setSubSearchQuery('');
     }
   };
@@ -512,6 +511,8 @@ export function MonthlyExpenseAnalysis({
     setSelectedCategory((prev) => {
       const next = prev === category ? null : category;
       setSubMemberFilter('all');
+      setSubCatBreakdownFilter('all');
+      setSubTagFilter('all');
       setSubSearchQuery('');
       return next;
     });
@@ -522,6 +523,8 @@ export function MonthlyExpenseAnalysis({
     setSelectedCategory(null);
     setHoveredCategory(null);
     setSubMemberFilter('all');
+    setSubCatBreakdownFilter('all');
+    setSubTagFilter('all');
     setSubSearchQuery('');
   };
 
@@ -575,8 +578,20 @@ export function MonthlyExpenseAnalysis({
           <h2 id="monthly-expense-analysis-title" className="text-base font-semibold text-ink">
             Analisis Persentase Pengeluaran Bulanan
           </h2>
-          <p className="text-xs text-ink-subtle mt-0.5">
-            {formatMonthLabel(monthKey)} · Saring kelompok atau ketuk segmen donat untuk melihat rincian sub-kategori
+          <p className="text-xs text-ink-subtle mt-0.5 flex flex-wrap items-center gap-1">
+            <AnimatePresence mode="wait">
+              <motion.span
+                key={monthKey}
+                initial={{ opacity: 0, y: 2 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -2 }}
+                transition={{ duration: 0.2, ease: EASE_OUT }}
+                className="font-medium text-ink-muted"
+              >
+                {formatMonthLabel(monthKey)}
+              </motion.span>
+            </AnimatePresence>
+            <span>· Saring kelompok atau ketuk segmen donat untuk melihat rincian sub-kategori</span>
           </p>
         </div>
 
@@ -669,9 +684,11 @@ export function MonthlyExpenseAnalysis({
                 Rasio Pengeluaran / Pemasukan
               </p>
               <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-ink">
-                {analysis.expenseToIncomePct !== null
-                  ? formatPercent(analysis.expenseToIncomePct, 1)
-                  : '—'}
+                {analysis.expenseToIncomePct !== null ? (
+                  <AnimatedPercent value={analysis.expenseToIncomePct} decimals={1} />
+                ) : (
+                  '—'
+                )}
               </p>
               <p className={`text-xs font-medium ${ratioStatus.tone}`}>{ratioStatus.label}</p>
             </div>
@@ -724,9 +741,11 @@ export function MonthlyExpenseAnalysis({
                   {analysis.topCategory ? analysis.topCategory.category : '—'}
                 </p>
                 {analysis.topCategory && (
-                  <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-brand-ink shrink-0">
-                    {formatPercent(analysis.topCategory.shareOfExpense, 1)}
-                  </span>
+                  <AnimatedPercent
+                    value={analysis.topCategory.shareOfExpense}
+                    decimals={1}
+                    className="text-lg sm:text-xl font-bold font-mono text-brand-ink shrink-0"
+                  />
                 )}
               </div>
               <p className="text-xs text-ink-subtle tabular-nums">
@@ -841,43 +860,26 @@ export function MonthlyExpenseAnalysis({
                         const isActive = !isZero && activeCategoryKey === seg.category;
                         const isDimmed = !isZero && Boolean(activeCategoryKey) && !isActive;
                         return (
-                          <motion.circle
+                          <AnimatedDonutArc
                             key={seg.category}
                             cx={donutSize / 2}
                             cy={donutSize / 2}
                             r={donutRadius}
-                            fill="none"
-                            stroke={seg.color}
-                            strokeLinecap="butt"
+                            circumference={donutCircumference}
+                            visibleLength={seg.visibleLength}
+                            strokeDashoffset={seg.strokeDashoffset}
+                            color={seg.color}
+                            strokeWidth={isActive ? donutStroke + 5 : donutStroke}
+                            opacity={isZero ? 0 : isDimmed ? 0.3 : 1}
+                            isZero={isZero}
                             tabIndex={isZero ? -1 : 0}
                             role={isZero ? undefined : 'button'}
-                            aria-hidden={isZero ? true : undefined}
-                            aria-label={
+                            ariaLabel={
                               isZero
                                 ? undefined
                                 : `${seg.category}: ${formatPercent(seg.shareInScope, 1)} (${formatRupiah(seg.spent)})`
                             }
-                            aria-pressed={isZero ? undefined : selectedCategory === seg.category}
-                            style={{ pointerEvents: isZero ? 'none' : 'auto' }}
-                            className="cursor-pointer outline-none"
-                            initial={{
-                              opacity: 0,
-                              strokeDasharray: `0.00 ${donutCircumference.toFixed(2)}`,
-                              strokeDashoffset: seg.strokeDashoffset,
-                              strokeWidth: donutStroke,
-                            }}
-                            animate={{
-                              opacity: isZero ? 0 : isDimmed ? 0.3 : 1,
-                              strokeDasharray: seg.strokeDasharray,
-                              strokeDashoffset: seg.strokeDashoffset,
-                              strokeWidth: isActive ? donutStroke + 5 : donutStroke,
-                            }}
-                            transition={{
-                              strokeDasharray: { duration: 0.55, ease: EASE_OUT },
-                              strokeDashoffset: { duration: 0.55, ease: EASE_OUT },
-                              opacity: { duration: 0.24, ease: EASE_OUT },
-                              strokeWidth: { duration: 0.16, ease: EASE_OUT },
-                            }}
+                            ariaPressed={isZero ? undefined : selectedCategory === seg.category}
                             onMouseEnter={() => !isZero && setHoveredCategory(seg.category)}
                             onMouseLeave={() => setHoveredCategory(null)}
                             onFocus={() => !isZero && setHoveredCategory(seg.category)}
@@ -902,7 +904,7 @@ export function MonthlyExpenseAnalysis({
                               ? activeDonutItem.category
                               : activeGroupMeta
                                 ? activeGroupMeta.shortLabel
-                                : 'total-keluar'
+                                : `total-${monthKey}`
                           }
                           initial={{ opacity: 0, y: 2 }}
                           animate={{ opacity: 1, y: 0 }}
@@ -945,56 +947,75 @@ export function MonthlyExpenseAnalysis({
                         <span className="text-[10px] text-ink-subtle tabular-nums mt-0.5">
                           {donutLegendSegments.length} sub-kategori
                         </span>
-                      ) : null}
+                      ) : (
+                        <AnimatePresence mode="wait">
+                          <motion.span
+                            key={monthKey}
+                            initial={{ opacity: 0, y: 2 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -2 }}
+                            transition={{ duration: 0.18, ease: EASE_OUT }}
+                            className="text-[10px] text-ink-subtle mt-0.5 truncate max-w-[116px]"
+                          >
+                            {formatMonthLabel(monthKey)}
+                          </motion.span>
+                        </AnimatePresence>
+                      )}
                     </div>
                   </div>
 
                   {/* Complete Interactive Sub-Category Legend (Click to Filter Rincian) */}
-                  <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-1 pt-2 border-t border-line-subtle">
-                    {donutLegendSegments.map((seg) => {
-                      const isActive = activeCategoryKey === seg.category;
-                      const isPinned = selectedCategory === seg.category;
-                      return (
-                        <button
-                          key={seg.category}
-                          type="button"
-                          onMouseEnter={() => setHoveredCategory(seg.category)}
-                          onMouseLeave={() => setHoveredCategory(null)}
-                          onClick={() => handleToggleSelectCategory(seg.category)}
-                          aria-pressed={isPinned}
-                          className={`flex items-center justify-between gap-2 px-2 py-1.5 min-h-[36px] rounded-lg text-left transition-colors ${
-                            isPinned
-                              ? 'bg-brand-soft text-brand-ink'
-                              : isActive
-                                ? 'bg-surface-muted'
-                                : 'hover:bg-surface-hover'
-                          }`}
-                        >
-                          <span className="flex items-center gap-2 min-w-0">
-                            <span
-                              className="w-2.5 h-2.5 rounded-xs shrink-0"
-                              style={{ backgroundColor: seg.color }}
-                              aria-hidden="true"
-                            />
-                            <span
-                              className={`text-xs truncate ${
-                                isPinned
-                                  ? 'font-semibold text-brand-ink'
-                                  : isActive
-                                    ? 'font-semibold text-ink'
-                                    : 'font-medium text-ink-muted'
-                              }`}
-                            >
-                              {seg.category}
+                  <LayoutGroup id="analysis-donut-legend">
+                    <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-1 pt-2 border-t border-line-subtle">
+                      {donutLegendSegments.map((seg) => {
+                        const isActive = activeCategoryKey === seg.category;
+                        const isPinned = selectedCategory === seg.category;
+                        return (
+                          <motion.button
+                            layout
+                            key={seg.category}
+                            type="button"
+                            transition={{ layout: { duration: 0.38, ease: EASE_OUT } }}
+                            onMouseEnter={() => setHoveredCategory(seg.category)}
+                            onMouseLeave={() => setHoveredCategory(null)}
+                            onClick={() => handleToggleSelectCategory(seg.category)}
+                            aria-pressed={isPinned}
+                            className={`flex items-center justify-between gap-2 px-2 py-1.5 min-h-[36px] rounded-lg text-left transition-colors ${
+                              isPinned
+                                ? 'bg-brand-soft text-brand-ink'
+                                : isActive
+                                  ? 'bg-surface-muted'
+                                  : 'hover:bg-surface-hover'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-xs shrink-0"
+                                style={{ backgroundColor: seg.color }}
+                                aria-hidden="true"
+                              />
+                              <span
+                                className={`text-xs truncate ${
+                                  isPinned
+                                    ? 'font-semibold text-brand-ink'
+                                    : isActive
+                                      ? 'font-semibold text-ink'
+                                      : 'font-medium text-ink-muted'
+                                }`}
+                              >
+                                {seg.category}
+                              </span>
                             </span>
-                          </span>
-                          <span className="text-xs font-mono tabular-nums text-ink-subtle shrink-0">
-                            {formatPercent(seg.shareInScope, 1)}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                            <AnimatedPercent
+                              value={seg.shareInScope}
+                              decimals={1}
+                              className="text-xs font-mono text-ink-subtle shrink-0"
+                            />
+                          </motion.button>
+                        );
+                      })}
+                    </div>
+                  </LayoutGroup>
                 </div>
               )}
             </div>
@@ -1130,16 +1151,79 @@ export function MonthlyExpenseAnalysis({
                     </div>
                   </div>
 
+                  {/* Custom Sub-Category & #Tag Filter Strip when available */}
+                  {(pinnedCategoryDetails.hasNamedSubCategories ||
+                    pinnedCategoryDetails.tagSplits.length > 0) && (
+                    <div className="space-y-2">
+                      {pinnedCategoryDetails.hasNamedSubCategories && (
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setSubCatBreakdownFilter('all')}
+                            className={`px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 min-h-[30px] ${
+                              subCatBreakdownFilter === 'all'
+                                ? 'bg-brand-soft border-brand text-brand-ink'
+                                : 'bg-surface border-line text-ink-muted hover:text-ink'
+                            }`}
+                          >
+                            Semua Sub-Kategori
+                          </button>
+                          {pinnedCategoryDetails.customSubSplits.map((sub) => (
+                            <button
+                              key={sub.name}
+                              type="button"
+                              onClick={() =>
+                                setSubCatBreakdownFilter((prev) =>
+                                  prev === sub.name ? 'all' : sub.name,
+                                )
+                              }
+                              className={`px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 min-h-[30px] tabular-nums ${
+                                subCatBreakdownFilter === sub.name
+                                  ? 'bg-brand-soft border-brand text-brand-ink'
+                                  : 'bg-surface border-line text-ink-muted hover:text-ink'
+                              }`}
+                            >
+                              {sub.name} · {formatPercent(sub.share, 0)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {pinnedCategoryDetails.tagSplits.length > 0 && (
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                          {pinnedCategoryDetails.tagSplits.map((item) => (
+                            <button
+                              key={item.tag}
+                              type="button"
+                              onClick={() =>
+                                setSubTagFilter((prev) => (prev === item.tag ? 'all' : item.tag))
+                              }
+                              className={`px-2.5 py-1 text-xs font-mono rounded-lg border transition-colors whitespace-nowrap shrink-0 min-h-[28px] tabular-nums ${
+                                subTagFilter === item.tag
+                                  ? 'bg-brand-soft border-brand text-brand-ink font-semibold'
+                                  : 'bg-surface border-line text-ink-subtle hover:text-ink'
+                              }`}
+                            >
+                              #{item.tag} · {item.count}x
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Filtered Expense Items */}
                   {pinnedCategoryDetails.filteredItems.length === 0 ? (
                     <div className="py-6 text-center space-y-2 border border-dashed border-line rounded-lg">
                       <p className="text-xs text-ink-subtle">
-                        Tidak ada rincian yang cocok dengan pencarian atau filter anggota.
+                        Tidak ada rincian yang cocok dengan pencarian atau filter.
                       </p>
                       <button
                         type="button"
                         onClick={() => {
                           setSubMemberFilter('all');
+                          setSubCatBreakdownFilter('all');
+                          setSubTagFilter('all');
                           setSubSearchQuery('');
                         }}
                         className="text-xs font-medium text-brand-ink hover:underline"
@@ -1162,9 +1246,17 @@ export function MonthlyExpenseAnalysis({
                                 <p className="text-sm font-medium text-ink truncate">
                                   {tx.description}
                                 </p>
-                                <p className="text-xs text-ink-subtle tabular-nums">
-                                  {formatShortDate(tx.transactionDate)} · {tx.memberName} ·{' '}
-                                  {tx.fundingSourceName}
+                                <p className="text-xs text-ink-subtle tabular-nums truncate">
+                                  {formatShortDate(tx.transactionDate)}
+                                  {tx.subCategory ? ` · ${tx.subCategory}` : ''}
+                                  {' · '}
+                                  {tx.memberName} · {tx.fundingSourceName}
+                                  {Array.isArray(tx.tags) && tx.tags.length > 0 && (
+                                    <span className="font-mono text-brand-ink">
+                                      {' · '}
+                                      {tx.tags.map((t) => `#${t}`).join(' · ')}
+                                    </span>
+                                  )}
                                 </p>
                               </div>
 
@@ -1284,7 +1376,7 @@ export function MonthlyExpenseAnalysis({
                           key={seg.key}
                           initial={false}
                           animate={{ width: `${Math.max(seg.share, 1.5)}%` }}
-                          transition={{ duration: 0.45, ease: EASE_OUT }}
+                          transition={{ duration: 0.56, ease: EASE_OUT }}
                           style={{ backgroundColor: seg.color }}
                           title={`${seg.label}: ${formatPercent(seg.share, 1)}`}
                           className="h-full first:rounded-l-full last:rounded-r-full"
@@ -1341,9 +1433,11 @@ export function MonthlyExpenseAnalysis({
                                   <span className="font-mono text-xs tabular-nums text-ink-muted hidden sm:inline">
                                     {formatRupiah(row.spent)}
                                   </span>
-                                  <span className="font-mono text-sm font-bold tabular-nums text-ink w-14 text-right">
-                                    {formatPercent(displayShare, 1)}
-                                  </span>
+                                  <AnimatedPercent
+                                    value={displayShare}
+                                    decimals={1}
+                                    className="font-mono text-sm font-bold text-ink w-14 text-right"
+                                  />
                                 </div>
                               </div>
 
@@ -1351,7 +1445,7 @@ export function MonthlyExpenseAnalysis({
                                 <motion.div
                                   initial={{ scaleX: 0 }}
                                   animate={{ scaleX: barScale }}
-                                  transition={{ duration: 0.35, ease: EASE_OUT }}
+                                  transition={{ duration: 0.56, ease: EASE_OUT }}
                                   className="h-full w-full rounded-full origin-left"
                                   style={{ backgroundColor: row.color }}
                                 />
@@ -1419,7 +1513,7 @@ export function MonthlyExpenseAnalysis({
 
                               <div className="text-right shrink-0">
                                 <p className="font-mono text-sm font-bold tabular-nums text-ink">
-                                  {formatPercent(group.shareOfExpense, 1)}
+                                  <AnimatedPercent value={group.shareOfExpense} decimals={1} />
                                 </p>
                                 <p className="font-mono text-xs tabular-nums text-ink-subtle">
                                   {formatRupiah(group.spent)}
@@ -1431,7 +1525,7 @@ export function MonthlyExpenseAnalysis({
                               <motion.div
                                 initial={{ scaleX: 0 }}
                                 animate={{ scaleX: barScale }}
-                                transition={{ duration: 0.35, ease: EASE_OUT }}
+                                transition={{ duration: 0.56, ease: EASE_OUT }}
                                 className="h-full w-full rounded-full origin-left"
                                 style={{ backgroundColor: group.color }}
                               />
@@ -1486,9 +1580,11 @@ export function MonthlyExpenseAnalysis({
                                 <span className="font-mono text-xs tabular-nums text-ink-muted">
                                   {formatRupiah(member.spent)}
                                 </span>
-                                <span className="font-mono text-sm font-bold tabular-nums text-ink w-14 text-right">
-                                  {formatPercent(member.shareOfExpense, 1)}
-                                </span>
+                                <AnimatedPercent
+                                  value={member.shareOfExpense}
+                                  decimals={1}
+                                  className="font-mono text-sm font-bold text-ink w-14 text-right"
+                                />
                               </div>
                             </div>
 
@@ -1496,7 +1592,7 @@ export function MonthlyExpenseAnalysis({
                               <motion.div
                                 initial={{ scaleX: 0 }}
                                 animate={{ scaleX: barScale }}
-                                transition={{ duration: 0.35, ease: EASE_OUT }}
+                                transition={{ duration: 0.56, ease: EASE_OUT }}
                                 className="h-full w-full rounded-full origin-left"
                                 style={{ backgroundColor: member.color }}
                               />

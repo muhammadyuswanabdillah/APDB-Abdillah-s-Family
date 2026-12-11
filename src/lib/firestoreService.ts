@@ -95,6 +95,34 @@ export interface TransactionInput {
   description: string;
   transactionDate: string;
   memberName: string;
+  subCategory?: string;
+  tags?: string[];
+}
+
+function sanitizeSubCategory(value?: string): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().slice(0, 60);
+}
+
+function sanitizeTags(tags?: string[]): string[] {
+  if (!Array.isArray(tags)) return [];
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const raw of tags) {
+    if (typeof raw !== 'string') continue;
+    const norm = raw
+      .trim()
+      .toLowerCase()
+      .replace(/^#+/, '')
+      .replace(/[^a-z0-9\-_]/g, '')
+      .slice(0, 30);
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      cleaned.push(norm);
+    }
+    if (cleaned.length >= 8) break;
+  }
+  return cleaned;
 }
 
 export async function createTransaction(ownerId: string, input: TransactionInput): Promise<void> {
@@ -115,6 +143,8 @@ export async function createTransaction(ownerId: string, input: TransactionInput
       description: clampText(input.description, SCHEMA_LIMITS.DESCRIPTION_MAX, input.category),
       transactionDate,
       memberName: clampText(input.memberName, SCHEMA_LIMITS.MEMBER_MAX, 'Bersama'),
+      subCategory: sanitizeSubCategory(input.subCategory),
+      tags: sanitizeTags(input.tags),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -143,6 +173,8 @@ export async function updateTransaction(
       description: clampText(input.description, SCHEMA_LIMITS.DESCRIPTION_MAX, input.category),
       transactionDate,
       memberName: clampText(input.memberName, SCHEMA_LIMITS.MEMBER_MAX, 'Bersama'),
+      subCategory: sanitizeSubCategory(input.subCategory),
+      tags: sanitizeTags(input.tags),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -186,6 +218,8 @@ export async function createTransactionsBatch(
         description: clampText(input.description, SCHEMA_LIMITS.DESCRIPTION_MAX, input.category),
         transactionDate,
         memberName: clampText(input.memberName, SCHEMA_LIMITS.MEMBER_MAX, 'Bersama'),
+        subCategory: sanitizeSubCategory(input.subCategory),
+        tags: sanitizeTags(input.tags),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });

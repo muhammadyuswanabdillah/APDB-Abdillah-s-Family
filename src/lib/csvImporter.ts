@@ -1,5 +1,6 @@
 import { EXPENSE_CATEGORIES, getTodayDateString, INCOME_CATEGORIES } from './constants';
-import { TransactionType } from '../types/finance';
+import { matchSmartImportRule } from './importRulesStorage';
+import { SmartImportRule, TransactionType } from '../types/finance';
 
 export type CsvImportPreset =
   | 'auto'
@@ -31,6 +32,9 @@ export interface ImportedTransactionDraft {
   transactionDate: string;
   type: TransactionType;
   category: string;
+  subCategory: string;
+  tags: string[];
+  matchedRuleKeyword?: string;
   amount: number;
   description: string;
   memberName: string;
@@ -315,6 +319,7 @@ export function buildDraftsFromCsv(
   parsed: ParsedCsvData,
   mapping: CsvColumnMapping,
   defaultSourceMode: CsvImportPreset,
+  importRules: SmartImportRule[] = [],
 ): ImportedTransactionDraft[] {
   return parsed.rows
     .map((cols, idx): ImportedTransactionDraft | null => {
@@ -370,12 +375,29 @@ export function buildDraftsFromCsv(
       if (amount <= 0) return null;
 
       const cleanDesc = rawDesc.trim() || 'Transaksi Impor CSV';
+      const matchedRule = matchSmartImportRule(cleanDesc, importRules);
+
+      let finalType = txType;
+      if (matchedRule && mapping.debitCol < 0 && mapping.creditCol < 0 && mapping.typeCol < 0) {
+        finalType = matchedRule.type;
+      }
+
+      const validCats: readonly string[] =
+        finalType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+      const finalCategory =
+        matchedRule && matchedRule.type === finalType && validCats.includes(matchedRule.category)
+          ? matchedRule.category
+          : inferCategory(cleanDesc, finalType, rawCat);
+
       return {
         id: `csv-${idx}-${Date.now()}`,
         selected: true,
         transactionDate: parseIndonesianDate(rawDate),
-        type: txType,
-        category: inferCategory(cleanDesc, txType, rawCat),
+        type: finalType,
+        category: finalCategory,
+        subCategory: matchedRule?.subCategory || '',
+        tags: matchedRule?.tags ? [...matchedRule.tags] : [],
+        matchedRuleKeyword: matchedRule?.keyword,
         amount,
         description: cleanDesc.slice(0, 150),
         memberName: rawMember.trim().slice(0, 40) || 'Bersama',

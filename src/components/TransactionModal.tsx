@@ -41,6 +41,12 @@ import {
 import { FundingSource, TransactionItem, TransactionType } from '../types/finance';
 import { TransactionInput } from '../lib/firestoreService';
 
+export interface ScannedLineItem {
+  name: string;
+  qty?: string;
+  price?: number;
+}
+
 export interface TransactionPrefill {
   type: TransactionType;
   category: string;
@@ -51,6 +57,9 @@ export interface TransactionPrefill {
   description: string;
   memberName?: string;
   transactionDate?: string;
+  receiptPreviewUrl?: string | null;
+  scannedItems?: ScannedLineItem[];
+  noticeMessage?: string | null;
 }
 
 interface TransactionModalProps {
@@ -62,12 +71,6 @@ interface TransactionModalProps {
   memberOptions?: string[];
   onClose: () => void;
   onSave: (input: TransactionInput) => Promise<void>;
-}
-
-interface ScannedLineItem {
-  name: string;
-  qty?: string;
-  price?: number;
 }
 
 interface ScanReceiptResponse {
@@ -289,10 +292,14 @@ export function TransactionModal({
     setTagInput('');
     setShowNewSubCat(false);
     setNewSubCatInput('');
-    setReceiptPreviewUrl(null);
-    setScannedItems([]);
+    setReceiptPreviewUrl(prefillTransaction?.receiptPreviewUrl ?? null);
+    setScannedItems(
+      Array.isArray(prefillTransaction?.scannedItems)
+        ? prefillTransaction.scannedItems.slice(0, 8)
+        : [],
+    );
     setQuickText('');
-    setScanNotice(null);
+    setScanNotice(prefillTransaction?.noticeMessage ?? null);
     setErrorMsg(null);
   }, [open, editingTransaction, prefillTransaction, defaultType, fundingSources, templateUid]);
 
@@ -963,24 +970,45 @@ export function TransactionModal({
                       </div>
 
                       {scannedItems.length > 0 && (
-                        <div className="bg-surface border border-line rounded-lg divide-y divide-line-subtle max-h-32 overflow-y-auto">
-                          {scannedItems.map((it, idx) => (
-                            <div
-                              key={`${it.name}-${idx}`}
-                              className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
-                            >
-                              <span className="text-ink truncate">
-                                {it.qty ? `${it.qty} ` : ''}
-                                {it.name}
-                              </span>
-                              {typeof it.price === 'number' && it.price > 0 && (
-                                <span className="font-mono tabular-nums text-ink-muted shrink-0">
-                                  {formatRupiah(it.price)}
+                        <>
+                          <div className="bg-surface border border-line rounded-lg divide-y divide-line-subtle max-h-32 overflow-y-auto">
+                            {scannedItems.map((it, idx) => (
+                              <div
+                                key={`${it.name}-${idx}`}
+                                className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                              >
+                                <span className="text-ink truncate">
+                                  {it.qty ? `${it.qty} ` : ''}
+                                  {it.name}
                                 </span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
+                                {typeof it.price === 'number' && it.price > 0 && (
+                                  <span className="font-mono tabular-nums text-ink-muted shrink-0">
+                                    {formatRupiah(it.price)}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const summary = scannedItems
+                                .slice(0, 4)
+                                .map((it) => (it.qty ? `${it.qty} ${it.name}` : it.name))
+                                .join(', ');
+                              const base = description.trim();
+                              const combined = base
+                                ? base.includes(summary)
+                                  ? base
+                                  : `${base} (${summary})`
+                                : summary;
+                              setDescription(combined.slice(0, SCHEMA_LIMITS.DESCRIPTION_MAX));
+                            }}
+                            className="text-[11px] font-medium text-brand-ink hover:underline text-left"
+                          >
+                            + Sertakan ringkasan item ke kolom Keterangan
+                          </button>
+                        </>
                       )}
                     </div>
                   )}

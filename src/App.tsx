@@ -242,7 +242,7 @@ import { OverviewView } from './components/OverviewView';
 import { LedgerView } from './components/LedgerView';
 import { FundingSourcesView } from './components/FundingSourcesView';
 import { GoalsView } from './components/GoalsView';
-import { RemindersView } from './components/RemindersView';
+import { RemindersView, ReminderSubTab } from './components/RemindersView';
 import { BudgetsView } from './components/BudgetsView';
 import { ReportsView } from './components/ReportsView';
 import { GoogleSheetsView } from './components/GoogleSheetsView';
@@ -352,6 +352,9 @@ function FinanceWorkspace() {
     useState<AppearanceSectionTab>('appearance');
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [reminderInitialSubTab, setReminderInitialSubTab] = useState<ReminderSubTab>('list');
+  const [goalInitialViewMode, setGoalInitialViewMode] = useState<'goals' | 'sinking' | 'simulators'>('goals');
+  const [goalInitialSimKind, setGoalInitialSimKind] = useState<'education' | 'emergency' | 'loan'>('education');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [desktopMoreOpen, setDesktopMoreOpen] = useState(false);
   const desktopMoreRef = useRef<HTMLDivElement | null>(null);
@@ -1544,7 +1547,24 @@ function FinanceWorkspace() {
 
   function navigateToTab(tab: ActiveTab) {
     if (tab !== 'ledger') setLedgerCategoryFilter('all');
+    if (tab !== 'reminders') setReminderInitialSubTab('list');
+    if (tab !== 'goals') setGoalInitialViewMode('goals');
     setActiveTab(tab);
+    setMobileMoreOpen(false);
+    setDesktopMoreOpen(false);
+  }
+
+  function openCalendarTab() {
+    setReminderInitialSubTab('calendar');
+    setActiveTab('reminders');
+    setMobileMoreOpen(false);
+    setDesktopMoreOpen(false);
+  }
+
+  function openSimulatorTab(simKind: 'education' | 'emergency') {
+    setGoalInitialViewMode('simulators');
+    setGoalInitialSimKind(simKind);
+    setActiveTab('goals');
     setMobileMoreOpen(false);
     setDesktopMoreOpen(false);
   }
@@ -1757,6 +1777,11 @@ function FinanceWorkspace() {
       }
     }
     setTxPrefill(null);
+  }
+
+  async function handleQuickSaveFromAiBar(input: TransactionInput) {
+    if (!uid) return;
+    await createTransaction(uid, input);
   }
 
   async function handleSaveSource(input: FundingSourceInput) {
@@ -2988,25 +3013,24 @@ function FinanceWorkspace() {
               <button
                 type="button"
                 onClick={() => openAppearance('appearance')}
-                className={`${
-                  showDesktopSidebar ? 'lg:hidden' : ''
-                } inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] sm:px-3 text-xs font-medium text-ink-muted bg-surface border border-line hover:text-ink hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap shrink-0`}
+                className={`hidden ${
+                  showDesktopSidebar ? 'md:inline-flex lg:hidden' : 'md:inline-flex'
+                } items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-3 text-xs font-medium text-ink-muted bg-surface border border-line hover:text-ink hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap shrink-0`}
                 aria-label="Pengaturan header, tema dan banner"
                 title="Header, Tema & Banner"
               >
                 <Palette className="w-4 h-4 text-brand shrink-0" />
-                <span className="hidden md:inline">Tampilan</span>
+                <span>Tampilan</span>
               </button>
 
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.97 }}
                 onClick={() => openNewTransaction('expense')}
-                className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 min-h-[40px] text-xs sm:text-sm font-medium text-white bg-brand rounded-lg hover:bg-brand-hover transition-colors whitespace-nowrap shrink-0 shadow-xs"
+                className="hidden md:inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 min-h-[40px] text-xs sm:text-sm font-medium text-white bg-brand rounded-lg hover:bg-brand-hover transition-colors whitespace-nowrap shrink-0 shadow-xs"
               >
                 <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">Catat Transaksi</span>
-                <span className="sm:hidden">Catat</span>
+                <span>Catat Transaksi</span>
               </motion.button>
 
               <button
@@ -3304,6 +3328,7 @@ function FinanceWorkspace() {
                   transactions={transactions}
                   monthTransactions={monthTransactions}
                   fundingSources={fundingSources}
+                  memberOptions={memberOptions}
                   transfers={transfers}
                   budgets={budgets}
                   reminders={reminders}
@@ -3315,6 +3340,8 @@ function FinanceWorkspace() {
                   activeNotifCount={activeNotifCount}
                   onSeedSample={handleSeedSample}
                   onOpenNewTransaction={openNewTransaction}
+                  onOpenPrefilledTransaction={handleRecordZakatOrThrToLedger}
+                  onQuickSaveTransaction={handleQuickSaveFromAiBar}
                   onOpenNewSource={openNewSource}
                   onOpenTransfer={() => setTransferModalOpen(true)}
                   onEditTransaction={openEditTransaction}
@@ -3324,6 +3351,8 @@ function FinanceWorkspace() {
                     setActiveTab('ledger');
                   }}
                   onNavigateTab={navigateToTab}
+                  onOpenCalendarView={openCalendarTab}
+                  onOpenSimulatorsView={openSimulatorTab}
                   onOpenBannerSettings={() => openAppearance('banner')}
                   onOpenImportMarketplace={() => handleOpenImportModal('marketplace')}
                   onOpenAllMenus={() => setMobileMoreOpen(true)}
@@ -3343,6 +3372,8 @@ function FinanceWorkspace() {
                   initialCategoryFilter={ledgerCategoryFilter}
                   onClearInitialCategory={() => setLedgerCategoryFilter('all')}
                   onOpenNewTransaction={openNewTransaction}
+                  onOpenPrefilledTransaction={handleRecordZakatOrThrToLedger}
+                  onQuickSaveTransaction={handleQuickSaveFromAiBar}
                   onOpenImportCsv={() => handleOpenImportModal('csv')}
                   onEditTransaction={openEditTransaction}
                   onDuplicateTransaction={handleDuplicateTransaction}
@@ -3379,6 +3410,8 @@ function FinanceWorkspace() {
                   onDeleteSinkingFund={handleDeleteSinkingFund}
                   onSeedSampleSinkingFunds={handleSeedSampleSinkingFunds}
                   onRecordSinkingToLedger={handleRecordZakatOrThrToLedger}
+                  initialViewMode={goalInitialViewMode}
+                  initialSimKind={goalInitialSimKind}
                 />
               )}
 
@@ -3407,6 +3440,8 @@ function FinanceWorkspace() {
                   onToggleActive={handleToggleReminderActive}
                   onQuickAddOnDate={(dateStr) => openNewTransaction('expense', dateStr)}
                   onQuickAddIncomeOnDate={(dateStr) => openNewTransaction('income', dateStr)}
+                  initialSubTab={reminderInitialSubTab}
+                  transfers={transfers}
                 />
               )}
 
@@ -3781,7 +3816,7 @@ function FinanceWorkspace() {
         onOpenNewTransaction={openNewTransaction}
         onOpenTransfer={() => setTransferModalOpen(true)}
         onOpenImportMarketplace={() => handleOpenImportModal('marketplace')}
-        onOpenAppearance={() => openAppearance('branding')}
+        onOpenAppearance={() => openAppearance('appearance')}
         onOpenPinSettings={() => setPinSettingsOpen(true)}
         onRequestSignOut={() => setConfirmSignOutOpen(true)}
       />

@@ -7,12 +7,15 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   BellRing,
+  CalendarDays,
   Download,
   FileSpreadsheet,
+  GraduationCap,
   Minus,
   Pencil,
   Plus,
   Printer,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Wallet,
@@ -27,6 +30,7 @@ import {
   getCurrentMonthKey,
   shiftMonthKey,
 } from '../lib/constants';
+import { TransactionInput } from '../lib/firestoreService';
 import { exportLedgerToCsv, exportLedgerToExcel } from '../lib/ledgerExport';
 import { calculateFinancialHealth } from '../lib/financialHealth';
 import { evaluateReminderForToday } from '../lib/notifications';
@@ -52,9 +56,11 @@ import { AnimatedPercent } from './DonutPrimitives';
 import { ExpenseDonutChart } from './ExpenseDonutChart';
 import { MarketplaceQuickGrid } from './MarketplaceMenu';
 import { MonthlyExpenseAnalysis } from './MonthlyExpenseAnalysis';
+import { QuickAiEntryBar } from './QuickAiEntryBar';
 import { SlideshowBanner } from './SlideshowBanner';
 import { SmartSavingsAdvisor } from './SmartSavingsAdvisor';
 import { SpendingTrendAuditPanel } from './SpendingTrendAuditPanel';
+import { TransactionPrefill } from './TransactionModal';
 
 interface OverviewViewProps {
   layout: LayoutMode;
@@ -64,6 +70,7 @@ interface OverviewViewProps {
   transactions: TransactionItem[];
   monthTransactions: TransactionItem[];
   fundingSources: FundingSource[];
+  memberOptions?: string[];
   transfers?: TransferRecord[];
   budgets: CategoryBudget[];
   reminders: BillReminder[];
@@ -75,12 +82,16 @@ interface OverviewViewProps {
   activeNotifCount?: number;
   onSeedSample: () => void;
   onOpenNewTransaction: (type?: TransactionType) => void;
+  onOpenPrefilledTransaction?: (prefill: TransactionPrefill) => void;
+  onQuickSaveTransaction?: (input: TransactionInput) => Promise<void>;
   onOpenNewSource: () => void;
   onOpenTransfer?: () => void;
   onEditTransaction: (tx: TransactionItem) => void;
   onDeleteTransaction: (tx: TransactionItem) => void;
   onNavigateLedgerCategory: (category: string) => void;
   onNavigateTab: (tab: ActiveTab) => void;
+  onOpenCalendarView?: () => void;
+  onOpenSimulatorsView?: (simKind: 'education' | 'emergency') => void;
   onOpenBannerSettings: () => void;
   onOpenImportMarketplace?: () => void;
   onOpenAllMenus?: () => void;
@@ -102,6 +113,7 @@ export function OverviewView({
   transactions,
   monthTransactions,
   fundingSources,
+  memberOptions,
   transfers = [],
   budgets,
   reminders,
@@ -113,12 +125,16 @@ export function OverviewView({
   activeNotifCount = 0,
   onSeedSample,
   onOpenNewTransaction,
+  onOpenPrefilledTransaction,
+  onQuickSaveTransaction,
   onOpenNewSource,
   onOpenTransfer,
   onEditTransaction,
   onDeleteTransaction,
   onNavigateLedgerCategory,
   onNavigateTab,
+  onOpenCalendarView,
+  onOpenSimulatorsView,
   onOpenBannerSettings,
   onOpenImportMarketplace,
   onOpenAllMenus,
@@ -794,40 +810,46 @@ export function OverviewView({
           whileHover={
             shouldReduceMotion
               ? undefined
-              : { y: -3, scale: 1.01, transition: { duration: 0.18, ease: EASE_OUT } }
+              : { y: -5, x: 2, scale: 1.012, transition: { duration: 0.2, ease: EASE_OUT } }
           }
           whileTap={
             shouldReduceMotion
               ? undefined
-              : { scale: 0.985, transition: { duration: 0.1, ease: EASE_OUT } }
+              : { y: -1, scale: 0.985, transition: { duration: 0.1, ease: EASE_OUT } }
           }
-          className={`group relative overflow-hidden text-left bg-gradient-to-br from-hero-from via-hero-via to-hero-to text-white rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 shadow-sm hover:shadow-md transition-shadow duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
+          className={`group relative overflow-hidden text-left bg-gradient-to-br from-hero-from via-hero-via to-hero-to text-white rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 shadow-[0_6px_18px_-6px_rgba(15,23,42,0.24)] hover:shadow-[0_18px_36px_-12px_rgba(15,23,42,0.36)] dark:hover:shadow-[0_18px_36px_-12px_rgba(0,0,0,0.55)] transition-shadow duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
         >
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-white/0 via-white/5 to-white/15 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+            className={`pointer-events-none absolute inset-0 bg-gradient-to-r from-white/0 via-white/15 to-white/0 opacity-0 group-hover:opacity-100 ${
+              shouldReduceMotion
+                ? ''
+                : '-translate-x-1/3 group-hover:translate-x-1/3 transition-all duration-500 ease-out'
+            }`}
           />
           <svg
             aria-hidden="true"
             viewBox="0 0 200 120"
-            className="absolute -right-6 -bottom-6 w-36 h-24 text-white/10 pointer-events-none transition-transform duration-300 ease-out group-hover:scale-110 group-hover:-translate-x-1 group-hover:-translate-y-1"
+            className="absolute -right-6 -bottom-6 w-36 h-24 text-white/10 pointer-events-none transition-transform duration-300 ease-out group-hover:scale-110 group-hover:-translate-x-1.5 group-hover:-translate-y-1.5"
           >
             <circle cx="140" cy="70" r="62" fill="none" stroke="currentColor" strokeWidth="1.5" />
             <circle cx="140" cy="70" r="40" fill="none" stroke="currentColor" strokeWidth="1.5" />
           </svg>
           <div className="relative flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-white/85 truncate">Total Saldo Dana</p>
+            <p className="text-xs font-medium text-white/85 truncate transition-transform duration-200 ease-out group-hover:translate-x-0.5">
+              Total Saldo Dana
+            </p>
             <ArrowUpRight
-              className="w-3.5 h-3.5 text-white/70 shrink-0 transition-all duration-200 group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+              className="w-3.5 h-3.5 text-white/70 shrink-0 transition-all duration-200 ease-out group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
               aria-hidden="true"
             />
           </div>
-          <p className="relative text-lg sm:text-2xl font-bold font-mono truncate">
+          <p className="relative text-lg sm:text-2xl font-bold font-mono truncate transition-transform duration-200 ease-out group-hover:translate-x-0.5">
             <AnimatedRupiah value={totalBalance} />
           </p>
           <p className="relative text-xs text-white/85 tabular-nums flex items-center justify-between gap-2">
             <span>{fundingSources.length} sumber dana aktif</span>
-            <span className="hidden sm:inline text-[11px] text-white/75 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+            <span className="hidden sm:inline text-[11px] text-white/80 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200 ease-out">
               Kelola
             </span>
           </p>
@@ -843,29 +865,29 @@ export function OverviewView({
           whileHover={
             shouldReduceMotion
               ? undefined
-              : { y: -3, scale: 1.01, transition: { duration: 0.18, ease: EASE_OUT } }
+              : { y: -5, x: 2, scale: 1.01, transition: { duration: 0.2, ease: EASE_OUT } }
           }
           whileTap={
             shouldReduceMotion
               ? undefined
-              : { scale: 0.985, transition: { duration: 0.1, ease: EASE_OUT } }
+              : { y: -1, scale: 0.985, transition: { duration: 0.1, ease: EASE_OUT } }
           }
-          className={`group relative overflow-hidden text-left bg-surface border border-line hover:border-emerald-500/45 rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 transition-all duration-200 hover:shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
+          className={`group relative overflow-hidden text-left bg-surface border border-line hover:border-emerald-500/45 rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:shadow-[0_14px_30px_-10px_rgba(15,23,42,0.14)] dark:hover:shadow-[0_14px_30px_-10px_rgba(0,0,0,0.45)] transition-[box-shadow,border-color] duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
         >
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-emerald-500/0 via-emerald-500/70 to-emerald-500/0 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+            className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-emerald-500/0 via-emerald-500/75 to-emerald-500/0 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
           />
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-ink-subtle truncate">
+            <p className="text-xs font-medium text-ink-subtle truncate transition-transform duration-200 ease-out group-hover:translate-x-0.5">
               Pemasukan · {formatMonthLabel(monthKey)}
             </p>
             <ArrowUpRight
-              className="w-3.5 h-3.5 text-ink-subtle/60 shrink-0 transition-all duration-200 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+              className="w-3.5 h-3.5 text-ink-subtle/60 shrink-0 transition-all duration-200 ease-out group-hover:text-emerald-600 dark:group-hover:text-emerald-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
               aria-hidden="true"
             />
           </div>
-          <p className="text-lg sm:text-2xl font-bold font-mono text-emerald-700 dark:text-emerald-400 truncate">
+          <p className="text-lg sm:text-2xl font-bold font-mono text-emerald-700 dark:text-emerald-400 truncate transition-transform duration-200 ease-out group-hover:translate-x-0.5">
             <AnimatedRupiah value={monthIncomeTotal} />
           </p>
           <AnimatePresence mode="wait">
@@ -892,29 +914,29 @@ export function OverviewView({
           whileHover={
             shouldReduceMotion
               ? undefined
-              : { y: -3, scale: 1.01, transition: { duration: 0.18, ease: EASE_OUT } }
+              : { y: -5, x: 2, scale: 1.01, transition: { duration: 0.2, ease: EASE_OUT } }
           }
           whileTap={
             shouldReduceMotion
               ? undefined
-              : { scale: 0.985, transition: { duration: 0.1, ease: EASE_OUT } }
+              : { y: -1, scale: 0.985, transition: { duration: 0.1, ease: EASE_OUT } }
           }
-          className={`group relative overflow-hidden text-left bg-surface border border-line hover:border-red-500/45 rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 transition-all duration-200 hover:shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
+          className={`group relative overflow-hidden text-left bg-surface border border-line hover:border-red-500/45 rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:shadow-[0_14px_30px_-10px_rgba(15,23,42,0.14)] dark:hover:shadow-[0_14px_30px_-10px_rgba(0,0,0,0.45)] transition-[box-shadow,border-color] duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
         >
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-red-500/0 via-red-500/70 to-red-500/0 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+            className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-red-500/0 via-red-500/75 to-red-500/0 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
           />
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-ink-subtle truncate">
+            <p className="text-xs font-medium text-ink-subtle truncate transition-transform duration-200 ease-out group-hover:translate-x-0.5">
               Pengeluaran · {formatMonthLabel(monthKey)}
             </p>
             <ArrowUpRight
-              className="w-3.5 h-3.5 text-ink-subtle/60 shrink-0 transition-all duration-200 group-hover:text-red-600 dark:group-hover:text-red-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+              className="w-3.5 h-3.5 text-ink-subtle/60 shrink-0 transition-all duration-200 ease-out group-hover:text-red-600 dark:group-hover:text-red-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
               aria-hidden="true"
             />
           </div>
-          <p className="text-lg sm:text-2xl font-bold font-mono text-red-600 dark:text-red-400 truncate">
+          <p className="text-lg sm:text-2xl font-bold font-mono text-red-600 dark:text-red-400 truncate transition-transform duration-200 ease-out group-hover:translate-x-0.5">
             <AnimatedRupiah value={monthExpenseTotal} />
           </p>
           <AnimatePresence mode="wait">
@@ -941,32 +963,34 @@ export function OverviewView({
           whileHover={
             shouldReduceMotion
               ? undefined
-              : { y: -3, scale: 1.01, transition: { duration: 0.18, ease: EASE_OUT } }
+              : { y: -5, x: 2, scale: 1.01, transition: { duration: 0.2, ease: EASE_OUT } }
           }
           whileTap={
             shouldReduceMotion
               ? undefined
-              : { scale: 0.985, transition: { duration: 0.1, ease: EASE_OUT } }
+              : { y: -1, scale: 0.985, transition: { duration: 0.1, ease: EASE_OUT } }
           }
-          className={`group relative overflow-hidden text-left bg-surface border border-line hover:border-brand/45 rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 transition-all duration-200 hover:shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
+          className={`group relative overflow-hidden text-left bg-surface border border-line hover:border-brand/45 rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:shadow-[0_14px_30px_-10px_rgba(15,23,42,0.14)] dark:hover:shadow-[0_14px_30px_-10px_rgba(0,0,0,0.45)] transition-[box-shadow,border-color] duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
         >
           <span
             aria-hidden="true"
             className={`pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${
               monthNetCashflow >= 0
                 ? 'from-brand/0 via-brand/75 to-brand/0'
-                : 'from-red-500/0 via-red-500/70 to-red-500/0'
+                : 'from-red-500/0 via-red-500/75 to-red-500/0'
             }`}
           />
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-ink-subtle truncate">Arus Kas Bersih</p>
+            <p className="text-xs font-medium text-ink-subtle truncate transition-transform duration-200 ease-out group-hover:translate-x-0.5">
+              Arus Kas Bersih
+            </p>
             <ArrowUpRight
-              className="w-3.5 h-3.5 text-ink-subtle/60 shrink-0 transition-all duration-200 group-hover:text-brand-ink group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+              className="w-3.5 h-3.5 text-ink-subtle/60 shrink-0 transition-all duration-200 ease-out group-hover:text-brand-ink group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
               aria-hidden="true"
             />
           </div>
           <p
-            className={`text-lg sm:text-2xl font-bold font-mono truncate ${
+            className={`text-lg sm:text-2xl font-bold font-mono truncate transition-transform duration-200 ease-out group-hover:translate-x-0.5 ${
               monthNetCashflow >= 0
                 ? 'text-brand-ink'
                 : 'text-red-600 dark:text-red-400'
@@ -988,6 +1012,17 @@ export function OverviewView({
           </AnimatePresence>
         </motion.button>
       </section>
+
+      {/* Quick AI Entry Bar: Natural Language & Receipt Scan */}
+      {!loading && onOpenPrefilledTransaction && (
+        <QuickAiEntryBar
+          fundingSources={fundingSources}
+          memberOptions={memberOptions}
+          isCompact={isCompact}
+          onOpenPrefilledTransaction={onOpenPrefilledTransaction}
+          onQuickSaveTransaction={onQuickSaveTransaction}
+        />
+      )}
 
       {/* Daily Safe-to-Spend & End-of-Month Cashflow Forecast */}
       {!isBrandNew && (
@@ -1024,13 +1059,23 @@ export function OverviewView({
               <p className="text-xs font-medium text-ink-subtle">
                 Tagihan Rutin Tersisa Bulan Ini
               </p>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('reminders')}
-                className="text-xs font-medium text-brand-ink hover:underline whitespace-nowrap"
-              >
-                Cek Tagihan
-              </button>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => (onOpenCalendarView ? onOpenCalendarView() : onNavigateTab('reminders'))}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink whitespace-nowrap"
+                >
+                  <CalendarDays className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Kalender</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('reminders')}
+                  className="text-xs font-medium text-brand-ink hover:underline whitespace-nowrap"
+                >
+                  Cek Tagihan
+                </button>
+              </div>
             </div>
             <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
               {formatRupiah(unpaidRemindersTotal)}
@@ -1117,6 +1162,26 @@ export function OverviewView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onOpenSimulatorsView && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onOpenSimulatorsView('emergency')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+                    <span>Dana Darurat</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenSimulatorsView('education')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <GraduationCap className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+                    <span>Pendidikan Anak</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => onNavigateTab('goals')}
@@ -1264,13 +1329,25 @@ export function OverviewView({
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('reminders')}
-              className="inline-flex items-center justify-center px-3.5 py-2 min-h-[40px] text-xs font-medium text-brand-ink bg-brand-soft hover:opacity-90 rounded-lg transition-opacity whitespace-nowrap self-start sm:self-center shrink-0"
-            >
-              Kelola Pengingat
-            </button>
+            <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+              {onOpenCalendarView && (
+                <button
+                  type="button"
+                  onClick={onOpenCalendarView}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <CalendarDays className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Kalender</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onNavigateTab('reminders')}
+                className="inline-flex items-center justify-center px-3.5 py-2 min-h-[40px] text-xs font-medium text-brand-ink bg-brand-soft hover:opacity-90 rounded-lg transition-opacity whitespace-nowrap"
+              >
+                Kelola Pengingat
+              </button>
+            </div>
           </div>
 
           <div className="divide-y divide-line-subtle border-t border-line-subtle">

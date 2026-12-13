@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  CalendarRange,
   Check,
   ChevronDown,
   Copy,
@@ -10,6 +11,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  RotateCcw,
   Search,
   Trash2,
   Upload,
@@ -21,10 +23,15 @@ import {
   formatMonthLabel,
   formatRupiah,
   formatShortDate,
+  getTodayDateString,
   INCOME_CATEGORIES,
+  shiftMonthKey,
 } from '../lib/constants';
 import { exportLedgerToCsv, exportLedgerToExcel } from '../lib/ledgerExport';
+import { TransactionInput } from '../lib/firestoreService';
 import { FundingSource, LayoutMode, TransactionItem, TransactionType } from '../types/finance';
+import { QuickAiEntryBar } from './QuickAiEntryBar';
+import { TransactionPrefill } from './TransactionModal';
 
 interface LedgerViewProps {
   layout: LayoutMode;
@@ -41,6 +48,27 @@ interface LedgerViewProps {
   onDuplicateTransaction?: (tx: TransactionItem) => void;
   onDeleteTransaction: (tx: TransactionItem) => void;
   onOpenMonthlyPdfReport?: () => void;
+  onOpenPrefilledTransaction?: (prefill: TransactionPrefill) => void;
+  onQuickSaveTransaction?: (input: TransactionInput) => Promise<void>;
+}
+
+function getMonthDateBounds(ym: string): { start: string; end: string } {
+  const [y, m] = ym.split('-').map(Number);
+  if (!y || !m) {
+    const today = getTodayDateString();
+    return { start: `${today.slice(0, 7)}-01`, end: today };
+  }
+  const lastDay = new Date(y, m, 0).getDate();
+  return {
+    start: `${ym}-01`,
+    end: `${ym}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
+function shiftDateDays(dateStr: string, delta: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + delta);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
 
 export function LedgerView({
@@ -58,6 +86,8 @@ export function LedgerView({
   onDuplicateTransaction,
   onDeleteTransaction,
   onOpenMonthlyPdfReport,
+  onOpenPrefilledTransaction,
+  onQuickSaveTransaction,
 }: LedgerViewProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'income' | 'expense'>('all');
@@ -66,7 +96,9 @@ export function LedgerView({
   const [tagFilter, setTagFilter] = useState<string>('all');
   const [sourceFilter, setSourceFilter] = useState<string>('all');
   const [memberFilter, setMemberFilter] = useState<string>('all');
-  const [scopeFilter, setScopeFilter] = useState<'month' | 'all'>('month');
+  const [scopeFilter, setScopeFilter] = useState<'month' | 'range' | 'all'>('month');
+  const [startDate, setStartDate] = useState<string>(() => getMonthDateBounds(monthKey).start);
+  const [endDate, setEndDate] = useState<string>(() => getMonthDateBounds(monthKey).end);
   const [showMemberSummary, setShowMemberSummary] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
@@ -124,11 +156,33 @@ export function LedgerView({
     return Array.from(set).sort();
   }, [transactions]);
 
+  const { rangeMin, rangeMax } = useMemo(() => {
+    const s = startDate.trim();
+    const e = endDate.trim();
+    if (s && e && s > e) {
+      return { rangeMin: e, rangeMax: s };
+    }
+    return { rangeMin: s, rangeMax: e };
+  }, [startDate, endDate]);
+
+  const rangeSummaryLabel = useMemo(() => {
+    if (rangeMin && rangeMax) {
+      return `${formatShortDate(rangeMin)} – ${formatShortDate(rangeMax)}`;
+    }
+    if (rangeMin) return `Mulai ${formatShortDate(rangeMin)}`;
+    if (rangeMax) return `Hingga ${formatShortDate(rangeMax)}`;
+    return 'Semua tanggal';
+  }, [rangeMin, rangeMax]);
+
   const filtered = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
     return [...transactions]
       .filter((tx) => {
         if (scopeFilter === 'month' && !tx.transactionDate.startsWith(monthKey)) return false;
+        if (scopeFilter === 'range') {
+          if (rangeMin && tx.transactionDate < rangeMin) return false;
+          if (rangeMax && tx.transactionDate > rangeMax) return false;
+        }
         if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
         if (activeCategory !== 'all' && tx.category !== activeCategory) return false;
         if (subCategoryFilter !== 'all' && (tx.subCategory || '') !== subCategoryFilter) {
@@ -150,6 +204,8 @@ export function LedgerView({
     transactions,
     scopeFilter,
     monthKey,
+    rangeMin,
+    rangeMax,
     typeFilter,
     activeCategory,
     subCategoryFilter,
@@ -190,7 +246,7 @@ export function LedgerView({
   );
 
   const hasCustomFilterActive =
-    scopeFilter === 'all' ||
+    scopeFilter !== 'month' ||
     typeFilter !== 'all' ||
     activeCategory !== 'all' ||
     subCategoryFilter !== 'all' ||
@@ -205,6 +261,36 @@ export function LedgerView({
     setSubCategoryFilter('all');
   }
 
+  function handleSelectRangeMode() {
+    if (!startDate && !endDate) {
+      const bounds = getMonthDateBounds(monthKey);
+      setStartDate(bounds.start);
+      setEndDate(bounds.end);
+    }
+    setScopeFilter('range');
+  }
+
+  function applyQuickDatePreset(preset: 'last7' | 'last30' | 'thisMonth' | 'lastMonth') {
+    const today = getTodayDateString();
+    if (preset === 'last7') {
+      setStartDate(shiftDateDays(today, -6));
+      setEndDate(today);
+    } else if (preset === 'last30') {
+      setStartDate(shiftDateDays(today, -29));
+      setEndDate(today);
+    } else if (preset === 'thisMonth') {
+      const bounds = getMonthDateBounds(today.slice(0, 7));
+      setStartDate(bounds.start);
+      setEndDate(bounds.end);
+    } else {
+      const prevMonth = shiftMonthKey(today.slice(0, 7), -1);
+      const bounds = getMonthDateBounds(prevMonth);
+      setStartDate(bounds.start);
+      setEndDate(bounds.end);
+    }
+    setScopeFilter('range');
+  }
+
   async function triggerExport(format: 'csv' | 'excel', scope: 'month' | 'filtered') {
     const items = scope === 'month' ? monthlyArchiveTransactions : filtered;
     if (items.length === 0) return;
@@ -213,13 +299,17 @@ export function LedgerView({
         ? formatMonthLabel(monthKey)
         : scopeFilter === 'month'
           ? `${formatMonthLabel(monthKey)} (Terfilter)`
-          : 'Semua Periode (Terfilter)';
+          : scopeFilter === 'range'
+            ? `${rangeSummaryLabel} (Terfilter)`
+            : 'Semua Periode (Terfilter)';
     const filenameSlug =
       scope === 'month'
         ? monthKey
         : scopeFilter === 'month'
           ? `${monthKey}-terfilter`
-          : 'semua-waktu';
+          : scopeFilter === 'range'
+            ? `${rangeMin || 'awal'}_sd_${rangeMax || 'akhir'}`
+            : 'semua-waktu';
 
     const filename =
       format === 'excel'
@@ -235,6 +325,16 @@ export function LedgerView({
 
   return (
     <div className={isCompact ? 'space-y-4' : 'space-y-6'}>
+      {onOpenPrefilledTransaction && (
+        <QuickAiEntryBar
+          fundingSources={fundingSources}
+          memberOptions={memberOptions}
+          isCompact={isCompact}
+          onOpenPrefilledTransaction={onOpenPrefilledTransaction}
+          onQuickSaveTransaction={onQuickSaveTransaction}
+        />
+      )}
+
       {/* Filter Toolbar */}
       <section className={`bg-surface border border-line rounded-xl ${isCompact ? 'p-4' : 'p-5'} space-y-4`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -273,6 +373,18 @@ export function LedgerView({
                 }`}
               >
                 {formatMonthLabel(monthKey)}
+              </button>
+              <button
+                type="button"
+                onClick={handleSelectRangeMode}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  scopeFilter === 'range'
+                    ? 'bg-surface text-ink shadow-xs'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <CalendarRange className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Rentang Tanggal</span>
               </button>
               <button
                 type="button"
@@ -522,6 +634,67 @@ export function LedgerView({
             )}
           </div>
         )}
+        {scopeFilter === 'range' && (
+          <div className="pt-3 border-t border-line-subtle flex flex-col xl:flex-row xl:items-end justify-between gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 max-w-xl">
+              <label className="block space-y-1">
+                <span className="block text-xs font-medium text-ink-muted">Dari Tanggal</span>
+                <input
+                  type="date"
+                  aria-label="Dari tanggal"
+                  value={startDate}
+                  max={endDate || undefined}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="w-full px-3 py-2 min-h-[40px] font-mono text-xs sm:text-sm text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="block text-xs font-medium text-ink-muted">Sampai Tanggal</span>
+                <input
+                  type="date"
+                  aria-label="Sampai tanggal"
+                  value={endDate}
+                  min={startDate || undefined}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="w-full px-3 py-2 min-h-[40px] font-mono text-xs sm:text-sm text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ['last7', '7 Hari Terakhir'],
+                  ['last30', '30 Hari Terakhir'],
+                  ['thisMonth', 'Bulan Ini'],
+                  ['lastMonth', 'Bulan Lalu'],
+                ] as const
+              ).map(([presetKey, label]) => (
+                <button
+                  key={presetKey}
+                  type="button"
+                  onClick={() => applyQuickDatePreset(presetKey)}
+                  className="px-3 py-1.5 min-h-[36px] text-xs font-medium text-ink-muted hover:text-ink bg-surface-hover border border-line rounded-lg transition-colors whitespace-nowrap"
+                >
+                  {label}
+                </button>
+              ))}
+              {(startDate || endDate) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStartDate('');
+                    setEndDate('');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] text-xs font-medium text-ink-subtle hover:text-ink rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Kosongkan</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Summary Strip for Filtered Results */}
@@ -534,6 +707,12 @@ export function LedgerView({
           <div className="flex items-center gap-3 flex-wrap">
             <span className="text-ink-muted tabular-nums">
               Menampilkan <strong className="text-ink">{filtered.length}</strong> transaksi
+              {scopeFilter === 'range' && (
+                <span className="text-ink-subtle font-mono text-xs">
+                  {' · '}
+                  {rangeSummaryLabel}
+                </span>
+              )}
             </span>
             {memberBreakdown.length > 0 && (
               <button
@@ -609,7 +788,8 @@ export function LedgerView({
             <p className="text-sm text-ink-subtle">
               Tidak ada transaksi yang sesuai dengan filter saat ini.
             </p>
-            {(activeCategory !== 'all' ||
+            {(scopeFilter !== 'month' ||
+              activeCategory !== 'all' ||
               subCategoryFilter !== 'all' ||
               tagFilter !== 'all' ||
               typeFilter !== 'all' ||
@@ -619,6 +799,10 @@ export function LedgerView({
               <button
                 type="button"
                 onClick={() => {
+                  const bounds = getMonthDateBounds(monthKey);
+                  setScopeFilter('month');
+                  setStartDate(bounds.start);
+                  setEndDate(bounds.end);
                   setSearchTerm('');
                   setTypeFilter('all');
                   handleCategoryChange('all');

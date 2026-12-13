@@ -268,6 +268,13 @@ export function MarketplaceMenuSheet({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
+  const showThemeTile = useMemo(() => {
+    if (!normalizedQuery) return true;
+    return 'tema tampilan warna gelap terang dark light layout banner header'.includes(
+      normalizedQuery,
+    );
+  }, [normalizedQuery]);
+
   const filteredTabs = useMemo(() => {
     if (!normalizedQuery) return MARKETPLACE_TABS;
     return MARKETPLACE_TABS.filter(
@@ -423,17 +430,18 @@ export function MarketplaceMenuSheet({
                 </div>
               )}
 
-              {filteredTabs.length === 0 ? (
+              {filteredTabs.length === 0 && !showThemeTile ? (
                 <div className="py-10 text-center space-y-1.5">
                   <p className="text-sm font-medium text-ink">Menu tidak ditemukan</p>
                   <p className="text-xs text-ink-subtle">
-                    Coba kata kunci lain seperti kas, belanja, aset, atau chat.
+                    Coba kata kunci lain seperti kas, belanja, aset, tema, atau chat.
                   </p>
                 </div>
               ) : (
                 GROUPS.map((groupKey) => {
                   const items = filteredTabs.filter((item) => item.group === groupKey);
-                  if (items.length === 0) return null;
+                  const includeThemeHere = groupKey === 'keluarga' && showThemeTile;
+                  if (items.length === 0 && !includeThemeHere) return null;
                   return (
                     <div key={groupKey} className="space-y-2.5">
                       <p className="text-xs font-semibold text-ink-subtle">
@@ -483,6 +491,24 @@ export function MarketplaceMenuSheet({
                             </motion.button>
                           );
                         })}
+                        {includeThemeHere && (
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.94 }}
+                            onClick={() => {
+                              handleClose();
+                              onOpenAppearance();
+                            }}
+                            className="flex flex-col items-center justify-start gap-1.5 py-1.5 px-1 min-h-[44px] rounded-xl transition-colors hover:bg-surface-hover"
+                          >
+                            <div className="w-11 h-11 rounded-2xl border flex items-center justify-center bg-fuchsia-50 dark:bg-fuchsia-950/60 text-fuchsia-600 dark:text-fuchsia-400 border-fuchsia-200/70 dark:border-fuchsia-800/50">
+                              <Palette className="w-5 h-5" />
+                            </div>
+                            <span className="text-[11px] leading-tight text-center line-clamp-2 max-w-[74px] font-medium text-ink">
+                              Tema
+                            </span>
+                          </motion.button>
+                        )}
                       </div>
                     </div>
                   );
@@ -491,18 +517,7 @@ export function MarketplaceMenuSheet({
             </div>
 
             {/* Bottom Utility Bar */}
-            <div className="px-4 sm:px-6 py-3 border-t border-line-subtle grid grid-cols-3 gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  handleClose();
-                  onOpenAppearance();
-                }}
-                className="flex items-center justify-center gap-1.5 p-2.5 min-h-[44px] rounded-xl border border-line hover:bg-surface-hover text-xs font-medium text-ink transition-colors"
-              >
-                <Palette className="w-4 h-4 text-brand shrink-0" />
-                <span className="truncate">Tema & Banner</span>
-              </button>
+            <div className="px-4 sm:px-6 py-3 border-t border-line-subtle grid grid-cols-2 gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {

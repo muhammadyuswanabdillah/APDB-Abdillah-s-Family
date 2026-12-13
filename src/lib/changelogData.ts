@@ -2,6 +2,21 @@ import { ChangelogEntry } from '../types/finance';
 
 export const BUILTIN_CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'v3.4.0',
+    version: 'v3.4.0',
+    date: '2026-12-13',
+    title: 'Bilah Catat Cepat AI (Teks, Suara & Scan Struk), Grafik Interaktif Recharts & Kalender Keuangan Bulanan',
+    category: 'fitur',
+    summary:
+      'Menghadirkan bilah Catat Cepat AI langsung di Ringkasan dan Buku Kas (bahasa alami, rekam suara, dan scan struk belanja multi-item 1-klik), grafik interaktif Recharts di Ringkasan serta simulator Dana Darurat & Pendidikan Anak, dan Kalender Keuangan Bulanan yang lebih informatif.',
+    items: [
+      'Catat Cepat AI (Bahasa Alami, Suara & Scan Struk): Ketik kalimat santai, rekam ucapan, atau unggah foto struk belanja langsung dari Ringkasan maupun Buku Kas dengan pilihan rekening/anggota dan simpan 1-klik atau ubah detail beserta daftar item.',
+      'Grafik Recharts Interaktif Ringkasan & Aset: Diagram Donat/Pie proporsi pengeluaran kategori, grafik garis tren arus kas harian kumulatif, proyeksi Net Worth 5 tahun di menu Aset, serta efek hover dan transisi halus pada kartu saldo utama.',
+      'Kalender Keuangan Bulanan Diperkaya: Menampilkan ringkasan pemasukan, pengeluaran, tagihan belum lunas, puncak belanja harian yang dapat diklik, indikator intensitas belanja per tanggal, catatan transfer antar rekening, dan tombol lompat cepat Hari Ini.',
+      'Grafik Proyeksi Simulator Dana Darurat & Biaya Pendidikan Anak: Dilengkapi kurva akumulasi dan perbandingan inflasi vs imbal hasil investasi interaktif serta penyimpanan pengaturan simulator otomatis di browser.',
+    ],
+  },
+  {
     id: 'v3.3.0',
     version: 'v3.3.0',
     date: '2026-12-10',

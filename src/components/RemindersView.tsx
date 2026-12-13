@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   BarChart2,
   Bell,
   BellOff,
@@ -54,9 +55,10 @@ import {
   RecurringRule,
   TransactionItem,
   TransactionType,
+  TransferRecord,
 } from '../types/finance';
 
-type ReminderSubTab = 'list' | 'recurring' | 'calendar' | 'audit';
+export type ReminderSubTab = 'list' | 'recurring' | 'calendar' | 'audit';
 
 interface RemindersViewProps {
   layout: LayoutMode;
@@ -82,6 +84,8 @@ interface RemindersViewProps {
   onToggleActive: (reminder: BillReminder) => Promise<void>;
   onQuickAddOnDate?: (dateStr: string) => void;
   onQuickAddIncomeOnDate?: (dateStr: string) => void;
+  initialSubTab?: ReminderSubTab;
+  transfers?: TransferRecord[];
 }
 
 const STATE_SORT_ORDER: Record<ReminderScheduleState, number> = {
@@ -130,13 +134,21 @@ export function RemindersView({
   onToggleActive,
   onQuickAddOnDate,
   onQuickAddIncomeOnDate,
+  initialSubTab,
+  transfers = [],
 }: RemindersViewProps) {
-  const [subTab, setSubTab] = useState<ReminderSubTab>('list');
+  const [subTab, setSubTab] = useState<ReminderSubTab>(initialSubTab || 'list');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(() =>
     getBrowserNotificationPermission(),
   );
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
 
   // Recurring Auto-Post form state
   const [editingRecId, setEditingRecId] = useState<string | null>(null);
@@ -222,6 +234,15 @@ export function RemindersView({
       }
     }
 
+    const transfersByDate = new Map<string, TransferRecord[]>();
+    for (const tr of transfers) {
+      if (tr.transferDate && tr.transferDate.startsWith(calendarMonth)) {
+        const list = transfersByDate.get(tr.transferDate) || [];
+        list.push(tr);
+        transfersByDate.set(tr.transferDate, list);
+      }
+    }
+
     const remindersByDay = new Map<number, BillReminder[]>();
     for (const r of reminders) {
       if (!r.isActive) continue;
@@ -231,32 +252,56 @@ export function RemindersView({
       remindersByDay.set(clampedDay, list);
     }
 
+    let monthIncome = 0;
+    let monthExpense = 0;
+    let maxDailyExpense = 0;
+
     const days = Array.from({ length: daysInMonth }, (_, idx) => {
       const day = idx + 1;
       const dateStr = `${calendarMonth}-${String(day).padStart(2, '0')}`;
       const dayTx = txByDate.get(dateStr) || [];
       const dayReminders = remindersByDay.get(day) || [];
       const dayDebts = debtByDate.get(dateStr) || [];
+      const dayTransfers = transfersByDate.get(dateStr) || [];
       const income = dayTx.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
       const expense = dayTx.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+      monthIncome += income;
+      monthExpense += expense;
+      if (expense > maxDailyExpense) maxDailyExpense = expense;
       return {
         day,
         dateStr,
         dayTx,
         dayReminders,
         dayDebts,
+        dayTransfers,
         income,
         expense,
       };
     });
+
+    const peakExpenseDay = days.reduce<(typeof days)[number] | null>((best, curr) => {
+      if (curr.expense <= 0) return best;
+      if (!best || curr.expense > best.expense) return curr;
+      return best;
+    }, null);
+
+    const monthUnpaidBills = reminders
+      .filter((r) => r.isActive && r.lastPaidMonth !== calendarMonth)
+      .reduce((s, r) => s + r.amount, 0);
 
     return {
       daysInMonth,
       leadingEmpty,
       days,
       selectedInfo: days[safeSelected - 1] || days[0],
+      monthIncome,
+      monthExpense,
+      monthUnpaidBills,
+      peakExpenseDay,
+      maxDailyExpense,
     };
-  }, [calendarMonth, selectedDay, transactions, debts, reminders]);
+  }, [calendarMonth, selectedDay, transactions, debts, reminders, transfers]);
 
   // Annual Audit Data
   const auditStats = useMemo(() => {
@@ -1222,7 +1267,59 @@ export function RemindersView({
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nowMonth = getCurrentMonthKey();
+                    setCalendarMonth(nowMonth);
+                    setSelectedDay(Number(todayStr.slice(8, 10)));
+                  }}
+                  className="inline-flex items-center justify-center px-3 py-1.5 min-h-[40px] rounded-lg border border-line bg-surface text-xs font-medium text-ink hover:bg-surface-hover transition-colors whitespace-nowrap"
+                >
+                  Hari Ini
+                </button>
               </div>
+            </div>
+
+            {/* Monthly Calendar KPI Strip */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+              <div className="p-3 rounded-lg bg-surface-hover/70 border border-line">
+                <p className="text-[11px] font-medium text-ink-subtle">Pemasukan Bulan</p>
+                <p className="text-sm font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
+                  {formatRupiah(calendarData.monthIncome)}
+                </p>
+              </div>
+              <div className="p-3 rounded-lg bg-surface-hover/70 border border-line">
+                <p className="text-[11px] font-medium text-ink-subtle">Pengeluaran Bulan</p>
+                <p className="text-sm font-bold font-mono tabular-nums text-red-600 dark:text-red-400 mt-0.5">
+                  {formatRupiah(calendarData.monthExpense)}
+                </p>
+              </div>
+              <div className="p-3 rounded-lg bg-surface-hover/70 border border-line">
+                <p className="text-[11px] font-medium text-ink-subtle">Tagihan Belum Lunas</p>
+                <p className="text-sm font-bold font-mono tabular-nums text-amber-700 dark:text-amber-300 mt-0.5">
+                  {formatRupiah(calendarData.monthUnpaidBills)}
+                </p>
+              </div>
+              {calendarData.peakExpenseDay ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDay(calendarData.peakExpenseDay!.day)}
+                  className="p-3 rounded-lg bg-surface-hover/70 border border-line hover:border-brand/50 text-left transition-colors"
+                >
+                  <p className="text-[11px] font-medium text-ink-subtle">Puncak Pengeluaran (Klik)</p>
+                  <p className="text-sm font-bold font-mono tabular-nums text-ink mt-0.5 truncate">
+                    Tgl {calendarData.peakExpenseDay.day} ·{' '}
+                    {formatRupiah(calendarData.peakExpenseDay.expense)}
+                  </p>
+                </button>
+              ) : (
+                <div className="p-3 rounded-lg bg-surface-hover/70 border border-line">
+                  <p className="text-[11px] font-medium text-ink-subtle">Puncak Pengeluaran</p>
+                  <p className="text-sm font-medium text-ink-subtle mt-0.5">Belum ada belanja</p>
+                </div>
+              )}
             </div>
 
             {/* Legend */}
@@ -1238,6 +1335,10 @@ export function RemindersView({
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-amber-500" />
                 <span>Tagihan / Hutang Jatuh Tempo</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                <span>Transfer Rekening</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-teal-600" />
@@ -1257,21 +1358,26 @@ export function RemindersView({
               ))}
 
               {Array.from({ length: calendarData.leadingEmpty }).map((_, i) => (
-                <div key={`empty-${i}`} className="min-h-[60px] sm:min-h-[78px] rounded-lg bg-surface-hover/40" />
+                <div key={`empty-${i}`} className="min-h-[60px] sm:min-h-[82px] rounded-lg bg-surface-hover/40" />
               ))}
 
               {calendarData.days.map((d) => {
                 const isSelected = calendarData.selectedInfo?.day === d.day;
                 const isToday = d.dateStr === todayStr;
                 const hasDue = d.dayReminders.length > 0 || d.dayDebts.length > 0;
+                const hasTransfers = d.dayTransfers.length > 0;
                 const effectivePayday = Math.min(paydayDay, calendarData.daysInMonth);
                 const isPayday = d.day === effectivePayday;
+                const expenseIntensityPct =
+                  calendarData.maxDailyExpense > 0 && d.expense > 0
+                    ? Math.max(14, Math.min(100, Math.round((d.expense / calendarData.maxDailyExpense) * 100)))
+                    : 0;
                 return (
                   <button
                     key={d.dateStr}
                     type="button"
                     onClick={() => setSelectedDay(d.day)}
-                    className={`min-h-[60px] sm:min-h-[78px] p-1.5 sm:p-2 rounded-lg border text-left flex flex-col justify-between transition-colors ${
+                    className={`relative overflow-hidden min-h-[60px] sm:min-h-[82px] p-1.5 sm:p-2 rounded-lg border text-left flex flex-col justify-between transition-colors ${
                       isSelected
                         ? 'border-brand bg-brand-soft/60'
                         : isToday
@@ -1291,11 +1397,12 @@ export function RemindersView({
                       </span>
                       <span className="flex items-center gap-1 shrink-0">
                         {isPayday && <span className="w-2 h-2 rounded-full bg-teal-600" title="Jadwal Gajian" />}
+                        {hasTransfers && <span className="w-2 h-2 rounded-full bg-indigo-500" title="Transfer Rekening" />}
                         {hasDue && <span className="w-2 h-2 rounded-full bg-amber-500" title="Tagihan Jatuh Tempo" />}
                       </span>
                     </div>
 
-                    <div className="space-y-0.5 w-full overflow-hidden">
+                    <div className="space-y-0.5 w-full overflow-hidden pb-1">
                       {isPayday && (
                         <p className="text-[10px] font-semibold text-teal-700 dark:text-teal-300 truncate">
                           Gajian
@@ -1318,7 +1425,20 @@ export function RemindersView({
                           {d.dayReminders.length + d.dayDebts.length} tempo
                         </p>
                       )}
+                      {hasTransfers && !hasDue && (
+                        <p className="text-[10px] font-medium text-indigo-700 dark:text-indigo-300 truncate">
+                          {d.dayTransfers.length} transfer
+                        </p>
+                      )}
                     </div>
+
+                    {expenseIntensityPct > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-0 left-0 h-[3px] bg-red-500/75 rounded-r-full transition-all"
+                        style={{ width: `${expenseIntensityPct}%` }}
+                      />
+                    )}
                   </button>
                 );
               })}
@@ -1375,9 +1495,10 @@ export function RemindersView({
 
               {calendarData.selectedInfo.dayReminders.length === 0 &&
               calendarData.selectedInfo.dayDebts.length === 0 &&
+              calendarData.selectedInfo.dayTransfers.length === 0 &&
               calendarData.selectedInfo.dayTx.length === 0 ? (
                 <p className="text-xs text-ink-subtle py-4 text-center">
-                  Belum ada tagihan jatuh tempo maupun transaksi tercatat pada tanggal ini.
+                  Belum ada tagihan jatuh tempo, transfer, maupun transaksi tercatat pada tanggal ini.
                 </p>
               ) : (
                 <div className="space-y-4">
@@ -1456,6 +1577,36 @@ export function RemindersView({
                             </div>
                             <span className="font-mono font-semibold tabular-nums text-ink">
                               Sisa {formatRupiah(Math.max(0, debt.totalAmount - debt.paidAmount))}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {calendarData.selectedInfo.dayTransfers.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 inline-flex items-center gap-1.5">
+                        <ArrowLeftRight className="w-3.5 h-3.5" />
+                        <span>Transfer Antar Rekening</span>
+                      </p>
+                      <div className="divide-y divide-line-subtle border border-line rounded-lg">
+                        {calendarData.selectedInfo.dayTransfers.map((tr) => (
+                          <div
+                            key={tr.id}
+                            className="p-3 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-medium text-ink truncate">
+                                {tr.fromSourceName} → {tr.toSourceName}
+                              </p>
+                              <p className="text-ink-subtle truncate">
+                                {tr.memberName}
+                                {tr.notes ? ` · ${tr.notes}` : ''}
+                              </p>
+                            </div>
+                            <span className="font-mono font-semibold tabular-nums text-indigo-700 dark:text-indigo-300 shrink-0">
+                              {formatRupiah(tr.amount)}
                             </span>
                           </div>
                         ))}

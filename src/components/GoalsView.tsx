@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Archive,
@@ -10,6 +10,7 @@ import {
   PiggyBank,
   Plus,
   Receipt,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   Target,
@@ -40,6 +41,84 @@ import {
 } from '../types/finance';
 import { TransactionPrefill } from './TransactionModal';
 
+const EducationProjectionChart = lazy(() =>
+  import('./SimulatorCharts').then((m) => ({ default: m.EducationProjectionChart })),
+);
+const EmergencyBuildupChart = lazy(() =>
+  import('./SimulatorCharts').then((m) => ({ default: m.EmergencyBuildupChart })),
+);
+
+const EDU_SIM_STORAGE_KEY = 'kas_keluarga_edu_sim_v1';
+const EMG_SIM_STORAGE_KEY = 'kas_keluarga_emg_sim_v1';
+
+interface EduSimPersisted {
+  stage: 'tk' | 'sd' | 'smp' | 'sma' | 'kuliah';
+  title: string;
+  childAge: string;
+  entryAge: string;
+  currentCost: string;
+  currentSaved: string;
+  yearsLeft: string;
+  inflationPct: string;
+  returnPct: string;
+}
+
+interface EmgSimPersisted {
+  multiplier: 6 | 9 | 12;
+  monthlyExpense: string;
+  monthlySave: string;
+}
+
+const DEFAULT_EDU_SIM: EduSimPersisted = {
+  stage: 'sd',
+  title: 'Dana Masuk SD Anak',
+  childAge: '2',
+  entryAge: '7',
+  currentCost: '15000000',
+  currentSaved: '2500000',
+  yearsLeft: '5',
+  inflationPct: '8',
+  returnPct: '7',
+};
+
+function readEduSimStorage(): EduSimPersisted {
+  try {
+    const raw = localStorage.getItem(EDU_SIM_STORAGE_KEY);
+    if (!raw) return DEFAULT_EDU_SIM;
+    const parsed = JSON.parse(raw) as Partial<EduSimPersisted>;
+    return {
+      stage: parsed.stage && ['tk', 'sd', 'smp', 'sma', 'kuliah'].includes(parsed.stage) ? parsed.stage : 'sd',
+      title: typeof parsed.title === 'string' && parsed.title ? parsed.title : DEFAULT_EDU_SIM.title,
+      childAge: typeof parsed.childAge === 'string' ? parsed.childAge : DEFAULT_EDU_SIM.childAge,
+      entryAge: typeof parsed.entryAge === 'string' ? parsed.entryAge : DEFAULT_EDU_SIM.entryAge,
+      currentCost: typeof parsed.currentCost === 'string' ? parsed.currentCost : DEFAULT_EDU_SIM.currentCost,
+      currentSaved: typeof parsed.currentSaved === 'string' ? parsed.currentSaved : DEFAULT_EDU_SIM.currentSaved,
+      yearsLeft: typeof parsed.yearsLeft === 'string' ? parsed.yearsLeft : DEFAULT_EDU_SIM.yearsLeft,
+      inflationPct: typeof parsed.inflationPct === 'string' ? parsed.inflationPct : DEFAULT_EDU_SIM.inflationPct,
+      returnPct: typeof parsed.returnPct === 'string' ? parsed.returnPct : DEFAULT_EDU_SIM.returnPct,
+    };
+  } catch {
+    return DEFAULT_EDU_SIM;
+  }
+}
+
+function readEmgSimStorage(fallbackMonthlyExpense: number): EmgSimPersisted {
+  try {
+    const raw = localStorage.getItem(EMG_SIM_STORAGE_KEY);
+    if (!raw) {
+      return { multiplier: 9, monthlyExpense: String(fallbackMonthlyExpense), monthlySave: '1500000' };
+    }
+    const parsed = JSON.parse(raw) as Partial<EmgSimPersisted>;
+    return {
+      multiplier: parsed.multiplier === 6 || parsed.multiplier === 9 || parsed.multiplier === 12 ? parsed.multiplier : 9,
+      monthlyExpense: typeof parsed.monthlyExpense === 'string' && parsed.monthlyExpense ? parsed.monthlyExpense : String(fallbackMonthlyExpense),
+      monthlySave: typeof parsed.monthlySave === 'string' ? parsed.monthlySave : '1500000',
+    };
+  } catch {
+    return { multiplier: 9, monthlyExpense: String(fallbackMonthlyExpense), monthlySave: '1500000' };
+  }
+}
+
 interface GoalsViewProps {
   goals: SavingsGoal[];
   sinkingFunds?: SinkingFundEnvelope[];
@@ -54,6 +133,8 @@ interface GoalsViewProps {
   onDeleteSinkingFund?: (id: string) => void;
   onSeedSampleSinkingFunds?: (items: SinkingFundEnvelope[]) => void;
   onRecordSinkingToLedger?: (prefill: TransactionPrefill) => void;
+  initialViewMode?: 'goals' | 'sinking' | 'simulators';
+  initialSimKind?: 'education' | 'emergency' | 'loan';
 }
 
 export function GoalsView({
@@ -70,10 +151,24 @@ export function GoalsView({
   onDeleteSinkingFund,
   onSeedSampleSinkingFunds,
   onRecordSinkingToLedger,
+  initialViewMode,
+  initialSimKind,
 }: GoalsViewProps) {
-  const [viewMode, setViewMode] = useState<'goals' | 'sinking' | 'simulators'>('goals');
-  const [simKind, setSimKind] = useState<'education' | 'emergency' | 'loan'>('education');
+  const [viewMode, setViewMode] = useState<'goals' | 'sinking' | 'simulators'>(
+    initialViewMode || 'goals',
+  );
+  const [simKind, setSimKind] = useState<'education' | 'emergency' | 'loan'>(
+    initialSimKind || 'education',
+  );
   const [simFeedback, setSimFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialViewMode) setViewMode(initialViewMode);
+  }, [initialViewMode]);
+
+  useEffect(() => {
+    if (initialSimKind) setSimKind(initialSimKind);
+  }, [initialSimKind]);
 
   // Sinking Fund form states
   const [showSinkForm, setShowSinkForm] = useState(false);
@@ -86,19 +181,47 @@ export function GoalsView({
   const [sinkTargetMonth, setSinkTargetMonth] = useState('');
   const [sinkNotes, setSinkNotes] = useState('');
 
-  // Education Simulator states
-  const [eduStage, setEduStage] = useState<'tk' | 'sd' | 'smp' | 'sma' | 'kuliah'>('sd');
-  const [eduTitle, setEduTitle] = useState('Dana Masuk SD Anak');
-  const [eduChildAge, setEduChildAge] = useState('2');
-  const [eduEntryAge, setEduEntryAge] = useState('7');
-  const [eduCurrentCost, setEduCurrentCost] = useState('15000000');
-  const [eduCurrentSavedInput, setEduCurrentSavedInput] = useState('2500000');
-  const [eduYearsLeft, setEduYearsLeft] = useState('5');
-  const [eduInflationPct, setEduInflationPct] = useState('8');
-  const [eduReturnPct, setEduReturnPct] = useState('7');
+  // Education Simulator states (persisted locally)
+  const initialEdu = useMemo(() => readEduSimStorage(), []);
+  const [eduStage, setEduStage] = useState<'tk' | 'sd' | 'smp' | 'sma' | 'kuliah'>(initialEdu.stage);
+  const [eduTitle, setEduTitle] = useState(initialEdu.title);
+  const [eduChildAge, setEduChildAge] = useState(initialEdu.childAge);
+  const [eduEntryAge, setEduEntryAge] = useState(initialEdu.entryAge);
+  const [eduCurrentCost, setEduCurrentCost] = useState(initialEdu.currentCost);
+  const [eduCurrentSavedInput, setEduCurrentSavedInput] = useState(initialEdu.currentSaved);
+  const [eduYearsLeft, setEduYearsLeft] = useState(initialEdu.yearsLeft);
+  const [eduInflationPct, setEduInflationPct] = useState(initialEdu.inflationPct);
+  const [eduReturnPct, setEduReturnPct] = useState(initialEdu.returnPct);
 
-  // Emergency Fund Simulator states
-  const [emgMultiplier, setEmgMultiplier] = useState<6 | 9 | 12>(9);
+  useEffect(() => {
+    try {
+      const payload: EduSimPersisted = {
+        stage: eduStage,
+        title: eduTitle,
+        childAge: eduChildAge,
+        entryAge: eduEntryAge,
+        currentCost: eduCurrentCost,
+        currentSaved: eduCurrentSavedInput,
+        yearsLeft: eduYearsLeft,
+        inflationPct: eduInflationPct,
+        returnPct: eduReturnPct,
+      };
+      localStorage.setItem(EDU_SIM_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore quota errors
+    }
+  }, [
+    eduStage,
+    eduTitle,
+    eduChildAge,
+    eduEntryAge,
+    eduCurrentCost,
+    eduCurrentSavedInput,
+    eduYearsLeft,
+    eduInflationPct,
+    eduReturnPct,
+  ]);
+
   const avgMonthlyExpenseFromLedger = useMemo(() => {
     const months = new Map<string, number>();
     for (const t of transactions) {
@@ -123,10 +246,29 @@ export function GoalsView({
     return Math.round(total / months.size);
   }, [transactions]);
 
-  const [emgMonthlyExpenseInput, setEmgMonthlyExpenseInput] = useState(() =>
-    String(avgMonthlyExpenseFromLedger),
+  // Emergency Fund Simulator states (persisted locally)
+  const initialEmg = useMemo(
+    () => readEmgSimStorage(avgMonthlyExpenseFromLedger),
+    // Only seed initial fallback once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
   );
-  const [emgMonthlySaveInput, setEmgMonthlySaveInput] = useState('1500000');
+  const [emgMultiplier, setEmgMultiplier] = useState<6 | 9 | 12>(initialEmg.multiplier);
+  const [emgMonthlyExpenseInput, setEmgMonthlyExpenseInput] = useState(initialEmg.monthlyExpense);
+  const [emgMonthlySaveInput, setEmgMonthlySaveInput] = useState(initialEmg.monthlySave);
+
+  useEffect(() => {
+    try {
+      const payload: EmgSimPersisted = {
+        multiplier: emgMultiplier,
+        monthlyExpense: emgMonthlyExpenseInput,
+        monthlySave: emgMonthlySaveInput,
+      };
+      localStorage.setItem(EMG_SIM_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore quota errors
+    }
+  }, [emgMultiplier, emgMonthlyExpenseInput, emgMonthlySaveInput]);
 
   // Loan / KPR Simulator states
   const [loanTitle, setLoanTitle] = useState('Cicilan Rumah / Kendaraan');
@@ -1190,8 +1332,45 @@ export function GoalsView({
                   >
                     Jadikan Target Tabungan
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEduStage(DEFAULT_EDU_SIM.stage);
+                      setEduTitle(DEFAULT_EDU_SIM.title);
+                      setEduChildAge(DEFAULT_EDU_SIM.childAge);
+                      setEduEntryAge(DEFAULT_EDU_SIM.entryAge);
+                      setEduCurrentCost(DEFAULT_EDU_SIM.currentCost);
+                      setEduCurrentSavedInput(DEFAULT_EDU_SIM.currentSaved);
+                      setEduYearsLeft(DEFAULT_EDU_SIM.yearsLeft);
+                      setEduInflationPct(DEFAULT_EDU_SIM.inflationPct);
+                      setEduReturnPct(DEFAULT_EDU_SIM.returnPct);
+                    }}
+                    className="w-full py-2 min-h-[36px] inline-flex items-center justify-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink bg-surface border border-line rounded-lg transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset Default</span>
+                  </button>
                 </div>
               </div>
+
+              {/* Recharts Education Projection Chart */}
+              {eduYearlyProjection.length > 0 && (
+                <Suspense
+                  fallback={
+                    <div className="h-[240px] rounded-xl bg-surface-hover border border-line animate-pulse" />
+                  }
+                >
+                  <EducationProjectionChart
+                    rows={eduYearlyProjection}
+                    initialSaved={eduExistingSaved}
+                    presentCost={eduPresent}
+                    futureCost={eduFutureCost}
+                    returnPct={eduReturnPct}
+                    inflationPct={eduInflationPct}
+                  />
+                </Suspense>
+              )}
 
               {/* Year-by-Year Projection Table */}
               {eduYearlyProjection.length > 0 && (
@@ -1248,6 +1427,7 @@ export function GoalsView({
           )}
 
           {simKind === 'emergency' && (
+            <div className="space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-7 space-y-4">
                 <div className="space-y-1.5">
@@ -1373,26 +1553,54 @@ export function GoalsView({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleSaveSimGoal(
-                      `Dana Darurat ${emgMultiplier} Bulan`,
-                      'Dana Darurat',
-                      emgTarget,
-                      1,
-                      Math.min(emgTarget, totalCashBalance),
-                      emgTargetMonthKey,
-                      emgMonthlySave > 0
-                        ? `Target sisihan ${formatRupiah(emgMonthlySave)}/bln`
-                        : 'Dibuat dari Simulasi Dana Darurat',
-                    )
-                  }
-                  className="w-full py-2.5 min-h-[42px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg"
-                >
-                  Jadikan Target Tabungan
-                </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSaveSimGoal(
+                        `Dana Darurat ${emgMultiplier} Bulan`,
+                        'Dana Darurat',
+                        emgTarget,
+                        1,
+                        Math.min(emgTarget, totalCashBalance),
+                        emgTargetMonthKey,
+                        emgMonthlySave > 0
+                          ? `Target sisihan ${formatRupiah(emgMonthlySave)}/bln`
+                          : 'Dibuat dari Simulasi Dana Darurat',
+                      )
+                    }
+                    className="w-full py-2.5 min-h-[42px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg"
+                  >
+                    Jadikan Target Tabungan
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmgMultiplier(9);
+                      setEmgMonthlyExpenseInput(String(avgMonthlyExpenseFromLedger));
+                      setEmgMonthlySaveInput('1500000');
+                    }}
+                    className="w-full py-2 min-h-[36px] inline-flex items-center justify-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink bg-surface border border-line rounded-lg transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset Default</span>
+                  </button>
+                </div>
               </div>
+
+              <Suspense
+                fallback={
+                  <div className="h-[235px] rounded-xl bg-surface-hover border border-line animate-pulse" />
+                }
+              >
+                <EmergencyBuildupChart
+                  currentCashBalance={totalCashBalance}
+                  targetAmount={emgTarget}
+                  monthlySave={emgMonthlySave}
+                  multiplier={emgMultiplier}
+                  startMonthKey={getCurrentMonthKey()}
+                />
+              </Suspense>
             </div>
           )}
 

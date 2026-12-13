@@ -24,6 +24,7 @@ import {
 import { computeFundingSourceStats } from '../lib/transfersStorage';
 import {
   ActiveTab,
+  BillReminder,
   CategoryBudget,
   FundingSource,
   SavingsGoal,
@@ -31,7 +32,9 @@ import {
   TransferRecord,
 } from '../types/finance';
 import { CashflowBarTrendChart } from './CashflowBarTrendChart';
+import { CashflowRunwaySimulator } from './CashflowRunwaySimulator';
 import { SmartSavingsAdvisor } from './SmartSavingsAdvisor';
+import { SpendingAnomalyRadar } from './SpendingAnomalyRadar';
 import { SpendingTrendAuditPanel } from './SpendingTrendAuditPanel';
 
 const FALLBACK_TREND_COLORS = [
@@ -63,6 +66,7 @@ interface ReportsViewProps {
   budgets?: CategoryBudget[];
   goals?: SavingsGoal[];
   transfers?: TransferRecord[];
+  reminders?: BillReminder[];
   onNavigateTab?: (tab: ActiveTab) => void;
   onOpenMonthlyPdfReport?: () => void;
   onApplyBudgetSuggestion?: (
@@ -88,6 +92,7 @@ export function ReportsView({
   budgets = [],
   goals = [],
   transfers = [],
+  reminders = [],
   onNavigateTab,
   onOpenMonthlyPdfReport,
   onApplyBudgetSuggestion,
@@ -820,6 +825,25 @@ export function ReportsView({
           </p>
         </div>
       </section>
+
+      {/* Interactive 12-Month What-If Cashflow Runway Simulator */}
+      <CashflowRunwaySimulator
+        monthKey={monthKey}
+        totalBalanceNow={totalBalanceNow}
+        transactions={transactions}
+        monthlyBillTotal={reminders
+          .filter((r) => r.isActive)
+          .reduce((s, r) => s + r.amount, 0)}
+      />
+
+      {/* Budget Burn-Rate Velocity, Frequent Habits & Outlier Spikes Radar */}
+      <SpendingAnomalyRadar
+        monthKey={monthKey}
+        rangeMonths={rangeMonths}
+        transactions={transactions}
+        budgets={budgets}
+        onNavigateTab={onNavigateTab ? (tab) => onNavigateTab(tab) : undefined}
+      />
 
       {/* Bar Trend Visualization */}
       <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-5">

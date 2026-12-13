@@ -191,6 +191,55 @@ export async function removeTransaction(transactionId: string): Promise<void> {
   }
 }
 
+export async function batchUpdateTransactionsCategory(
+  transactionIds: string[],
+  category: string,
+): Promise<number> {
+  if (transactionIds.length === 0) return 0;
+  const cleanCategory = clampText(category, SCHEMA_LIMITS.CATEGORY_MAX, 'Lainnya');
+  const CHUNK_SIZE = 400;
+  let updated = 0;
+
+  for (let i = 0; i < transactionIds.length; i += CHUNK_SIZE) {
+    const slice = transactionIds.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const id of slice) {
+      batch.update(doc(db, 'transactions', id), {
+        category: cleanCategory,
+        updatedAt: serverTimestamp(),
+      });
+      updated += 1;
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, 'transactions');
+    }
+  }
+  return updated;
+}
+
+export async function batchRemoveTransactions(transactionIds: string[]): Promise<number> {
+  if (transactionIds.length === 0) return 0;
+  const CHUNK_SIZE = 400;
+  let deleted = 0;
+
+  for (let i = 0; i < transactionIds.length; i += CHUNK_SIZE) {
+    const slice = transactionIds.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const id of slice) {
+      batch.delete(doc(db, 'transactions', id));
+      deleted += 1;
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'transactions');
+    }
+  }
+  return deleted;
+}
+
 export async function createTransactionsBatch(
   ownerId: string,
   items: TransactionInput[],

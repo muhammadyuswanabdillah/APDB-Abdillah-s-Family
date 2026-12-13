@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
   CalendarRange,
   Check,
+  CheckSquare,
   ChevronDown,
   Copy,
   Download,
@@ -13,9 +15,12 @@ import {
   Printer,
   RotateCcw,
   Search,
+  Square,
+  Tag,
   Trash2,
   Upload,
   Users,
+  X,
 } from 'lucide-react';
 import {
   EXPENSE_CATEGORIES,
@@ -50,6 +55,8 @@ interface LedgerViewProps {
   onOpenMonthlyPdfReport?: () => void;
   onOpenPrefilledTransaction?: (prefill: TransactionPrefill) => void;
   onQuickSaveTransaction?: (input: TransactionInput) => Promise<void>;
+  onBatchUpdateCategory?: (ids: string[], category: string) => Promise<void>;
+  onBatchDeleteTransactions?: (txs: TransactionItem[]) => void;
 }
 
 function getMonthDateBounds(ym: string): { start: string; end: string } {
@@ -88,6 +95,8 @@ export function LedgerView({
   onOpenMonthlyPdfReport,
   onOpenPrefilledTransaction,
   onQuickSaveTransaction,
+  onBatchUpdateCategory,
+  onBatchDeleteTransactions,
 }: LedgerViewProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'income' | 'expense'>('all');
@@ -100,6 +109,11 @@ export function LedgerView({
   const [startDate, setStartDate] = useState<string>(() => getMonthDateBounds(monthKey).start);
   const [endDate, setEndDate] = useState<string>(() => getMonthDateBounds(monthKey).end);
   const [showMemberSummary, setShowMemberSummary] = useState(false);
+  const [onlyDuplicates, setOnlyDuplicates] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchCategory, setBatchCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
+  const [batchUpdating, setBatchUpdating] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
@@ -174,10 +188,49 @@ export function LedgerView({
     return 'Semua tanggal';
   }, [rangeMin, rangeMax]);
 
+  // Detect potential duplicate transactions (same type, exact amount, within 1 day, matching category or description)
+  const duplicateIdSet = useMemo(() => {
+    const dupIds = new Set<string>();
+    const byAmountType = new Map<string, TransactionItem[]>();
+    for (const tx of transactions) {
+      const key = `${tx.type}:${tx.amount}`;
+      const bucket = byAmountType.get(key);
+      if (bucket) bucket.push(tx);
+      else byAmountType.set(key, [tx]);
+    }
+
+    for (const bucket of byAmountType.values()) {
+      if (bucket.length < 2) continue;
+      for (let i = 0; i < bucket.length; i += 1) {
+        const a = bucket[i];
+        const aMs = new Date(`${a.transactionDate}T00:00:00`).getTime();
+        const aDesc = a.description.trim().toLowerCase();
+        for (let j = i + 1; j < bucket.length; j += 1) {
+          const b = bucket[j];
+          const bMs = new Date(`${b.transactionDate}T00:00:00`).getTime();
+          const dayDiff = Math.abs(aMs - bMs) / 86_400_000;
+          if (dayDiff > 1) continue;
+          const bDesc = b.description.trim().toLowerCase();
+          const sameCat = a.category === b.category;
+          const descSimilar =
+            aDesc === bDesc ||
+            (aDesc.length >= 4 && bDesc.includes(aDesc.slice(0, 4))) ||
+            (bDesc.length >= 4 && aDesc.includes(bDesc.slice(0, 4)));
+          if (sameCat || descSimilar) {
+            dupIds.add(a.id);
+            dupIds.add(b.id);
+          }
+        }
+      }
+    }
+    return dupIds;
+  }, [transactions]);
+
   const filtered = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
     return [...transactions]
       .filter((tx) => {
+        if (onlyDuplicates && !duplicateIdSet.has(tx.id)) return false;
         if (scopeFilter === 'month' && !tx.transactionDate.startsWith(monthKey)) return false;
         if (scopeFilter === 'range') {
           if (rangeMin && tx.transactionDate < rangeMin) return false;
@@ -199,9 +252,15 @@ export function LedgerView({
         }
         return true;
       })
-      .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
+      .sort((a, b) =>
+        onlyDuplicates
+          ? b.amount - a.amount || b.transactionDate.localeCompare(a.transactionDate)
+          : b.transactionDate.localeCompare(a.transactionDate),
+      );
   }, [
     transactions,
+    onlyDuplicates,
+    duplicateIdSet,
     scopeFilter,
     monthKey,
     rangeMin,
@@ -214,6 +273,38 @@ export function LedgerView({
     memberFilter,
     searchTerm,
   ]);
+
+  const validSelectedIds = useMemo(() => {
+    const validSet = new Set(filtered.map((t) => t.id));
+    return selectedIds.filter((id) => validSet.has(id));
+  }, [filtered, selectedIds]);
+
+  const selectedTransactions = useMemo(() => {
+    const pick = new Set(validSelectedIds);
+    return filtered.filter((t) => pick.has(t.id));
+  }, [filtered, validSelectedIds]);
+
+  const selectedTotalAmount = useMemo(
+    () => selectedTransactions.reduce((s, t) => s + t.amount, 0),
+    [selectedTransactions],
+  );
+
+  const allVisibleSelected =
+    filtered.length > 0 && validSelectedIds.length === filtered.length;
+
+  const scopedDuplicateCount = useMemo(
+    () =>
+      transactions.filter((tx) => {
+        if (!duplicateIdSet.has(tx.id)) return false;
+        if (scopeFilter === 'month') return tx.transactionDate.startsWith(monthKey);
+        if (scopeFilter === 'range') {
+          if (rangeMin && tx.transactionDate < rangeMin) return false;
+          if (rangeMax && tx.transactionDate > rangeMax) return false;
+        }
+        return true;
+      }).length,
+    [duplicateIdSet, monthKey, rangeMax, rangeMin, scopeFilter, transactions],
+  );
 
   const memberBreakdown = useMemo(() => {
     const map = new Map<string, { income: number; expense: number; count: number }>();
@@ -321,6 +412,56 @@ export function LedgerView({
     window.setTimeout(() => {
       setExportNotice((prev) => (prev && prev.includes(filename) ? null : prev));
     }, 5000);
+  }
+
+  function toggleSelectId(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  }
+
+  function toggleSelectAllVisible() {
+    if (allVisibleSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filtered.map((t) => t.id));
+    }
+  }
+
+  function exitSelectionMode() {
+    setSelectionMode(false);
+    setSelectedIds([]);
+  }
+
+  async function handleApplyBatchCategory() {
+    if (!onBatchUpdateCategory || validSelectedIds.length === 0 || batchUpdating) return;
+    setBatchUpdating(true);
+    try {
+      await onBatchUpdateCategory(validSelectedIds, batchCategory);
+      setExportNotice(
+        `${validSelectedIds.length} transaksi berhasil dipindahkan ke kategori "${batchCategory}".`,
+      );
+      setSelectedIds([]);
+    } finally {
+      setBatchUpdating(false);
+    }
+  }
+
+  async function handleExportSelected(format: 'csv' | 'excel') {
+    if (selectedTransactions.length === 0) return;
+    const filename =
+      format === 'excel'
+        ? await exportLedgerToExcel(selectedTransactions, {
+            periodLabel: `${selectedTransactions.length} Transaksi Terpilih`,
+            filenameSlug: `${monthKey}-terpilih`,
+            familyName,
+          })
+        : exportLedgerToCsv(selectedTransactions, {
+            periodLabel: `${selectedTransactions.length} Transaksi Terpilih`,
+            filenameSlug: `${monthKey}-terpilih`,
+            familyName,
+          });
+    setExportNotice(`Arsip ${filename} (${selectedTransactions.length} dipilih) berhasil diunduh.`);
   }
 
   return (
@@ -697,6 +838,39 @@ export function LedgerView({
         )}
       </section>
 
+      {/* Duplicate Transaction Radar Banner */}
+      {scopedDuplicateCount > 0 && (
+        <div
+          className={`rounded-xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
+            onlyDuplicates
+              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200'
+              : 'bg-surface border-amber-300/70 dark:border-amber-700/60 text-ink'
+          }`}
+        >
+          <div className="flex items-start sm:items-center gap-2 min-w-0">
+            <AlertTriangle
+              className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0"
+              aria-hidden="true"
+            />
+            <span className="leading-relaxed">
+              Radar Duplikat mendeteksi{' '}
+              <strong className="font-mono tabular-nums">{scopedDuplicateCount}</strong> transaksi dengan nominal &amp; tanggal berdekatan yang berpotensi ganda.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOnlyDuplicates((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 self-start sm:self-auto px-3 py-1.5 min-h-[34px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              onlyDuplicates
+                ? 'bg-amber-600 text-white hover:bg-amber-700'
+                : 'bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 hover:opacity-90'
+            }`}
+          >
+            <span>{onlyDuplicates ? 'Tampilkan Semua Transaksi' : 'Periksa Potensi Duplikat'}</span>
+          </button>
+        </div>
+      )}
+
       {/* Summary Strip for Filtered Results */}
       <div className="bg-surface border border-line rounded-xl overflow-hidden">
         <div
@@ -704,7 +878,7 @@ export function LedgerView({
             isCompact ? 'px-4 py-3' : 'px-6 py-4'
           } flex flex-wrap items-center justify-between gap-4 text-sm`}
         >
-          <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <span className="text-ink-muted tabular-nums">
               Menampilkan <strong className="text-ink">{filtered.length}</strong> transaksi
               {scopeFilter === 'range' && (
@@ -722,6 +896,20 @@ export function LedgerView({
               >
                 <Users className="w-3.5 h-3.5" />
                 <span>{showMemberSummary ? 'Tutup Rekap Anggota' : 'Rekap per Anggota'}</span>
+              </button>
+            )}
+            {filtered.length > 0 && (
+              <button
+                type="button"
+                onClick={() => (selectionMode ? exitSelectionMode() : setSelectionMode(true))}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border transition-colors ${
+                  selectionMode
+                    ? 'bg-ink text-surface border-ink'
+                    : 'text-ink-muted bg-surface-hover border-line hover:text-ink'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{selectionMode ? 'Tutup Pilih Massal' : 'Pilih Massal'}</span>
               </button>
             )}
           </div>
@@ -744,6 +932,108 @@ export function LedgerView({
             </span>
           </div>
         </div>
+
+        {/* Batch Command Bar when Selection Mode Active */}
+        {selectionMode && (
+          <div className="border-t border-line-subtle px-4 sm:px-6 py-3 bg-brand-soft/45 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <button
+                type="button"
+                onClick={toggleSelectAllVisible}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] font-medium text-ink bg-surface border border-line rounded-lg hover:bg-surface-hover transition-colors"
+              >
+                {allVisibleSelected ? (
+                  <CheckSquare className="w-3.5 h-3.5 text-brand" />
+                ) : (
+                  <Square className="w-3.5 h-3.5 text-ink-subtle" />
+                )}
+                <span>{allVisibleSelected ? 'Batal Pilih Semua' : `Pilih Semua (${filtered.length})`}</span>
+              </button>
+              <span className="text-ink-muted tabular-nums">
+                <strong className="font-mono text-ink">{validSelectedIds.length}</strong> dipilih · Total{' '}
+                <strong className="font-mono text-brand-ink">
+                  {formatRupiah(selectedTotalAmount)}
+                </strong>
+              </span>
+            </div>
+
+            {validSelectedIds.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {onBatchUpdateCategory && (
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label="Pilih kategori baru untuk transaksi terpilih"
+                      value={batchCategory}
+                      onChange={(e) => setBatchCategory(e.target.value)}
+                      className="px-2.5 py-1.5 min-h-[36px] text-xs text-ink bg-surface border border-line rounded-lg"
+                    >
+                      <optgroup label="Pengeluaran">
+                        {EXPENSE_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Pemasukan">
+                        {INCOME_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </optgroup>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={batchUpdating}
+                      onClick={() => void handleApplyBatchCategory()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <Tag className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{batchUpdating ? 'Menyimpan...' : 'Ubah Kategori'}</span>
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => void handleExportSelected('excel')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExportSelected('csv')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5 text-brand" />
+                  <span>CSV</span>
+                </button>
+
+                {onBatchDeleteTransactions && (
+                  <button
+                    type="button"
+                    onClick={() => onBatchDeleteTransactions(selectedTransactions)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Hapus ({validSelectedIds.length})</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={exitSelectionMode}
+                  aria-label="Keluar mode pilih massal"
+                  className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-ink-subtle hover:text-ink rounded-lg"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {showMemberSummary && memberBreakdown.length > 0 && (
           <div className="border-t border-line-subtle px-4 sm:px-6 py-4 bg-surface-hover/50 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -788,7 +1078,8 @@ export function LedgerView({
             <p className="text-sm text-ink-subtle">
               Tidak ada transaksi yang sesuai dengan filter saat ini.
             </p>
-            {(scopeFilter !== 'month' ||
+            {(onlyDuplicates ||
+              scopeFilter !== 'month' ||
               activeCategory !== 'all' ||
               subCategoryFilter !== 'all' ||
               tagFilter !== 'all' ||
@@ -800,6 +1091,7 @@ export function LedgerView({
                 type="button"
                 onClick={() => {
                   const bounds = getMonthDateBounds(monthKey);
+                  setOnlyDuplicates(false);
                   setScopeFilter('month');
                   setStartDate(bounds.start);
                   setEndDate(bounds.end);
@@ -821,70 +1113,102 @@ export function LedgerView({
           <>
             {/* Mobile Card List */}
             <div className="md:hidden divide-y divide-line-subtle">
-              {filtered.map((tx) => (
-                <div key={tx.id} className="p-4 space-y-2.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-ink truncate">{tx.description}</p>
-                      <p className="text-xs text-ink-subtle mt-0.5 truncate">
-                        {tx.category}
-                        {tx.subCategory ? ` · ${tx.subCategory}` : ''}
-                        {' · '}
-                        {tx.fundingSourceName}
-                      </p>
-                      {Array.isArray(tx.tags) && tx.tags.length > 0 && (
-                        <p className="text-[11px] font-mono text-brand-ink mt-0.5 truncate">
-                          {tx.tags.map((t) => `#${t}`).join(' · ')}
-                        </p>
-                      )}
+              {filtered.map((tx) => {
+                const isSelected = validSelectedIds.includes(tx.id);
+                const isPossibleDup = duplicateIdSet.has(tx.id);
+                return (
+                  <div
+                    key={tx.id}
+                    className={`p-4 space-y-2.5 transition-colors ${
+                      isSelected ? 'bg-brand-soft/35' : ''
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        {selectionMode && (
+                          <button
+                            type="button"
+                            onClick={() => toggleSelectId(tx.id)}
+                            aria-label={`Pilih ${tx.description}`}
+                            className="mt-0.5 min-h-[28px] min-w-[28px] flex items-center justify-center text-ink-muted hover:text-brand shrink-0"
+                          >
+                            {isSelected ? (
+                              <CheckSquare className="w-4 h-4 text-brand" />
+                            ) : (
+                              <Square className="w-4 h-4" />
+                            )}
+                          </button>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-ink truncate">
+                            {tx.description}
+                          </p>
+                          <p className="text-xs text-ink-subtle mt-0.5 truncate">
+                            {tx.category}
+                            {tx.subCategory ? ` · ${tx.subCategory}` : ''}
+                            {' · '}
+                            {tx.fundingSourceName}
+                            {isPossibleDup && (
+                              <span className="text-amber-600 dark:text-amber-400 font-medium">
+                                {' · '}Potensi Ganda
+                              </span>
+                            )}
+                          </p>
+                          {Array.isArray(tx.tags) && tx.tags.length > 0 && (
+                            <p className="text-[11px] font-mono text-brand-ink mt-0.5 truncate">
+                              {tx.tags.map((t) => `#${t}`).join(' · ')}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <span
+                        className={`font-mono text-sm font-semibold tabular-nums whitespace-nowrap shrink-0 ${
+                          tx.type === 'income'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-red-600 dark:text-red-400'
+                        }`}
+                      >
+                        {tx.type === 'income' ? '+' : '-'}
+                        {formatRupiah(tx.amount)}
+                      </span>
                     </div>
-                    <span
-                      className={`font-mono text-sm font-semibold tabular-nums whitespace-nowrap shrink-0 ${
-                        tx.type === 'income'
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-red-600 dark:text-red-400'
-                      }`}
-                    >
-                      {tx.type === 'income' ? '+' : '-'}
-                      {formatRupiah(tx.amount)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-mono tabular-nums text-ink-subtle">
-                      {formatShortDate(tx.transactionDate)} · {tx.memberName}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {onDuplicateTransaction && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-mono tabular-nums text-ink-subtle">
+                        {formatShortDate(tx.transactionDate)} · {tx.memberName}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {onDuplicateTransaction && (
+                          <button
+                            type="button"
+                            onClick={() => onDuplicateTransaction(tx)}
+                            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-ink-subtle hover:text-brand rounded-lg transition-colors"
+                            aria-label={`Catat ulang ${tx.description}`}
+                            title="Catat ulang transaksi serupa"
+                          >
+                            <Copy className="w-4 h-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => onDuplicateTransaction(tx)}
-                          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-ink-subtle hover:text-brand rounded-lg transition-colors"
-                          aria-label={`Catat ulang ${tx.description}`}
-                          title="Catat ulang transaksi serupa"
+                          onClick={() => onEditTransaction(tx)}
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-ink-subtle hover:text-ink rounded-lg transition-colors"
+                          aria-label={`Ubah ${tx.description}`}
                         >
-                          <Copy className="w-4 h-4" />
+                          <Pencil className="w-4 h-4" />
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => onEditTransaction(tx)}
-                        className="min-h-[44px] min-w-[44px] flex items-center justify-center text-ink-subtle hover:text-ink rounded-lg transition-colors"
-                        aria-label={`Ubah ${tx.description}`}
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteTransaction(tx)}
-                        className="min-h-[44px] min-w-[44px] flex items-center justify-center text-ink-subtle hover:text-red-600 dark:hover:text-red-400 rounded-lg transition-colors"
-                        aria-label={`Hapus ${tx.description}`}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteTransaction(tx)}
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-ink-subtle hover:text-red-600 dark:hover:text-red-400 rounded-lg transition-colors"
+                          aria-label={`Hapus ${tx.description}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Desktop Table */}
@@ -892,6 +1216,22 @@ export function LedgerView({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-line bg-surface-hover text-xs font-medium text-ink-subtle">
+                    {selectionMode && (
+                      <th className={`${isCompact ? 'py-2.5 pl-4 pr-1' : 'py-3 pl-6 pr-1'} w-10`}>
+                        <button
+                          type="button"
+                          onClick={toggleSelectAllVisible}
+                          aria-label={allVisibleSelected ? 'Batal pilih semua' : 'Pilih semua transaksi'}
+                          className="flex items-center justify-center text-ink-muted hover:text-brand"
+                        >
+                          {allVisibleSelected ? (
+                            <CheckSquare className="w-4 h-4 text-brand" />
+                          ) : (
+                            <Square className="w-4 h-4" />
+                          )}
+                        </button>
+                      </th>
+                    )}
                     <th className={`${isCompact ? 'py-2.5 px-4' : 'py-3 px-6'} whitespace-nowrap`}>
                       Tanggal
                     </th>
@@ -922,89 +1262,119 @@ export function LedgerView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line-subtle text-sm">
-                  {filtered.map((tx) => (
-                    <tr key={tx.id} className="hover:bg-surface-hover transition-colors">
-                      <td
-                        className={`${
-                          isCompact ? 'py-2 px-4' : 'py-3 px-6'
-                        } font-mono text-xs tabular-nums text-ink-subtle whitespace-nowrap`}
+                  {filtered.map((tx) => {
+                    const isSelected = validSelectedIds.includes(tx.id);
+                    const isPossibleDup = duplicateIdSet.has(tx.id);
+                    return (
+                      <tr
+                        key={tx.id}
+                        className={`transition-colors ${
+                          isSelected ? 'bg-brand-soft/35' : 'hover:bg-surface-hover'
+                        }`}
                       >
-                        {formatShortDate(tx.transactionDate)}
-                      </td>
-                      <td className={`${isCompact ? 'py-2 px-3' : 'py-3 px-4'}`}>
-                        <p className="font-medium text-ink">{tx.description}</p>
-                        <p className="text-xs text-ink-subtle">
-                          {tx.type === 'income' ? 'Pemasukan' : 'Pengeluaran'}
-                          {Array.isArray(tx.tags) && tx.tags.length > 0 && (
-                            <span className="font-mono text-brand-ink">
-                              {' · '}
-                              {tx.tags.map((t) => `#${t}`).join(' · ')}
-                            </span>
-                          )}
-                        </p>
-                      </td>
-                      <td className={`${isCompact ? 'py-2 px-3' : 'py-3 px-4'} text-ink-muted whitespace-nowrap`}>
-                        <span>{tx.category}</span>
-                        {tx.subCategory && (
-                          <p className="text-xs text-ink-subtle">{tx.subCategory}</p>
-                        )}
-                      </td>
-                      <td className={`${isCompact ? 'py-2 px-3' : 'py-3 px-4'} text-ink-subtle whitespace-nowrap`}>
-                        {tx.fundingSourceName}
-                      </td>
-                      <td className={`${isCompact ? 'py-2 px-3' : 'py-3 px-4'} text-ink-subtle whitespace-nowrap`}>
-                        {tx.memberName}
-                      </td>
-                      <td className={`${isCompact ? 'py-2 px-3' : 'py-3 px-4'} text-right whitespace-nowrap`}>
-                        <span
-                          className={`inline-flex items-center gap-1 font-mono font-semibold tabular-nums ${
-                            tx.type === 'income'
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-red-600 dark:text-red-400'
-                          }`}
-                        >
-                          {tx.type === 'income' ? (
-                            <ArrowDownLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                          ) : (
-                            <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                          )}
-                          {tx.type === 'income' ? '+' : '-'}
-                          {formatRupiah(tx.amount)}
-                        </span>
-                      </td>
-                      <td className={`${isCompact ? 'py-2 px-4' : 'py-3 px-6'} text-right whitespace-nowrap`}>
-                        <div className="inline-flex items-center gap-1">
-                          {onDuplicateTransaction && (
+                        {selectionMode && (
+                          <td className={`${isCompact ? 'py-2 pl-4 pr-1' : 'py-3 pl-6 pr-1'}`}>
                             <button
                               type="button"
-                              onClick={() => onDuplicateTransaction(tx)}
-                              className="p-2 text-ink-subtle hover:text-brand rounded-md transition-colors"
-                              aria-label={`Catat ulang ${tx.description}`}
-                              title="Catat ulang transaksi serupa"
+                              onClick={() => toggleSelectId(tx.id)}
+                              aria-label={`Pilih ${tx.description}`}
+                              className="flex items-center justify-center text-ink-muted hover:text-brand"
                             >
-                              <Copy className="w-3.5 h-3.5" />
+                              {isSelected ? (
+                                <CheckSquare className="w-4 h-4 text-brand" />
+                              ) : (
+                                <Square className="w-4 h-4" />
+                              )}
                             </button>
+                          </td>
+                        )}
+                        <td
+                          className={`${
+                            isCompact ? 'py-2 px-4' : 'py-3 px-6'
+                          } font-mono text-xs tabular-nums text-ink-subtle whitespace-nowrap`}
+                        >
+                          {formatShortDate(tx.transactionDate)}
+                        </td>
+                        <td className={`${isCompact ? 'py-2 px-3' : 'py-3 px-4'}`}>
+                          <p className="font-medium text-ink">{tx.description}</p>
+                          <p className="text-xs text-ink-subtle">
+                            {tx.type === 'income' ? 'Pemasukan' : 'Pengeluaran'}
+                            {isPossibleDup && (
+                              <span className="text-amber-600 dark:text-amber-400 font-medium">
+                                {' · '}Potensi Ganda
+                              </span>
+                            )}
+                            {Array.isArray(tx.tags) && tx.tags.length > 0 && (
+                              <span className="font-mono text-brand-ink">
+                                {' · '}
+                                {tx.tags.map((t) => `#${t}`).join(' · ')}
+                              </span>
+                            )}
+                          </p>
+                        </td>
+                        <td className={`${isCompact ? 'py-2 px-3' : 'py-3 px-4'} text-ink-muted whitespace-nowrap`}>
+                          <span>{tx.category}</span>
+                          {tx.subCategory && (
+                            <p className="text-xs text-ink-subtle">{tx.subCategory}</p>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => onEditTransaction(tx)}
-                            className="p-2 text-ink-subtle hover:text-ink rounded-md transition-colors"
-                            aria-label={`Ubah ${tx.description}`}
+                        </td>
+                        <td className={`${isCompact ? 'py-2 px-3' : 'py-3 px-4'} text-ink-subtle whitespace-nowrap`}>
+                          {tx.fundingSourceName}
+                        </td>
+                        <td className={`${isCompact ? 'py-2 px-3' : 'py-3 px-4'} text-ink-subtle whitespace-nowrap`}>
+                          {tx.memberName}
+                        </td>
+                        <td className={`${isCompact ? 'py-2 px-3' : 'py-3 px-4'} text-right whitespace-nowrap`}>
+                          <span
+                            className={`inline-flex items-center gap-1 font-mono font-semibold tabular-nums ${
+                              tx.type === 'income'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-red-600 dark:text-red-400'
+                            }`}
                           >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteTransaction(tx)}
-                            className="p-2 text-ink-subtle hover:text-red-600 dark:hover:text-red-400 rounded-md transition-colors"
-                            aria-label={`Hapus ${tx.description}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            {tx.type === 'income' ? (
+                              <ArrowDownLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                            ) : (
+                              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                            {tx.type === 'income' ? '+' : '-'}
+                            {formatRupiah(tx.amount)}
+                          </span>
+                        </td>
+                        <td className={`${isCompact ? 'py-2 px-4' : 'py-3 px-6'} text-right whitespace-nowrap`}>
+                          <div className="inline-flex items-center gap-1">
+                            {onDuplicateTransaction && (
+                              <button
+                                type="button"
+                                onClick={() => onDuplicateTransaction(tx)}
+                                className="p-2 text-ink-subtle hover:text-brand rounded-md transition-colors"
+                                aria-label={`Catat ulang ${tx.description}`}
+                                title="Catat ulang transaksi serupa"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onEditTransaction(tx)}
+                              className="p-2 text-ink-subtle hover:text-ink rounded-md transition-colors"
+                              aria-label={`Ubah ${tx.description}`}
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteTransaction(tx)}
+                              className="p-2 text-ink-subtle hover:text-red-600 dark:hover:text-red-400 rounded-md transition-colors"
+                              aria-label={`Hapus ${tx.description}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

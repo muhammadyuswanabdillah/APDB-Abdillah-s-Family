@@ -2,6 +2,21 @@ import { ChangelogEntry } from '../types/finance';
 
 export const BUILTIN_CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'v3.5.0',
+    version: 'v3.5.0',
+    date: '2026-12-13',
+    title: 'Simulator Ketahanan Kas "What-If", Radar Anomali & Aksi Massal Buku Kas',
+    category: 'fitur',
+    summary:
+      'Menghadirkan Simulator Ketahanan Kas 12 bulan interaktif di Laporan untuk menguji skenario pemasukan/pengeluaran/cicilan/bonus, Radar Kecepatan Anggaran & Kebiasaan Belanja, serta Detektor Transaksi Ganda dan Pilih Massal di Buku Kas.',
+    items: [
+      'Simulator Ketahanan Kas 12 Bulan ("What-If"): Uji skenario perubahan pemasukan, efisiensi pengeluaran, cicilan baru, dan bonus/THR dengan grafik perbandingan Baseline vs Skenario serta hitung daya tahan kas otomatis.',
+      'Radar Kecepatan Anggaran & Anomali: Pantau kecepatan pemakaian anggaran terhadap ritme hari berjalan, daftar kebiasaan/merchant paling sering, serta deteksi lonjakan transaksi bernilai di atas rata-rata.',
+      'Detektor Transaksi Ganda & Aksi Massal Buku Kas: Temukan potensi input ganda secara otomatis di Buku Kas dan pilih banyak transaksi sekaligus untuk ubah kategori massal, ekspor terpilih, atau hapus massal secara atomik.',
+      'Pemilih Rentang Tanggal Kustom & Menu Mobile Ringkas: Saring periode tanggal spesifik di Buku Kas (dengan preset cepat 7/30 hari) serta tampilan header mobile yang lebih bersih.',
+    ],
+  },
+  {
     id: 'v3.4.0',
     version: 'v3.4.0',
     date: '2026-12-13',

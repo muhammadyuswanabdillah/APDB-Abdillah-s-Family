@@ -52,6 +52,8 @@ import {
 } from './lib/firebase';
 import {
   BillReminderInput,
+  batchRemoveTransactions,
+  batchUpdateTransactionsCategory,
   createBillReminder,
   createFundingSource,
   createTransaction,
@@ -433,6 +435,7 @@ function FinanceWorkspace() {
   const [editingReminder, setEditingReminder] = useState<BillReminder | null>(null);
 
   const [deletingTx, setDeletingTx] = useState<TransactionItem | null>(null);
+  const [deletingBatchTxs, setDeletingBatchTxs] = useState<TransactionItem[]>([]);
   const [deletingSource, setDeletingSource] = useState<FundingSource | null>(null);
   const [deletingReminder, setDeletingReminder] = useState<BillReminder | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -1822,6 +1825,22 @@ function FinanceWorkspace() {
     try {
       await removeTransaction(deletingTx.id);
       setDeletingTx(null);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  async function handleBatchUpdateCategory(ids: string[], category: string) {
+    if (!uid || ids.length === 0) return;
+    await batchUpdateTransactionsCategory(ids, category);
+  }
+
+  async function handleConfirmDeleteBatchTxs() {
+    if (deletingBatchTxs.length === 0) return;
+    setDeleteBusy(true);
+    try {
+      await batchRemoveTransactions(deletingBatchTxs.map((t) => t.id));
+      setDeletingBatchTxs([]);
     } finally {
       setDeleteBusy(false);
     }
@@ -3378,6 +3397,8 @@ function FinanceWorkspace() {
                   onEditTransaction={openEditTransaction}
                   onDuplicateTransaction={handleDuplicateTransaction}
                   onDeleteTransaction={setDeletingTx}
+                  onBatchUpdateCategory={handleBatchUpdateCategory}
+                  onBatchDeleteTransactions={(txs) => setDeletingBatchTxs(txs)}
                   onOpenMonthlyPdfReport={openMonthlyPdfReport}
                 />
               )}
@@ -3529,6 +3550,7 @@ function FinanceWorkspace() {
                   budgets={budgets}
                   goals={goals}
                   transfers={transfers}
+                  reminders={reminders}
                   onNavigateTab={navigateToTab}
                   onOpenMonthlyPdfReport={openMonthlyPdfReport}
                   onApplyBudgetSuggestion={handleSaveBudget}
@@ -3918,6 +3940,15 @@ function FinanceWorkspace() {
         busy={deleteBusy}
         onConfirm={handleConfirmDeleteTx}
         onCancel={() => setDeletingTx(null)}
+      />
+
+      <ConfirmModal
+        open={deletingBatchTxs.length > 0}
+        title={`Hapus ${deletingBatchTxs.length} Transaksi Terpilih?`}
+        description={`Sebanyak ${deletingBatchTxs.length} catatan transaksi yang Anda pilih akan dihapus permanen dari buku kas keluarga. Tindakan ini tidak dapat dibatalkan.`}
+        busy={deleteBusy}
+        onConfirm={handleConfirmDeleteBatchTxs}
+        onCancel={() => setDeletingBatchTxs([])}
       />
 
       <ConfirmModal

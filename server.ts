@@ -1049,6 +1049,521 @@ async function startServer() {
     }
   });
 
+  app.post('/api/smart-savings', async (req, res) => {
+    if (!req.is('application/json')) {
+      res.status(415).json({ error: 'Format permintaan harus berupa JSON.' });
+      return;
+    }
+
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({
+        error: 'Sesi login tidak valid. Silakan masuk ulang terlebih dahulu.',
+      });
+      return;
+    }
+
+    const userLimit = checkRateLimit(`ai_uid:${authUser.uid}`, 20, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu banyak permintaan AI dalam 1 menit. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'Layanan AI belum aktif karena GEMINI_API_KEY belum tersedia di Settings > Secrets.',
+      });
+      return;
+    }
+
+    const body = req.body as {
+      goalFocus?: unknown;
+      spendingContext?: unknown;
+    };
+
+    const allowedFocuses = new Set(['seimbang', 'agresif', 'dana_darurat', 'pendidikan']);
+    const goalFocus =
+      typeof body?.goalFocus === 'string' && allowedFocuses.has(body.goalFocus)
+        ? body.goalFocus
+        : 'seimbang';
+
+    if (!body?.spendingContext || typeof body.spendingContext !== 'object') {
+      res.status(400).json({ error: 'Data pola pengeluaran bulanan tidak valid.' });
+      return;
+    }
+
+    const rawContext = JSON.stringify(body.spendingContext).slice(0, 12_000);
+
+    const focusGuidance: Record<string, string> = {
+      seimbang: 'Prioritaskan penghematan yang realistis tanpa mengorbankan kebutuhan pokok keluarga.',
+      agresif: 'Fokus memangkas pengeluaran non-esensial dan gaya hidup secara optimal untuk memaksimalkan surplus kas.',
+      dana_darurat: 'Arahkan penghematan untuk mempercepat pengumpulan Dana Darurat keluarga.',
+      pendidikan: 'Arahkan penghematan untuk mempercepat tabungan Dana Pendidikan Anak.',
+    };
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const prompt = [
+        'Anda adalah perencana keuangan keluarga Indonesia yang tajam dalam membaca pola pengeluaran rumah tangga dari data transaksi nyata.',
+        `Mode tujuan penghematan pengguna: "${goalFocus}". ${focusGuidance[goalFocus]}`,
+        `Berikut ringkasan data pola pengeluaran bulanan keluarga (dalam Rupiah): ${rawContext}.`,
+        'Tugas Anda:',
+        '1) Evaluasi kesehatan pengeluaran bulan ini (healthStatus: "sehat" bila terkendali dan surplus baik, "waspada" bila ada pos melonjak atau mepet pemasukan, "boros" bila pengeluaran melampaui batas wajar/defisit).',
+        '2) Temukan 3 hingga 4 observasi pola belanja yang spesifik dan berbasis angka dari data (misalnya lonjakan kategori dibanding bulan lalu, belanja akhir pekan vs hari kerja, frekuensi belanja kecil yang menumpuk, atau sub-kategori dominan).',
+        '3) Berikan 3 hingga 4 saran penghematan konkret yang paling berdampak. Untuk setiap saran, WAJIB pilih category yang tepat dari daftar kategori pengeluaran yang ada pada data, cantumkan currentMonthlySpend, targetMonthlySpend (harus lebih kecil atau sama dengan currentMonthlySpend), potentialMonthlySavings (= selisih realistis), suggestedBudgetLimit (batas anggaran bulanan yang masuk akal untuk kategori tersebut), priority ("tinggi", "sedang", atau "cepat"), dan langkah praktis actionStep dalam Bahasa Indonesia.',
+        '4) Hitung total estimatedMonthlySavings (jumlah realistis yang bisa dihemat per bulan) dan estimatedAnnualSavings (= estimatedMonthlySavings * 12).',
+        '5) Akhiri dengan thirtyDayChallenge: 1 tantangan hemat 30 hari yang praktis untuk keluarga.',
+        'Gunakan bahasa Indonesia yang hangat, spesifik, dan angka Rupiah bulat tanpa desimal.',
+      ].join(' ');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: { type: Type.STRING },
+              healthStatus: { type: Type.STRING },
+              estimatedMonthlySavings: { type: Type.INTEGER },
+              estimatedAnnualSavings: { type: Type.INTEGER },
+              patternObservations: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              recommendations: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    priority: { type: Type.STRING },
+                    currentMonthlySpend: { type: Type.INTEGER },
+                    targetMonthlySpend: { type: Type.INTEGER },
+                    potentialMonthlySavings: { type: Type.INTEGER },
+                    suggestedBudgetLimit: { type: Type.INTEGER },
+                    actionStep: { type: Type.STRING },
+                  },
+                  required: [
+                    'title',
+                    'category',
+                    'priority',
+                    'currentMonthlySpend',
+                    'targetMonthlySpend',
+                    'potentialMonthlySavings',
+                    'suggestedBudgetLimit',
+                    'actionStep',
+                  ],
+                },
+              },
+              thirtyDayChallenge: { type: Type.STRING },
+            },
+            required: [
+              'headline',
+              'healthStatus',
+              'estimatedMonthlySavings',
+              'estimatedAnnualSavings',
+              'patternObservations',
+              'recommendations',
+              'thirtyDayChallenge',
+            ],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        headline?: string;
+        healthStatus?: string;
+        estimatedMonthlySavings?: number;
+        estimatedAnnualSavings?: number;
+        patternObservations?: unknown;
+        recommendations?: Array<{
+          title?: string;
+          category?: string;
+          priority?: string;
+          currentMonthlySpend?: number;
+          targetMonthlySpend?: number;
+          potentialMonthlySavings?: number;
+          suggestedBudgetLimit?: number;
+          actionStep?: string;
+        }>;
+        thirtyDayChallenge?: string;
+      };
+
+      const safeInt = (val: unknown) =>
+        Math.max(0, Math.min(100_000_000_000, Math.round(Number(val) || 0)));
+
+      const healthStatus =
+        parsed.healthStatus === 'boros' || parsed.healthStatus === 'waspada'
+          ? parsed.healthStatus
+          : 'sehat';
+
+      const recommendations = Array.isArray(parsed.recommendations)
+        ? parsed.recommendations.slice(0, 4).map((rec) => {
+            const currentMonthlySpend = safeInt(rec?.currentMonthlySpend);
+            const rawTarget = safeInt(rec?.targetMonthlySpend);
+            const targetMonthlySpend =
+              currentMonthlySpend > 0 ? Math.min(currentMonthlySpend, rawTarget) : rawTarget;
+            const computedSave = Math.max(0, currentMonthlySpend - targetMonthlySpend);
+            const potentialMonthlySavings =
+              safeInt(rec?.potentialMonthlySavings) || computedSave;
+            const suggestedBudgetLimit =
+              safeInt(rec?.suggestedBudgetLimit) || targetMonthlySpend;
+            const rawCat = String(rec?.category || '').trim();
+            const matchedCat = EXPENSE_CATEGORIES.includes(
+              rawCat as (typeof EXPENSE_CATEGORIES)[number],
+            )
+              ? rawCat
+              : rawCat || EXPENSE_CATEGORIES[0];
+            const priority =
+              rec?.priority === 'tinggi' || rec?.priority === 'cepat'
+                ? rec.priority
+                : 'sedang';
+
+            return {
+              title: String(rec?.title || `Optimalkan Pos ${matchedCat}`).slice(0, 100),
+              category: matchedCat.slice(0, 60),
+              priority,
+              currentMonthlySpend,
+              targetMonthlySpend,
+              potentialMonthlySavings,
+              suggestedBudgetLimit,
+              actionStep: String(rec?.actionStep || '').slice(0, 260),
+            };
+          })
+        : [];
+
+      const sumRecSavings = recommendations.reduce(
+        (acc, r) => acc + r.potentialMonthlySavings,
+        0,
+      );
+      const estimatedMonthlySavings = safeInt(parsed.estimatedMonthlySavings) || sumRecSavings;
+      const estimatedAnnualSavings =
+        safeInt(parsed.estimatedAnnualSavings) || estimatedMonthlySavings * 12;
+
+      res.json({
+        goalFocus,
+        headline: String(
+          parsed.headline || 'Analisis Pola Pengeluaran & Peluang Hemat Keluarga',
+        ).slice(0, 160),
+        healthStatus,
+        estimatedMonthlySavings,
+        estimatedAnnualSavings,
+        patternObservations: Array.isArray(parsed.patternObservations)
+          ? parsed.patternObservations
+              .slice(0, 4)
+              .map((x) => String(x).trim().slice(0, 220))
+              .filter(Boolean)
+          : [],
+        recommendations,
+        thirtyDayChallenge: String(parsed.thirtyDayChallenge || '').slice(0, 260),
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : '';
+      if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED')) {
+        res.status(403).json({
+          error:
+            'Kunci Gemini API belum valid atau belum dikonfigurasi. Periksa Settings > Secrets.',
+        });
+        return;
+      }
+      if (msg.includes('RESOURCE_EXHAUSTED')) {
+        res.status(429).json({
+          error: 'Batas permintaan analisis AI tercapai sementara. Coba lagi sebentar.',
+        });
+        return;
+      }
+      res.status(500).json({
+        error: 'Gagal menganalisis pola pengeluaran dengan AI saat ini. Silakan coba lagi.',
+      });
+    }
+  });
+
+  app.post('/api/spending-trend-audit', async (req, res) => {
+    if (!req.is('application/json')) {
+      res.status(415).json({ error: 'Format permintaan harus berupa JSON.' });
+      return;
+    }
+
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({
+        error: 'Sesi login tidak valid. Silakan masuk ulang terlebih dahulu.',
+      });
+      return;
+    }
+
+    const userLimit = checkRateLimit(`ai_uid:${authUser.uid}`, 20, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu banyak permintaan AI dalam 1 menit. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'Layanan AI belum aktif karena GEMINI_API_KEY belum tersedia di Settings > Secrets.',
+      });
+      return;
+    }
+
+    const body = req.body as {
+      horizonMonths?: unknown;
+      cutIntensity?: unknown;
+      trendContext?: unknown;
+    };
+
+    const rawHorizon = Number(body?.horizonMonths);
+    const horizonMonths = rawHorizon === 3 || rawHorizon === 12 ? rawHorizon : 6;
+    const allowedIntensity = new Set(['ringan', 'moderat', 'ketat']);
+    const cutIntensity =
+      typeof body?.cutIntensity === 'string' && allowedIntensity.has(body.cutIntensity)
+        ? body.cutIntensity
+        : 'moderat';
+
+    if (!body?.trendContext || typeof body.trendContext !== 'object') {
+      res.status(400).json({ error: 'Data tren pengeluaran bulanan tidak valid.' });
+      return;
+    }
+
+    const rawContext = JSON.stringify(body.trendContext).slice(0, 14_000);
+
+    const intensityGuidance: Record<string, string> = {
+      ringan:
+        'Pangkas hanya pos hiburan, jajan, dan langganan yang paling mudah dikurangi (10–20%) tanpa mengubah rutinitas utama keluarga.',
+      moderat:
+        'Pangkas pos diskresioner/non-esensial serta belanja impulsif yang trennya menanjak (20–35%) secara seimbang.',
+      ketat:
+        'Lakukan audit ketat terhadap seluruh pos non-esensial & semi-esensial (30–50%) sambil tetap melindungi kebutuhan pokok dan kewajiban tetap keluarga.',
+    };
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const prompt = [
+        'Anda adalah auditor keuangan rumah tangga Indonesia yang ahli menganalisis tren pengeluaran lintas bulan dan memisahkan kebutuhan esensial vs pos non-esensial.',
+        `Horizon analisis tren: ${horizonMonths} bulan terakhir. Tingkat pengetatan pemotongan: "${cutIntensity}". ${intensityGuidance[cutIntensity]}`,
+        `Berikut data tren pengeluaran bulanan keluarga (dalam Rupiah): ${rawContext}.`,
+        'Tugas Anda:',
+        '1) Tentukan trendVerdict: "terkendali" (tren stabil/turun & non-esensial kecil), "waspada_inflasi_gaya_hidup" (tren perlahan naik di pos non-esensial), atau "perlu_pemangkasan" (tren melonjak / belanja non-esensial tinggi / menekan surplus kas).',
+        '2) Tulis headline singkat dan trendSummary yang merangkum pergerakan tren pengeluaran bulanan serta titik kebocoran utama.',
+        '3) Tulis essentialRatioNote yang menjelaskan keseimbangan pos pokok/wajib vs pos gaya hidup/non-esensial.',
+        '4) Identifikasi 3 hingga 5 kandidat pos belanja tidak esensial atau semi-esensial (cutCandidates) yang layak dipotong berdasarkan tren kenaikan, sub-kategori, catatan item transaksi, dan frekuensi. Setiap kandidat WAJIB mencantumkan:',
+        '   - itemName: nama pos/kebiasaan belanja spesifik yang terlihat di data (mis. "Dana Liburan & Rekreasi", "Jajan/Kopi Sub-kategori ...", atau kategori terkait),',
+        '   - category: WAJIB pilih nama kategori persis seperti yang ada di data transaksi agar batas anggaran dapat langsung diperbarui,',
+        '   - essentiality: "non_esensial" atau "semi_esensial",',
+        '   - trendDirection: "naik_tajam", "naik_perlahan", atau "stabil_tinggi",',
+        '   - trendNote: deskripsi tren berbasis angka nyata antarbulan,',
+        '   - currentAvgMonthly: rata-rata pengeluaran bulanan kategori/pos tersebut,',
+        '   - recommendedCutAmount: nominal pemotongan bulanan yang disarankan (> 0 dan <= currentAvgMonthly),',
+        '   - newMonthlyTarget: currentAvgMonthly - recommendedCutAmount (>= 0),',
+        '   - cutReason: mengapa pos ini tergolong tidak esensial atau berlebih,',
+        '   - practicalAlternative: langkah pengganti yang ramah keluarga.',
+        '5) Cantumkan protectedEssentials (2–3 pos kebutuhan pokok/wajib seperti cicilan, listrik, kebutuhan rumah tangga dasar yang sengaja tidak disarankan dipotong sembarangan).',
+        '6) Hitung totalNonEssentialMonthly, totalRecommendedCut, dan annualImpact (= totalRecommendedCut * 12). Gunakan angka Rupiah bulat dan Bahasa Indonesia yang objektif serta empatik.',
+      ].join(' ');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: { type: Type.STRING },
+              trendVerdict: { type: Type.STRING },
+              trendSummary: { type: Type.STRING },
+              essentialRatioNote: { type: Type.STRING },
+              totalNonEssentialMonthly: { type: Type.INTEGER },
+              totalRecommendedCut: { type: Type.INTEGER },
+              annualImpact: { type: Type.INTEGER },
+              protectedEssentials: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              cutCandidates: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    itemName: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    essentiality: { type: Type.STRING },
+                    trendDirection: { type: Type.STRING },
+                    trendNote: { type: Type.STRING },
+                    currentAvgMonthly: { type: Type.INTEGER },
+                    recommendedCutAmount: { type: Type.INTEGER },
+                    newMonthlyTarget: { type: Type.INTEGER },
+                    cutReason: { type: Type.STRING },
+                    practicalAlternative: { type: Type.STRING },
+                  },
+                  required: [
+                    'itemName',
+                    'category',
+                    'essentiality',
+                    'trendDirection',
+                    'trendNote',
+                    'currentAvgMonthly',
+                    'recommendedCutAmount',
+                    'newMonthlyTarget',
+                    'cutReason',
+                    'practicalAlternative',
+                  ],
+                },
+              },
+            },
+            required: [
+              'headline',
+              'trendVerdict',
+              'trendSummary',
+              'essentialRatioNote',
+              'totalNonEssentialMonthly',
+              'totalRecommendedCut',
+              'annualImpact',
+              'protectedEssentials',
+              'cutCandidates',
+            ],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        headline?: string;
+        trendVerdict?: string;
+        trendSummary?: string;
+        essentialRatioNote?: string;
+        totalNonEssentialMonthly?: number;
+        totalRecommendedCut?: number;
+        annualImpact?: number;
+        protectedEssentials?: unknown;
+        cutCandidates?: Array<{
+          itemName?: string;
+          category?: string;
+          essentiality?: string;
+          trendDirection?: string;
+          trendNote?: string;
+          currentAvgMonthly?: number;
+          recommendedCutAmount?: number;
+          newMonthlyTarget?: number;
+          cutReason?: string;
+          practicalAlternative?: string;
+        }>;
+      };
+
+      const safeInt = (val: unknown) =>
+        Math.max(0, Math.min(100_000_000_000, Math.round(Number(val) || 0)));
+
+      const trendVerdict =
+        parsed.trendVerdict === 'perlu_pemangkasan' ||
+        parsed.trendVerdict === 'waspada_inflasi_gaya_hidup'
+          ? parsed.trendVerdict
+          : 'terkendali';
+
+      const cutCandidates = Array.isArray(parsed.cutCandidates)
+        ? parsed.cutCandidates.slice(0, 5).map((item) => {
+            const currentAvgMonthly = safeInt(item?.currentAvgMonthly);
+            const rawCut = safeInt(item?.recommendedCutAmount);
+            const recommendedCutAmount =
+              currentAvgMonthly > 0 ? Math.min(currentAvgMonthly, rawCut) : rawCut;
+            const computedTarget = Math.max(0, currentAvgMonthly - recommendedCutAmount);
+            const rawTarget = safeInt(item?.newMonthlyTarget);
+            const newMonthlyTarget =
+              currentAvgMonthly > 0
+                ? Math.min(currentAvgMonthly, rawTarget || computedTarget)
+                : rawTarget;
+            const rawCat = String(item?.category || '').trim();
+            const matchedCat = EXPENSE_CATEGORIES.includes(
+              rawCat as (typeof EXPENSE_CATEGORIES)[number],
+            )
+              ? rawCat
+              : rawCat || EXPENSE_CATEGORIES[0];
+            const essentiality =
+              item?.essentiality === 'semi_esensial' ? 'semi_esensial' : 'non_esensial';
+            const trendDirection =
+              item?.trendDirection === 'naik_tajam' || item?.trendDirection === 'naik_perlahan'
+                ? item.trendDirection
+                : 'stabil_tinggi';
+
+            return {
+              itemName: String(item?.itemName || `Pos ${matchedCat}`).slice(0, 100),
+              category: matchedCat.slice(0, 60),
+              essentiality,
+              trendDirection,
+              trendNote: String(item?.trendNote || '').slice(0, 180),
+              currentAvgMonthly,
+              recommendedCutAmount,
+              newMonthlyTarget,
+              cutReason: String(item?.cutReason || '').slice(0, 220),
+              practicalAlternative: String(item?.practicalAlternative || '').slice(0, 220),
+            };
+          })
+        : [];
+
+      const sumCuts = cutCandidates.reduce((acc, c) => acc + c.recommendedCutAmount, 0);
+      const totalRecommendedCut = safeInt(parsed.totalRecommendedCut) || sumCuts;
+      const totalNonEssentialMonthly =
+        safeInt(parsed.totalNonEssentialMonthly) ||
+        cutCandidates.reduce((acc, c) => acc + c.currentAvgMonthly, 0);
+      const annualImpact = safeInt(parsed.annualImpact) || totalRecommendedCut * 12;
+
+      res.json({
+        horizonMonths,
+        cutIntensity,
+        headline: String(
+          parsed.headline || 'Audit Tren Pengeluaran & Rekomendasi Pemangkasan',
+        ).slice(0, 160),
+        trendVerdict,
+        trendSummary: String(parsed.trendSummary || '').slice(0, 500),
+        essentialRatioNote: String(parsed.essentialRatioNote || '').slice(0, 280),
+        totalNonEssentialMonthly,
+        totalRecommendedCut,
+        annualImpact,
+        protectedEssentials: Array.isArray(parsed.protectedEssentials)
+          ? parsed.protectedEssentials
+              .slice(0, 3)
+              .map((x) => String(x).trim().slice(0, 140))
+              .filter(Boolean)
+          : [],
+        cutCandidates,
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : '';
+      if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED')) {
+        res.status(403).json({
+          error:
+            'Kunci Gemini API belum valid atau belum dikonfigurasi. Periksa Settings > Secrets.',
+        });
+        return;
+      }
+      if (msg.includes('RESOURCE_EXHAUSTED')) {
+        res.status(429).json({
+          error: 'Batas permintaan analisis AI tercapai sementara. Coba lagi sebentar.',
+        });
+        return;
+      }
+      res.status(500).json({
+        error: 'Gagal menganalisis tren pengeluaran bulanan dengan AI saat ini. Silakan coba lagi.',
+      });
+    }
+  });
+
   app.post('/api/parse-marketplace', async (req, res) => {
     if (!req.is('application/json')) {
       res.status(415).json({ error: 'Format permintaan harus berupa JSON.' });

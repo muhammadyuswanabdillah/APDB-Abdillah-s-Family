@@ -19,7 +19,7 @@ import {
   MarketplaceTabMeta,
 } from '../lib/marketplaceMenuConfig';
 import { ActiveTab, TransactionType } from '../types/finance';
-import { PWAInstallButton } from './PWAInstallPrompt';
+import { PWAInstallButton } from './PWAControls';
 
 interface MarketplaceQuickGridProps {
   activeTab?: ActiveTab;

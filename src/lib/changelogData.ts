@@ -2,6 +2,22 @@ import { ChangelogEntry } from '../types/finance';
 
 export const BUILTIN_CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'v3.3.0',
+    version: 'v3.3.0',
+    date: '2026-12-10',
+    title: 'Aplikasi PWA & Offline Cache, Sinkronisasi Cloud Penuh, Skor Kesehatan, Sinking Fund, Pembagi Gaji & Mode Troli',
+    category: 'fitur',
+    summary:
+      'Menyatukan seluruh fitur GitHub v2.9.0–v3.2.0 dengan 5 fitur unggulan tambahan: instalasi PWA & cache offline Firestore, sinkronisasi cloud lintas perangkat penuh, Skor Kesehatan Keuangan (0–100) & Amplop Sinking Fund, Pembagi Gaji 1-klik & Jatah Mingguan, serta Mode Troli Supermarket & Pelacak Harga Pokok.',
+    items: [
+      'Aplikasi PWA Installable & Mode Offline Penuh: Pasang Kas Keluarga sebagai aplikasi mandiri di Android, iPhone, atau desktop melalui tombol Pasang App, lengkap dengan cache offline Firestore & penanda status offline otomatis.',
+      'Sinkronisasi Cloud Lintas Perangkat (Semua Modul): Seluruh Target Tabungan, Amplop Sinking Fund, Jatah Mingguan, Hutang & Piutang, Aset & Emas, Transfer, Daftar Belanja, Harga Pokok, Anggaran Acara, Garansi/STNK, Kurs Valas, dan Anggota Keluarga tersinkron otomatis ke Cloud Firestore.',
+      'Skor Kesehatan Keuangan (0–100) & Amplop Sinking Fund: Nilai kesehatan finansial keluarga dari 5 pilar utama (Arus Kas, Rasio Tabungan, Beban Cicilan, Dana Darurat/Sinking Fund, Kepatuhan Anggaran) di Ringkasan, serta manajemen Amplop Sinking Fund (PBB, STNK, Qurban, Servis, Pendidikan) di menu Target Tabungan.',
+      'Pembagi Gaji Otomatis (1-Klik) & Jatah Mingguan Keluarga: Bagi penghasilan bulanan ke 9 pos anggaran dengan template 50/30/20 atau kustom lalu terapkan langsung ke Anggaran Bulanan, serta pantau batas belanja mingguan per anggota keluarga di menu Anggaran.',
+      'Mode Keranjang Supermarket & Catatan Harga Pokok: Nyalakan Mode Troli saat berbelanja dengan kalkulator real-time, plafon belanja, checkout 1-klik semua barang masuk troli ke Buku Kas sekaligus simpan riwayat harga pokok untuk memantau kenaikan harga.',
+    ],
+  },
+  {
     id: 'v3.2.0',
     version: 'v3.2.0',
     date: '2026-12-10',

@@ -871,8 +871,148 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     ],
   },
   {
-    id: 'family-live-chat',
+    id: 'pwa-install-offline',
     order: '31',
+    title: 'Pasang Aplikasi ke Layar Utama HP (PWA) & Mode Offline',
+    summary:
+      'Cara memasang Kas Keluarga seperti aplikasi native di Android, iPhone, atau laptop sehingga tetap bisa dibuka dan mencatat transaksi saat sinyal terputus.',
+    targetTab: 'overview',
+    targetLabel: 'Buka Ringkasan',
+    steps: [
+      {
+        title: 'Pasang di Android atau Laptop (Chrome / Edge)',
+        detail:
+          'Klik tombol "Pasang App" di bar atas, "Pasang App ke HP" di sidebar kiri, atau lewat menu "Menu → Pasang Aplikasi ke Layar Utama" di ponsel untuk memasang ikon langsung ke beranda.',
+      },
+      {
+        title: 'Pasang di iPhone / iPad (Safari)',
+        detail:
+          'Buka tombol "Bagikan (Share)" di Safari lalu pilih "Tambah ke Layar Utama (Add to Home Screen)" agar Kas Keluarga berjalan penuh layar tanpa bilah browser.',
+      },
+      {
+        title: 'Gunakan saat offline dengan sinkronisasi otomatis',
+        detail:
+          'Saat koneksi internet terputus, spanduk Mode Offline akan muncul. Catatan Anda tetap aman tersimpan di cache lokal dan otomatis disinkronkan ke cloud begitu internet kembali.',
+      },
+    ],
+    tips: [
+      'Aset halaman aplikasi tersimpan otomatis oleh Service Worker sehingga terbuka cepat meski jaringan lambat.',
+    ],
+  },
+  {
+    id: 'cloud-sync-all-data',
+    order: '32',
+    title: 'Sinkronisasi Cloud Lintas Perangkat untuk Semua Modul',
+    summary:
+      'Cara memastikan target tabungan, amplop sinking fund, hutang-piutang, daftar belanja, aset emas, garansi, dan harga pokok ikut tersinkron otomatis di semua HP keluarga.',
+    targetTab: 'collab',
+    targetLabel: 'Buka Keluarga & Akun',
+    steps: [
+      {
+        title: 'Masuk dengan akun Google keluarga yang sama',
+        detail:
+          'Cukup login menggunakan akun Google yang sama di HP Ayah, Ibu, atau laptop. Seluruh modul keuangan dan pengaturan seperti harga acuan emas dan kurs valas otomatis disinkronkan melalui Firestore.',
+      },
+      {
+        title: 'Migrasi otomatis data perangkat lama',
+        detail:
+          'Data yang sebelumnya tercatat di penyimpanan perangkat otomatis diunggah sekali ke akun cloud Anda saat koleksi cloud masih kosong.',
+      },
+    ],
+    tips: [
+      'Periksa menu "Keluarga & Akun" jika ingin mengekspor atau mengimpor cadangan paket lengkap keluarga dalam format .json.',
+    ],
+  },
+  {
+    id: 'health-score-sinking-fund',
+    order: '33',
+    title: 'Skor Kesehatan Keuangan (0–100) & Amplop Sinking Fund',
+    summary:
+      'Cara membaca skor kesehatan finansial keluarga dari 5 pilar utama di Ringkasan serta menyisihkan dana tahunan rutin memakai Amplop Sinking Fund.',
+    targetTab: 'goals',
+    targetLabel: 'Buka Target & Sinking Fund',
+    steps: [
+      {
+        title: 'Pantau Skor Kesehatan Keuangan di halaman Ringkasan',
+        detail:
+          'Skor 0–100 dihitung otomatis dari 5 pilar (20 poin per pilar): Arus Kas Bulanan, Rasio Tabungan, Beban Cicilan, Kesiapan Sinking Fund, dan Kepatuhan Anggaran, lengkap dengan saran perbaikan konkret.',
+      },
+      {
+        title: 'Kelola Amplop Sinking Fund di menu Target Tabungan',
+        detail:
+          'Pilih tab "Amplop Sinking Fund" untuk membuat amplop khusus pengeluaran besar tahunan seperti Pajak PBB/STNK, Qurban, Servis Kendaraan, atau Biaya Sekolah (atau muat contoh siap pakai).',
+      },
+      {
+        title: 'Sisihkan bulanan dalam 1 klik',
+        detail:
+          'Klik tombol "Sisihkan" untuk menambah saldo amplop, atau "Sisihkan & Catat Kas" agar sekaligus tercatat sebagai pengeluaran sisihan di Buku Kas.',
+      },
+    ],
+    tips: [
+      'Menyiapkan Amplop Sinking Fund rutin mencegah keuangan keluarga kaget saat musim daftar ulang sekolah, mudik, atau Qurban tiba.',
+    ],
+  },
+  {
+    id: 'salary-splitter-allowances',
+    order: '34',
+    title: 'Pembagi Gaji Otomatis (1-Klik) & Jatah Mingguan Keluarga',
+    summary:
+      'Cara membagi pemasukan bulanan ke seluruh pos anggaran dengan cepat serta mengontrol batas belanja mingguan tiap anggota keluarga.',
+    targetTab: 'budgets',
+    targetLabel: 'Buka Anggaran',
+    steps: [
+      {
+        title: 'Buka tab Pembagi Gaji & Jatah di menu Anggaran',
+        detail:
+          'Masukkan total gaji/pemasukan bulan ini (atau pakai total pemasukan dari Buku Kas), pilih template seperti "50 / 30 / 20 Seimbang" atau ubah persentase tiap kategori sesuai kebutuhan.',
+      },
+      {
+        title: 'Terapkan ke Anggaran Bulanan dalam 1 klik',
+        detail:
+          'Tekan "Terapkan ke Anggaran Bulanan" untuk langsung mengisi seluruh batas anggaran bulanan pada menu Anggaran tanpa mengetik satu per satu.',
+      },
+      {
+        title: 'Atur Jatah Mingguan per Anggota Keluarga',
+        detail:
+          'Tambahkan batas belanja mingguan (Senin–Minggu) untuk Ayah, Ibu, Kakak, atau Adik dan pantau progres pemakaian real-time berdasarkan transaksi minggu berjalan.',
+      },
+    ],
+    tips: [
+      'Pastikan total persentase pos tidak melebihi 100% agar selalu tersisa porsi tabungan atau cadangan bulanan.',
+    ],
+  },
+  {
+    id: 'supermarket-cart-staple-prices',
+    order: '35',
+    title: 'Mode Keranjang Supermarket & Catatan Harga Pokok',
+    summary:
+      'Cara menggunakan Mode Troli interaktif saat berbelanja agar tidak melebihi plafon dan memantau kenaikan harga kebutuhan pokok dari waktu ke waktu.',
+    targetTab: 'shopping',
+    targetLabel: 'Buka Belanja & Wishlist',
+    steps: [
+      {
+        title: 'Nyalakan Mode Troli di menu Belanja & Wishlist',
+        detail:
+          'Aktifkan sakelar "Mode Troli", atur Plafon Belanja (misal Rp 500.000), lalu centang barang yang sudah dimasukkan ke troli sambil menyesuaikan jumlah (Qty) dan harga aktual di rak.',
+      },
+      {
+        title: 'Checkout semua isi troli ke Buku Kas dalam 1 klik',
+        detail:
+          'Klik "Checkout Troli ke Buku Kas", pilih Sumber Dana serta pencatat, lalu centang "Simpan ke Catatan Harga Pokok" agar seluruh transaksi dan harga terbaru langsung tercatat.',
+      },
+      {
+        title: 'Pantau tren harga di tab Harga Pokok',
+        detail:
+          'Buka sub-tab "Catatan Harga Pokok" untuk melihat riwayat harga beras, minyak, telur, atau susu beserta indikator persentase kenaikan/penurunan dibandingkan catatan sebelumnya.',
+      },
+    ],
+    tips: [
+      'Bilah plafon belanja akan otomatis berubah merah apabila total barang di troli melebihi batas belanja yang Anda tentukan.',
+    ],
+  },
+  {
+    id: 'family-live-chat',
+    order: '36',
     title: 'Live Chat Keluarga Antar Akun (Obrolan Akun)',
     summary:
       'Cara membuat ruang obrolan keluarga, mengundang akun Google lain dengan kode ruang, serta membagikan rincian transaksi dan tagihan secara real-time.',
@@ -901,7 +1041,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
   },
   {
     id: 'shared-family-ledger',
-    order: '32',
+    order: '37',
     title: 'Buku Kas Bersama Real-Time Lintas Akun Google',
     summary:
       'Cara beberapa akun Google berbeda mencatat pemasukan dan pengeluaran ke dalam satu Buku Kas Bersama secara real-time.',
@@ -925,7 +1065,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
   },
   {
     id: 'whatsapp-telegram-hub',
-    order: '33',
+    order: '38',
     title: 'Berbagi Notifikasi & Rekap ke WhatsApp & Bot Telegram',
     summary:
       'Cara mengirim pengingat tagihan jatuh tempo dan rekap keuangan bulanan ke WhatsApp pasangan dalam satu klik, atau menarik catatan dari Bot Telegram.',
@@ -949,7 +1089,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
   },
   {
     id: 'marketplace-text-bank-import',
-    order: '34',
+    order: '39',
     title: 'Impor Mutasi Bank Indonesia, E-Wallet & Pesanan Shopee/Tokped',
     summary:
       'Cara mengimpor file CSV mutasi bank/e-wallet serta membaca rincian pesanan Shopee, Tokopedia, atau TikTok Shop lewat teks atau screenshot.',
@@ -973,7 +1113,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
   },
   {
     id: 'split-bill-arisan',
-    order: '35',
+    order: '40',
     title: 'Kalkulator Split Bill & Pengelola Arisan Keluarga',
     summary:
       'Cara membagi tagihan patungan makan/belanja, membuat piutang otomatis, serta mencatat iuran dan pemenang putaran arisan keluarga.',
@@ -998,6 +1138,35 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     ],
     tips: [
       'Gunakan tombol "Putaran Berikutnya" setiap periode baru untuk mereset status pembayaran tanpa menghapus daftar peserta dan riwayat pemenang.',
+    ],
+  },
+  {
+    id: 'voice-receipt-autopost-pdf',
+    order: '41',
+    title: 'Catat Suara, Sub-Kategori & Tag, Auto-Post Berulang & Laporan PDF/Excel',
+    summary:
+      'Cara mencatat transaksi memakai suara atau foto struk multi-item, mengelompokkan dengan #tag, menjadwalkan transaksi rutin otomatis, serta mencetak PDF atau Excel.',
+    targetTab: 'ledger',
+    targetLabel: 'Buka Buku Kas',
+    steps: [
+      {
+        title: 'Rekam suara atau scan struk belanja di form Catat Transaksi',
+        detail:
+          'Gunakan tombol mikrofon "Catat Suara" untuk mendikte transaksi atau unggah foto struk panjang agar kategori, sub-kategori, dan #tag terisi otomatis.',
+      },
+      {
+        title: 'Jadwalkan Auto-Post Berulang & Kalender Gajian',
+        detail:
+          'Di menu Pengingat, atur jadwal transaksi berulang agar tercatat otomatis tiap bulan pada tanggalnya serta tandai tanggal gajian rutin keluarga.',
+      },
+      {
+        title: 'Cetak Laporan PDF Bertanda Tangan atau Ekspor Excel (.xlsx)',
+        detail:
+          'Klik "Laporan PDF" di Buku Kas atau Tren & PDF untuk membuat laporan cetak A4 resmi lengkap dengan tanda tangan, atau ekspor workbook Excel siap olah.',
+      },
+    ],
+    tips: [
+      'Atur kata kunci aturan impor CSV di modal Impor agar deskripsi transaksi berulang otomatis mendapat kategori dan #tag yang tepat.',
     ],
   },
 ];

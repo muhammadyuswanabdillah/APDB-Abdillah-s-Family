@@ -255,9 +255,11 @@ export interface ShoppingWishlistItem {
   title: string;
   category: string;
   estimatedPrice: number;
+  actualPrice?: number;
   quantity: number;
   priority: ShoppingPriority;
   checked: boolean;
+  inCart?: boolean;
   notes: string;
   createdAt: string;
 }
@@ -299,6 +301,46 @@ export interface FamilyAssetItem {
   goldGrams?: number; // when category === 'Emas & Logam Mulia'
   notes: string;
   updatedAt: string; // YYYY-MM-DD
+}
+
+export type SinkingFundCategory =
+  | 'Pajak & Legal'
+  | 'Ibadah & Qurban'
+  | 'Kendaraan'
+  | 'Pendidikan'
+  | 'Rumah & Renovasi'
+  | 'Kesehatan'
+  | 'Lainnya';
+
+export interface SinkingFundEnvelope {
+  id: string;
+  title: string;
+  category: SinkingFundCategory;
+  targetAmount: number;
+  savedAmount: number;
+  monthlyAllocation: number;
+  targetMonth: string; // YYYY-MM or ''
+  lastContributedMonth: string; // YYYY-MM or ''
+  notes: string;
+  createdAt: string; // YYYY-MM-DD
+}
+
+export interface MemberAllowance {
+  id: string;
+  memberName: string;
+  weeklyLimit: number;
+  notes: string;
+  updatedAt: string; // YYYY-MM-DD
+}
+
+export interface StaplePriceRecord {
+  id: string;
+  itemName: string;
+  unitLabel: string;
+  price: number;
+  storeName: string;
+  recordedDate: string; // YYYY-MM-DD
+  notes: string;
 }
 
 export type ChatMessageType = 'text' | 'tx_share';
@@ -395,3 +437,6 @@ export interface SmartImportRule {
   isActive: boolean;
   isBuiltin?: boolean;
 }
+
+
+

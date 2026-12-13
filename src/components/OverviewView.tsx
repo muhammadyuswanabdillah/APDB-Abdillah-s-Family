@@ -1,5 +1,6 @@
-import { motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
+  Activity,
   AlertTriangle,
   ArrowDownLeft,
   ArrowDownRight,
@@ -27,6 +28,7 @@ import {
   shiftMonthKey,
 } from '../lib/constants';
 import { exportLedgerToCsv, exportLedgerToExcel } from '../lib/ledgerExport';
+import { calculateFinancialHealth } from '../lib/financialHealth';
 import { evaluateReminderForToday } from '../lib/notifications';
 import { computeFundingSourceStats } from '../lib/transfersStorage';
 import {
@@ -34,19 +36,25 @@ import {
   BannerSettings,
   BillReminder,
   CategoryBudget,
+  DebtReceivableItem,
   FundingSource,
   LayoutMode,
+  SavingsGoal,
+  SinkingFundEnvelope,
   TransactionItem,
   TransactionType,
   TransferRecord,
 } from '../types/finance';
 import { AnimatedRupiah } from './AnimatedRupiah';
 import { CashflowBarTrendChart } from './CashflowBarTrendChart';
+import { DailyCumulativeCashflowChart } from './DailyCumulativeCashflowChart';
 import { AnimatedPercent } from './DonutPrimitives';
 import { ExpenseDonutChart } from './ExpenseDonutChart';
 import { MarketplaceQuickGrid } from './MarketplaceMenu';
 import { MonthlyExpenseAnalysis } from './MonthlyExpenseAnalysis';
 import { SlideshowBanner } from './SlideshowBanner';
+import { SmartSavingsAdvisor } from './SmartSavingsAdvisor';
+import { SpendingTrendAuditPanel } from './SpendingTrendAuditPanel';
 
 interface OverviewViewProps {
   layout: LayoutMode;
@@ -59,6 +67,9 @@ interface OverviewViewProps {
   transfers?: TransferRecord[];
   budgets: CategoryBudget[];
   reminders: BillReminder[];
+  goals?: SavingsGoal[];
+  debts?: DebtReceivableItem[];
+  sinkingFunds?: SinkingFundEnvelope[];
   seeding: boolean;
   bannerSettings: BannerSettings;
   activeNotifCount?: number;
@@ -74,6 +85,11 @@ interface OverviewViewProps {
   onOpenImportMarketplace?: () => void;
   onOpenAllMenus?: () => void;
   onOpenMonthlyPdfReport?: () => void;
+  onApplyBudgetSuggestion?: (
+    category: string,
+    monthlyLimit: number,
+    existingId?: string,
+  ) => Promise<void>;
 }
 
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
@@ -89,6 +105,9 @@ export function OverviewView({
   transfers = [],
   budgets,
   reminders,
+  goals = [],
+  debts = [],
+  sinkingFunds = [],
   seeding,
   bannerSettings,
   activeNotifCount = 0,
@@ -104,7 +123,9 @@ export function OverviewView({
   onOpenImportMarketplace,
   onOpenAllMenus,
   onOpenMonthlyPdfReport,
+  onApplyBudgetSuggestion,
 }: OverviewViewProps) {
+  const shouldReduceMotion = useReducedMotion();
   const monthIncomeTx = monthTransactions.filter((t) => t.type === 'income');
   const monthExpenseTx = monthTransactions.filter((t) => t.type === 'expense');
 
@@ -265,6 +286,19 @@ export function OverviewView({
   const dailySafeSpend =
     projectedMonthEndNet > 0 ? Math.floor(projectedMonthEndNet / daysRemaining) : 0;
   const avgDailyExpense = Math.round(monthExpenseTotal / daysElapsed);
+
+  const healthSummary = calculateFinancialHealth({
+    monthKey,
+    transactions,
+    monthTransactions,
+    fundingSources,
+    transfers,
+    budgets,
+    reminders,
+    goals,
+    debts,
+    sinkingFunds,
+  });
 
   const recentTransactionsBlock = (
     <motion.section
@@ -746,75 +780,191 @@ export function OverviewView({
       />
 
       {/* 4-Column KPI Strip with Focal Balance Card */}
-      <section className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
+      <section
+        className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4"
+        aria-label="Ringkasan saldo utama dan arus kas bulanan"
+      >
+        {/* Focal Card: Total Saldo Dana */}
+        <motion.button
+          type="button"
+          onClick={() => onNavigateTab('sources')}
+          initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.22, ease: EASE_OUT }}
-          whileHover={{ y: -2 }}
-          className={`relative overflow-hidden bg-gradient-to-br from-hero-from via-hero-via to-hero-to text-white rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 shadow-sm`}
+          whileHover={
+            shouldReduceMotion
+              ? undefined
+              : { y: -3, scale: 1.01, transition: { duration: 0.18, ease: EASE_OUT } }
+          }
+          whileTap={
+            shouldReduceMotion
+              ? undefined
+              : { scale: 0.985, transition: { duration: 0.1, ease: EASE_OUT } }
+          }
+          className={`group relative overflow-hidden text-left bg-gradient-to-br from-hero-from via-hero-via to-hero-to text-white rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 shadow-sm hover:shadow-md transition-shadow duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
         >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-white/0 via-white/5 to-white/15 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+          />
           <svg
             aria-hidden="true"
             viewBox="0 0 200 120"
-            className="absolute -right-6 -bottom-6 w-36 h-24 text-white/10 pointer-events-none"
+            className="absolute -right-6 -bottom-6 w-36 h-24 text-white/10 pointer-events-none transition-transform duration-300 ease-out group-hover:scale-110 group-hover:-translate-x-1 group-hover:-translate-y-1"
           >
             <circle cx="140" cy="70" r="62" fill="none" stroke="currentColor" strokeWidth="1.5" />
             <circle cx="140" cy="70" r="40" fill="none" stroke="currentColor" strokeWidth="1.5" />
           </svg>
-          <p className="text-xs font-medium text-white/80">Total Saldo Dana</p>
-          <p className="text-lg sm:text-2xl font-bold font-mono truncate">
+          <div className="relative flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-white/85 truncate">Total Saldo Dana</p>
+            <ArrowUpRight
+              className="w-3.5 h-3.5 text-white/70 shrink-0 transition-all duration-200 group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+              aria-hidden="true"
+            />
+          </div>
+          <p className="relative text-lg sm:text-2xl font-bold font-mono truncate">
             <AnimatedRupiah value={totalBalance} />
           </p>
-          <p className="text-xs text-white/85 tabular-nums">
-            {fundingSources.length} sumber dana aktif
+          <p className="relative text-xs text-white/85 tabular-nums flex items-center justify-between gap-2">
+            <span>{fundingSources.length} sumber dana aktif</span>
+            <span className="hidden sm:inline text-[11px] text-white/75 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+              Kelola
+            </span>
           </p>
-        </motion.div>
+        </motion.button>
 
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
+        {/* Income Card */}
+        <motion.button
+          type="button"
+          onClick={() => onNavigateTab('ledger')}
+          initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, delay: 0.04, ease: EASE_OUT }}
-          whileHover={{ y: -2 }}
-          className={`bg-surface border border-line rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 transition-shadow hover:shadow-xs`}
+          transition={{ duration: 0.22, delay: shouldReduceMotion ? 0 : 0.04, ease: EASE_OUT }}
+          whileHover={
+            shouldReduceMotion
+              ? undefined
+              : { y: -3, scale: 1.01, transition: { duration: 0.18, ease: EASE_OUT } }
+          }
+          whileTap={
+            shouldReduceMotion
+              ? undefined
+              : { scale: 0.985, transition: { duration: 0.1, ease: EASE_OUT } }
+          }
+          className={`group relative overflow-hidden text-left bg-surface border border-line hover:border-emerald-500/45 rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 transition-all duration-200 hover:shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
         >
-          <p className="text-xs font-medium text-ink-subtle truncate">
-            Pemasukan · {formatMonthLabel(monthKey)}
-          </p>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-emerald-500/0 via-emerald-500/70 to-emerald-500/0 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+          />
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-ink-subtle truncate">
+              Pemasukan · {formatMonthLabel(monthKey)}
+            </p>
+            <ArrowUpRight
+              className="w-3.5 h-3.5 text-ink-subtle/60 shrink-0 transition-all duration-200 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+              aria-hidden="true"
+            />
+          </div>
           <p className="text-lg sm:text-2xl font-bold font-mono text-emerald-700 dark:text-emerald-400 truncate">
             <AnimatedRupiah value={monthIncomeTotal} />
           </p>
-          <p className="text-xs text-ink-subtle tabular-nums">
-            {monthIncomeTx.length} catatan pemasukan
-          </p>
-        </motion.div>
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={`${monthKey}-in-${monthIncomeTx.length}`}
+              initial={shouldReduceMotion ? false : { opacity: 0, y: 2 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={shouldReduceMotion ? undefined : { opacity: 0, y: -2 }}
+              transition={{ duration: 0.16, ease: EASE_OUT }}
+              className="text-xs text-ink-subtle tabular-nums"
+            >
+              {monthIncomeTx.length} catatan pemasukan
+            </motion.p>
+          </AnimatePresence>
+        </motion.button>
 
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
+        {/* Expense Card */}
+        <motion.button
+          type="button"
+          onClick={() => onNavigateTab('ledger')}
+          initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, delay: 0.08, ease: EASE_OUT }}
-          whileHover={{ y: -2 }}
-          className={`bg-surface border border-line rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 transition-shadow hover:shadow-xs`}
+          transition={{ duration: 0.22, delay: shouldReduceMotion ? 0 : 0.08, ease: EASE_OUT }}
+          whileHover={
+            shouldReduceMotion
+              ? undefined
+              : { y: -3, scale: 1.01, transition: { duration: 0.18, ease: EASE_OUT } }
+          }
+          whileTap={
+            shouldReduceMotion
+              ? undefined
+              : { scale: 0.985, transition: { duration: 0.1, ease: EASE_OUT } }
+          }
+          className={`group relative overflow-hidden text-left bg-surface border border-line hover:border-red-500/45 rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 transition-all duration-200 hover:shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
         >
-          <p className="text-xs font-medium text-ink-subtle truncate">
-            Pengeluaran · {formatMonthLabel(monthKey)}
-          </p>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-red-500/0 via-red-500/70 to-red-500/0 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+          />
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-ink-subtle truncate">
+              Pengeluaran · {formatMonthLabel(monthKey)}
+            </p>
+            <ArrowUpRight
+              className="w-3.5 h-3.5 text-ink-subtle/60 shrink-0 transition-all duration-200 group-hover:text-red-600 dark:group-hover:text-red-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+              aria-hidden="true"
+            />
+          </div>
           <p className="text-lg sm:text-2xl font-bold font-mono text-red-600 dark:text-red-400 truncate">
             <AnimatedRupiah value={monthExpenseTotal} />
           </p>
-          <p className="text-xs text-ink-subtle tabular-nums">
-            {monthExpenseTx.length} catatan pengeluaran
-          </p>
-        </motion.div>
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={`${monthKey}-out-${monthExpenseTx.length}`}
+              initial={shouldReduceMotion ? false : { opacity: 0, y: 2 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={shouldReduceMotion ? undefined : { opacity: 0, y: -2 }}
+              transition={{ duration: 0.16, ease: EASE_OUT }}
+              className="text-xs text-ink-subtle tabular-nums"
+            >
+              {monthExpenseTx.length} catatan pengeluaran
+            </motion.p>
+          </AnimatePresence>
+        </motion.button>
 
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
+        {/* Net Cashflow Card */}
+        <motion.button
+          type="button"
+          onClick={() => onNavigateTab('reports')}
+          initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, delay: 0.12, ease: EASE_OUT }}
-          whileHover={{ y: -2 }}
-          className={`bg-surface border border-line rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 transition-shadow hover:shadow-xs`}
+          transition={{ duration: 0.22, delay: shouldReduceMotion ? 0 : 0.12, ease: EASE_OUT }}
+          whileHover={
+            shouldReduceMotion
+              ? undefined
+              : { y: -3, scale: 1.01, transition: { duration: 0.18, ease: EASE_OUT } }
+          }
+          whileTap={
+            shouldReduceMotion
+              ? undefined
+              : { scale: 0.985, transition: { duration: 0.1, ease: EASE_OUT } }
+          }
+          className={`group relative overflow-hidden text-left bg-surface border border-line hover:border-brand/45 rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 transition-all duration-200 hover:shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
         >
-          <p className="text-xs font-medium text-ink-subtle">Arus Kas Bersih</p>
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${
+              monthNetCashflow >= 0
+                ? 'from-brand/0 via-brand/75 to-brand/0'
+                : 'from-red-500/0 via-red-500/70 to-red-500/0'
+            }`}
+          />
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-ink-subtle truncate">Arus Kas Bersih</p>
+            <ArrowUpRight
+              className="w-3.5 h-3.5 text-ink-subtle/60 shrink-0 transition-all duration-200 group-hover:text-brand-ink group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+              aria-hidden="true"
+            />
+          </div>
           <p
             className={`text-lg sm:text-2xl font-bold font-mono truncate ${
               monthNetCashflow >= 0
@@ -824,10 +974,19 @@ export function OverviewView({
           >
             <AnimatedRupiah value={monthNetCashflow} />
           </p>
-          <p className="text-xs text-ink-subtle">
-            {monthNetCashflow >= 0 ? 'Status: Surplus' : 'Status: Defisit'}
-          </p>
-        </motion.div>
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={`${monthKey}-${monthNetCashflow >= 0 ? 'surplus' : 'defisit'}`}
+              initial={shouldReduceMotion ? false : { opacity: 0, y: 2 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={shouldReduceMotion ? undefined : { opacity: 0, y: -2 }}
+              transition={{ duration: 0.16, ease: EASE_OUT }}
+              className="text-xs text-ink-subtle"
+            >
+              {monthNetCashflow >= 0 ? 'Status: Surplus' : 'Status: Defisit'}
+            </motion.p>
+          </AnimatePresence>
+        </motion.button>
       </section>
 
       {/* Daily Safe-to-Spend & End-of-Month Cashflow Forecast */}
@@ -903,6 +1062,121 @@ export function OverviewView({
             </p>
           </div>
         </section>
+      )}
+
+      {/* Financial Health Score (0-100) */}
+      {!isBrandNew && (
+        <motion.section
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.24, delay: 0.08, ease: EASE_OUT }}
+          className={`bg-surface border border-line rounded-xl ${
+            isCompact ? 'p-4' : 'p-5 sm:p-6'
+          } space-y-4`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line-subtle pb-4">
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center shrink-0 font-mono tabular-nums border ${
+                  healthSummary.totalScore >= 80
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400'
+                    : healthSummary.totalScore >= 65
+                      ? 'bg-brand-soft border-brand/25 text-brand-ink'
+                      : healthSummary.totalScore >= 45
+                        ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-400'
+                        : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400'
+                }`}
+              >
+                <span className="text-lg font-bold leading-none">{healthSummary.totalScore}</span>
+                <span className="text-[9px] font-medium opacity-75">/100</span>
+              </div>
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-semibold text-ink">
+                    Skor Kesehatan Keuangan
+                  </h2>
+                  <span
+                    className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                      healthSummary.totalScore >= 80
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : healthSummary.totalScore >= 65
+                          ? 'text-brand-ink'
+                          : healthSummary.totalScore >= 45
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-red-600 dark:text-red-400'
+                    }`}
+                  >
+                    <Activity className="w-3.5 h-3.5" />
+                    <span>{healthSummary.gradeLabel}</span>
+                  </span>
+                </div>
+                <p className="text-xs text-ink-subtle">
+                  Penilaian otomatis 5 pilar kas keluarga untuk periode {formatMonthLabel(monthKey)}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('goals')}
+                className="px-3 py-1.5 min-h-[36px] text-xs font-medium text-brand-ink bg-brand-soft hover:opacity-90 rounded-lg transition-opacity"
+              >
+                Target & Sinking Fund
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('budgets')}
+                className="px-3 py-1.5 min-h-[36px] text-xs font-medium text-ink bg-surface-muted hover:opacity-90 rounded-lg transition-opacity"
+              >
+                Atur Anggaran
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+            {healthSummary.pillars.map((p) => {
+              const pct = Math.round((p.score / p.maxScore) * 100);
+              return (
+                <div
+                  key={p.id}
+                  className="bg-surface-hover/60 border border-line-subtle rounded-lg p-3 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-ink truncate">{p.label}</span>
+                    <span className="font-mono font-semibold tabular-nums text-ink shrink-0">
+                      {p.score}/{p.maxScore}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full bg-surface-muted rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        pct >= 75
+                          ? 'bg-emerald-600'
+                          : pct >= 50
+                            ? 'bg-brand'
+                            : 'bg-amber-500'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-ink-subtle truncate">{p.statusText}</p>
+                </div>
+              );
+            })}
+          </div>
+
+          {healthSummary.tips.length > 0 && (
+            <div className="bg-surface-hover border border-line-subtle rounded-lg px-3.5 py-2.5 text-xs text-ink-muted space-y-1">
+              <p className="font-semibold text-ink">Saran Perbaikan Prioritas:</p>
+              <ul className="list-disc pl-4 space-y-0.5">
+                {healthSummary.tips.map((tip, idx) => (
+                  <li key={idx}>{tip}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </motion.section>
       )}
 
       {/* Onboarding Empty State */}
@@ -1203,6 +1477,30 @@ export function OverviewView({
         onEditTransaction={onEditTransaction}
       />
 
+      {/* AI Smart Savings Recommendations based on Monthly Spending Patterns */}
+      {!isBrandNew && (
+        <SmartSavingsAdvisor
+          monthKey={monthKey}
+          familyName={familyName}
+          transactions={transactions}
+          monthTransactions={monthTransactions}
+          budgets={budgets}
+          isCompact={isCompact}
+          onApplyBudgetSuggestion={onApplyBudgetSuggestion}
+          onOpenNewTransaction={onOpenNewTransaction}
+        />
+      )}
+
+      {/* Interactive Recharts Cumulative Daily Cashflow Line Chart */}
+      {!isBrandNew && (
+        <DailyCumulativeCashflowChart
+          monthKey={monthKey}
+          monthTransactions={monthTransactions}
+          isCompact={isCompact}
+          onOpenNewTransaction={onOpenNewTransaction}
+        />
+      )}
+
       {/* Animated 6-Month Income vs Expense Trend Comparison Bar Chart */}
       {!isBrandNew && (
         <CashflowBarTrendChart
@@ -1211,6 +1509,20 @@ export function OverviewView({
           rangeMonths={6}
           isCompact={isCompact}
           onOpenReports={() => onNavigateTab('reports')}
+          onOpenNewTransaction={onOpenNewTransaction}
+        />
+      )}
+
+      {/* AI Multi-Month Spending Trend Audit & Non-Essential Cuts */}
+      {!isBrandNew && (
+        <SpendingTrendAuditPanel
+          monthKey={monthKey}
+          familyName={familyName}
+          transactions={transactions}
+          budgets={budgets}
+          defaultHorizon={6}
+          isCompact={isCompact}
+          onApplyBudgetSuggestion={onApplyBudgetSuggestion}
           onOpenNewTransaction={onOpenNewTransaction}
         />
       )}

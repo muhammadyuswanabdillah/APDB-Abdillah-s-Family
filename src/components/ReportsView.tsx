@@ -31,6 +31,8 @@ import {
   TransferRecord,
 } from '../types/finance';
 import { CashflowBarTrendChart } from './CashflowBarTrendChart';
+import { SmartSavingsAdvisor } from './SmartSavingsAdvisor';
+import { SpendingTrendAuditPanel } from './SpendingTrendAuditPanel';
 
 const FALLBACK_TREND_COLORS = [
   '#0F766E',
@@ -63,6 +65,11 @@ interface ReportsViewProps {
   transfers?: TransferRecord[];
   onNavigateTab?: (tab: ActiveTab) => void;
   onOpenMonthlyPdfReport?: () => void;
+  onApplyBudgetSuggestion?: (
+    category: string,
+    monthlyLimit: number,
+    existingId?: string,
+  ) => Promise<void>;
 }
 
 interface AiInsightResult {
@@ -83,6 +90,7 @@ export function ReportsView({
   transfers = [],
   onNavigateTab,
   onOpenMonthlyPdfReport,
+  onApplyBudgetSuggestion,
 }: ReportsViewProps) {
   const [rangeMonths, setRangeMonths] = useState<6 | 12>(6);
   const [selectedYear, setSelectedYear] = useState<string>(() => monthKey.slice(0, 4));
@@ -394,6 +402,11 @@ export function ReportsView({
   function handlePrintPdf() {
     window.print();
   }
+
+  const monthTransactions = useMemo(
+    () => transactions.filter((t) => t.transactionDate.startsWith(monthKey)),
+    [monthKey, transactions],
+  );
 
   const currentMonthReport = useMemo(() => {
     const txs = transactions.filter((t) => t.transactionDate.startsWith(monthKey));
@@ -752,6 +765,18 @@ export function ReportsView({
           </div>
         )}
       </section>
+
+      {/* AI Smart Savings Recommendations based on Monthly Spending Patterns */}
+      <div className="print:hidden">
+        <SmartSavingsAdvisor
+          monthKey={monthKey}
+          familyName={familyName}
+          transactions={transactions}
+          monthTransactions={monthTransactions}
+          budgets={budgets}
+          onApplyBudgetSuggestion={onApplyBudgetSuggestion}
+        />
+      </div>
 
       {/* Print-only Header */}
       <div className="hidden print:block border-b border-slate-300 pb-4 mb-4">
@@ -1158,6 +1183,18 @@ export function ReportsView({
           </>
         )}
       </section>
+
+      {/* AI Multi-Month Spending Trend Audit & Non-Essential Expense Cuts */}
+      <div className="print:hidden">
+        <SpendingTrendAuditPanel
+          monthKey={monthKey}
+          familyName={familyName}
+          transactions={transactions}
+          budgets={budgets}
+          defaultHorizon={rangeMonths}
+          onApplyBudgetSuggestion={onApplyBudgetSuggestion}
+        />
+      </div>
 
       {/* Top Expense Categories in Range */}
       <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-4">

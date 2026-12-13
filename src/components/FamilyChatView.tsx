@@ -112,6 +112,7 @@ export function FamilyChatView({
   const [typingPeers, setTypingPeers] = useState<Record<string, string>>({});
 
   const [fatalError, setFatalError] = useState<Error | null>(null);
+  const [rulesPendingNotice, setRulesPendingNotice] = useState(false);
   const suppressRoomErrorRef = useRef<string | null>(null);
   const lastSyncedMembershipRef = useRef<string>('');
   const wsRef = useRef<WebSocket | null>(null);
@@ -163,6 +164,11 @@ export function FamilyChatView({
       (error) => {
         setMessagesLoading(false);
         if (suppressRoomErrorRef.current === activeRoomId) {
+          return;
+        }
+        const errCode = (error as { code?: string })?.code;
+        if (errCode === 'permission-denied') {
+          setRulesPendingNotice(true);
           return;
         }
         try {
@@ -501,6 +507,11 @@ export function FamilyChatView({
 
   return (
     <div className="space-y-4">
+      {rulesPendingNotice && (
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl px-4 py-3 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
+          Sinkronisasi ruang obrolan Firestore memerlukan pembaruan aturan keamanan <code className="font-mono">firestore.rules</code> di Firebase Console proyek Anda.
+        </div>
+      )}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* Left Column: Room Selector, Create & Join */}
         <section

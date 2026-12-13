@@ -95,6 +95,7 @@ interface FamilyCollabViewProps {
   onImportBatchTransactions?: (items: TransactionInput[]) => Promise<number>;
   onOpenMarketplaceImport?: () => void;
   onOpenLiveChat?: () => void;
+  cloudSyncNeedsRulesDeploy?: boolean;
 }
 
 export function FamilyCollabView({
@@ -122,6 +123,7 @@ export function FamilyCollabView({
   onImportBatchTransactions,
   onOpenMarketplaceImport,
   onOpenLiveChat,
+  cloudSyncNeedsRulesDeploy = false,
 }: FamilyCollabViewProps) {
   const [familyNameInput, setFamilyNameInput] = useState(familyName);
   const [savingName, setSavingName] = useState(false);
@@ -724,6 +726,11 @@ export function FamilyCollabView({
 
   return (
     <div className="space-y-6">
+      {cloudSyncNeedsRulesDeploy && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-ink leading-relaxed">
+          <strong>Sinkronisasi Cloud Lanjutan Siap:</strong> Transaksi, Sumber Dana, Anggaran, dan Tagihan sudah tersinkron real-time. Modul tambahan (Target Tabungan, Amplop Sinking Fund, Jatah Mingguan, Hutang, Aset, Garansi, Harga Pokok, Obrolan, dan Buku Kas Bersama) saat ini aman tersimpan di perangkat — publikasikan pembaruan <span className="font-mono">firestore.rules</span> di Firebase Console agar seluruh modul ikut tersinkron otomatis lintas perangkat.
+        </div>
+      )}
       {/* Real-Time Cross-Account Shared Family Ledger */}
       <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-line-subtle pb-4">

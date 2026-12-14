@@ -630,8 +630,8 @@ service cloud.firestore {
         && (
           incoming().fundingSourceId == ''
           || (
-            exists(/databases/$(database)/documents/fundingSources/$(incoming().fundingSourceId))
-            && get(/databases/$(database)/documents/fundingSources/$(incoming().fundingSourceId)).data.ownerId == request.auth.uid
+            existsAfter(/databases/$(database)/documents/fundingSources/$(incoming().fundingSourceId))
+            && getAfter(/databases/$(database)/documents/fundingSources/$(incoming().fundingSourceId)).data.ownerId == request.auth.uid
           )
         );
       allow update: if isVerifiedUser()

@@ -356,7 +356,7 @@ function FinanceWorkspace() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
   const [reminderInitialSubTab, setReminderInitialSubTab] = useState<ReminderSubTab>('list');
   const [goalInitialViewMode, setGoalInitialViewMode] = useState<'goals' | 'sinking' | 'simulators'>('goals');
-  const [goalInitialSimKind, setGoalInitialSimKind] = useState<'education' | 'emergency' | 'loan'>('education');
+  const [goalInitialSimKind, setGoalInitialSimKind] = useState<'education' | 'emergency' | 'retirement' | 'loan'>('education');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [desktopMoreOpen, setDesktopMoreOpen] = useState(false);
   const desktopMoreRef = useRef<HTMLDivElement | null>(null);
@@ -1564,7 +1564,7 @@ function FinanceWorkspace() {
     setDesktopMoreOpen(false);
   }
 
-  function openSimulatorTab(simKind: 'education' | 'emergency') {
+  function openSimulatorTab(simKind: 'education' | 'emergency' | 'retirement' | 'loan') {
     setGoalInitialViewMode('simulators');
     setGoalInitialSimKind(simKind);
     setActiveTab('goals');

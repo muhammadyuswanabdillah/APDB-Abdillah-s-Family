@@ -2,6 +2,7 @@ import { GoalCategory, SavingsGoal } from '../types/finance';
 
 export const GOAL_CATEGORIES: GoalCategory[] = [
   'Dana Darurat',
+  'Dana Pensiun',
   'Pendidikan',
   'Liburan',
   'Rumah & Renovasi',

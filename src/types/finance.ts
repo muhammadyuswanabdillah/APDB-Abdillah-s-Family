@@ -167,6 +167,7 @@ export interface ChangelogEntry {
 
 export type GoalCategory =
   | 'Dana Darurat'
+  | 'Dana Pensiun'
   | 'Pendidikan'
   | 'Liburan'
   | 'Rumah & Renovasi'

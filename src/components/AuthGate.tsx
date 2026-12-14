@@ -39,8 +39,21 @@ export function AuthGate() {
     try {
       await signInWithGoogleSheets();
     } catch (error) {
-      console.error('Sign in failed:', error);
-      setErrorMsg('Gagal masuk dengan Google. Pastikan pop-up browser diizinkan lalu coba lagi.');
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code || '')
+          : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setErrorMsg('Login dibatalkan sebelum selesai. Silakan klik masuk lagi.');
+      } else if (code === 'auth/popup-blocked') {
+        setErrorMsg('Pop-up login diblokir oleh browser. Izinkan pop-up untuk situs ini lalu coba lagi.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setErrorMsg('Domain aplikasi belum diotorisasi di Firebase Authentication.');
+      } else if (code === 'auth/network-request-failed') {
+        setErrorMsg('Koneksi ke layanan autentikasi Google gagal. Periksa jaringan atau nonaktifkan pemblokir skrip lalu coba lagi.');
+      } else {
+        setErrorMsg('Gagal masuk dengan Google. Pastikan pop-up browser diizinkan lalu coba lagi.');
+      }
     } finally {
       setSigningIn(false);
     }

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   GraduationCap,
   Home,
+  Landmark,
   Pencil,
   PiggyBank,
   Plus,
@@ -21,6 +22,7 @@ import {
   formatRupiah,
   getCurrentMonthKey,
   getTodayDateString,
+  SCHEMA_LIMITS,
   shiftMonthKey,
 } from '../lib/constants';
 import { calculateMonthsRemaining, GOAL_CATEGORIES } from '../lib/goalsStorage';
@@ -47,9 +49,13 @@ const EducationProjectionChart = lazy(() =>
 const EmergencyBuildupChart = lazy(() =>
   import('./SimulatorCharts').then((m) => ({ default: m.EmergencyBuildupChart })),
 );
+const RetirementProjectionChart = lazy(() =>
+  import('./SimulatorCharts').then((m) => ({ default: m.RetirementProjectionChart })),
+);
 
 const EDU_SIM_STORAGE_KEY = 'kas_keluarga_edu_sim_v1';
 const EMG_SIM_STORAGE_KEY = 'kas_keluarga_emg_sim_v1';
+const RET_SIM_STORAGE_KEY = 'kas_keluarga_ret_sim_v1';
 
 interface EduSimPersisted {
   stage: 'tk' | 'sd' | 'smp' | 'sma' | 'kuliah';
@@ -69,6 +75,20 @@ interface EmgSimPersisted {
   monthlySave: string;
 }
 
+interface RetSimPersisted {
+  title: string;
+  currentAge: string;
+  retirementAge: string;
+  lifeExpectancy: string;
+  monthlyExpense: string;
+  expenseRatioPct: string;
+  currentSaved: string;
+  monthlyPensionBenefit: string;
+  inflationPct: string;
+  preReturnPct: string;
+  postReturnPct: string;
+}
+
 const DEFAULT_EDU_SIM: EduSimPersisted = {
   stage: 'sd',
   title: 'Dana Masuk SD Anak',
@@ -79,6 +99,20 @@ const DEFAULT_EDU_SIM: EduSimPersisted = {
   yearsLeft: '5',
   inflationPct: '8',
   returnPct: '7',
+};
+
+const DEFAULT_RET_SIM: RetSimPersisted = {
+  title: 'Dana Pensiun Keluarga',
+  currentAge: '32',
+  retirementAge: '55',
+  lifeExpectancy: '80',
+  monthlyExpense: '6000000',
+  expenseRatioPct: '80',
+  currentSaved: '25000000',
+  monthlyPensionBenefit: '0',
+  inflationPct: '5',
+  preReturnPct: '9',
+  postReturnPct: '6',
 };
 
 function readEduSimStorage(): EduSimPersisted {
@@ -119,6 +153,32 @@ function readEmgSimStorage(fallbackMonthlyExpense: number): EmgSimPersisted {
   }
 }
 
+function readRetSimStorage(fallbackMonthlyExpense: number): RetSimPersisted {
+  const fallbackExp = String(fallbackMonthlyExpense > 0 ? fallbackMonthlyExpense : Number(DEFAULT_RET_SIM.monthlyExpense));
+  try {
+    const raw = localStorage.getItem(RET_SIM_STORAGE_KEY);
+    if (!raw) {
+      return { ...DEFAULT_RET_SIM, monthlyExpense: fallbackExp };
+    }
+    const parsed = JSON.parse(raw) as Partial<RetSimPersisted>;
+    return {
+      title: typeof parsed.title === 'string' && parsed.title ? parsed.title : DEFAULT_RET_SIM.title,
+      currentAge: typeof parsed.currentAge === 'string' ? parsed.currentAge : DEFAULT_RET_SIM.currentAge,
+      retirementAge: typeof parsed.retirementAge === 'string' ? parsed.retirementAge : DEFAULT_RET_SIM.retirementAge,
+      lifeExpectancy: typeof parsed.lifeExpectancy === 'string' ? parsed.lifeExpectancy : DEFAULT_RET_SIM.lifeExpectancy,
+      monthlyExpense: typeof parsed.monthlyExpense === 'string' && parsed.monthlyExpense ? parsed.monthlyExpense : fallbackExp,
+      expenseRatioPct: typeof parsed.expenseRatioPct === 'string' ? parsed.expenseRatioPct : DEFAULT_RET_SIM.expenseRatioPct,
+      currentSaved: typeof parsed.currentSaved === 'string' ? parsed.currentSaved : DEFAULT_RET_SIM.currentSaved,
+      monthlyPensionBenefit: typeof parsed.monthlyPensionBenefit === 'string' ? parsed.monthlyPensionBenefit : DEFAULT_RET_SIM.monthlyPensionBenefit,
+      inflationPct: typeof parsed.inflationPct === 'string' ? parsed.inflationPct : DEFAULT_RET_SIM.inflationPct,
+      preReturnPct: typeof parsed.preReturnPct === 'string' ? parsed.preReturnPct : DEFAULT_RET_SIM.preReturnPct,
+      postReturnPct: typeof parsed.postReturnPct === 'string' ? parsed.postReturnPct : DEFAULT_RET_SIM.postReturnPct,
+    };
+  } catch {
+    return { ...DEFAULT_RET_SIM, monthlyExpense: fallbackExp };
+  }
+}
+
 interface GoalsViewProps {
   goals: SavingsGoal[];
   sinkingFunds?: SinkingFundEnvelope[];
@@ -134,7 +194,7 @@ interface GoalsViewProps {
   onSeedSampleSinkingFunds?: (items: SinkingFundEnvelope[]) => void;
   onRecordSinkingToLedger?: (prefill: TransactionPrefill) => void;
   initialViewMode?: 'goals' | 'sinking' | 'simulators';
-  initialSimKind?: 'education' | 'emergency' | 'loan';
+  initialSimKind?: 'education' | 'emergency' | 'retirement' | 'loan';
 }
 
 export function GoalsView({
@@ -157,10 +217,11 @@ export function GoalsView({
   const [viewMode, setViewMode] = useState<'goals' | 'sinking' | 'simulators'>(
     initialViewMode || 'goals',
   );
-  const [simKind, setSimKind] = useState<'education' | 'emergency' | 'loan'>(
+  const [simKind, setSimKind] = useState<'education' | 'emergency' | 'retirement' | 'loan'>(
     initialSimKind || 'education',
   );
   const [simFeedback, setSimFeedback] = useState<string | null>(null);
+  const [goalCategoryFilter, setGoalCategoryFilter] = useState<'all' | GoalCategory>('all');
 
   useEffect(() => {
     if (initialViewMode) setViewMode(initialViewMode);
@@ -269,6 +330,59 @@ export function GoalsView({
       // ignore quota errors
     }
   }, [emgMultiplier, emgMonthlyExpenseInput, emgMonthlySaveInput]);
+
+  // Retirement Simulator states (persisted locally)
+  const initialRet = useMemo(
+    () => readRetSimStorage(avgMonthlyExpenseFromLedger),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const [retTitle, setRetTitle] = useState(initialRet.title);
+  const [retCurrentAgeInput, setRetCurrentAgeInput] = useState(initialRet.currentAge);
+  const [retRetirementAgeInput, setRetRetirementAgeInput] = useState(initialRet.retirementAge);
+  const [retLifeExpectancyInput, setRetLifeExpectancyInput] = useState(initialRet.lifeExpectancy);
+  const [retMonthlyExpenseInput, setRetMonthlyExpenseInput] = useState(initialRet.monthlyExpense);
+  const [retExpenseRatioInput, setRetExpenseRatioInput] = useState(initialRet.expenseRatioPct);
+  const [retCurrentSavedInput, setRetCurrentSavedInput] = useState(initialRet.currentSaved);
+  const [retMonthlyPensionInput, setRetMonthlyPensionInput] = useState(
+    initialRet.monthlyPensionBenefit,
+  );
+  const [retInflationInput, setRetInflationInput] = useState(initialRet.inflationPct);
+  const [retPreReturnInput, setRetPreReturnInput] = useState(initialRet.preReturnPct);
+  const [retPostReturnInput, setRetPostReturnInput] = useState(initialRet.postReturnPct);
+
+  useEffect(() => {
+    try {
+      const payload: RetSimPersisted = {
+        title: retTitle,
+        currentAge: retCurrentAgeInput,
+        retirementAge: retRetirementAgeInput,
+        lifeExpectancy: retLifeExpectancyInput,
+        monthlyExpense: retMonthlyExpenseInput,
+        expenseRatioPct: retExpenseRatioInput,
+        currentSaved: retCurrentSavedInput,
+        monthlyPensionBenefit: retMonthlyPensionInput,
+        inflationPct: retInflationInput,
+        preReturnPct: retPreReturnInput,
+        postReturnPct: retPostReturnInput,
+      };
+      localStorage.setItem(RET_SIM_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore quota errors
+    }
+  }, [
+    retTitle,
+    retCurrentAgeInput,
+    retRetirementAgeInput,
+    retLifeExpectancyInput,
+    retMonthlyExpenseInput,
+    retExpenseRatioInput,
+    retCurrentSavedInput,
+    retMonthlyPensionInput,
+    retInflationInput,
+    retPreReturnInput,
+    retPostReturnInput,
+  ]);
 
   // Loan / KPR Simulator states
   const [loanTitle, setLoanTitle] = useState('Cicilan Rumah / Kendaraan');
@@ -469,6 +583,133 @@ export function GoalsView({
       : '';
   const ledgerMonthlySurplus = Math.max(0, avgMonthlyIncomeFromLedger - avgMonthlyExpenseFromLedger);
 
+  // Retirement calculations
+  const retPresentAge = Math.max(18, Math.min(75, Math.round(Number(retCurrentAgeInput) || 32)));
+  const retTargetAge = Math.max(
+    retPresentAge + 1,
+    Math.min(85, Math.round(Number(retRetirementAgeInput) || 55)),
+  );
+  const retLifeAge = Math.max(
+    retTargetAge + 1,
+    Math.min(100, Math.round(Number(retLifeExpectancyInput) || 80)),
+  );
+  const retYearsToRetire = Math.max(1, retTargetAge - retPresentAge);
+  const retYearsInRetirement = Math.max(1, retLifeAge - retTargetAge);
+  const retPresentMonthlyExpense = Math.max(
+    0,
+    Number(retMonthlyExpenseInput.replace(/[^\d]/g, '') || '0'),
+  );
+  const retLifestyleRatioPct = Math.max(30, Math.min(150, Number(retExpenseRatioInput) || 80));
+  const retExistingSaved = Math.max(
+    0,
+    Number(retCurrentSavedInput.replace(/[^\d]/g, '') || '0'),
+  );
+  const retMonthlyPensionBenefit = Math.max(
+    0,
+    Number(retMonthlyPensionInput.replace(/[^\d]/g, '') || '0'),
+  );
+  const retInfl = Math.max(0, Math.min(30, Number(retInflationInput) || 0)) / 100;
+  const retPreReturn = Math.max(0, Math.min(30, Number(retPreReturnInput) || 0)) / 100;
+  const retPostReturn = Math.max(0, Math.min(30, Number(retPostReturnInput) || 0)) / 100;
+
+  const retMonthlyNeedAtRetirement = Math.round(
+    retPresentMonthlyExpense *
+      (retLifestyleRatioPct / 100) *
+      Math.pow(1 + retInfl, retYearsToRetire),
+  );
+  const retNetMonthlyNeedAtRetirement = Math.max(
+    0,
+    retMonthlyNeedAtRetirement - retMonthlyPensionBenefit,
+  );
+
+  const retTargetFund = useMemo(() => {
+    if (retNetMonthlyNeedAtRetirement <= 0) return 0;
+    const monthsInRet = retYearsInRetirement * 12;
+    const rPostM = retPostReturn / 12;
+    const inflM = Math.pow(1 + retInfl, 1 / 12) - 1;
+    const realRateM = (1 + rPostM) / (1 + inflM) - 1;
+    if (Math.abs(realRateM) < 1e-7) {
+      return Math.round(retNetMonthlyNeedAtRetirement * monthsInRet);
+    }
+    return Math.round(
+      (retNetMonthlyNeedAtRetirement * (1 - Math.pow(1 + realRateM, -monthsInRet))) / realRateM,
+    );
+  }, [retNetMonthlyNeedAtRetirement, retYearsInRetirement, retPostReturn, retInfl]);
+
+  const retRule4PctTarget = retNetMonthlyNeedAtRetirement * 12 * 25;
+  const retExistingFv = Math.round(retExistingSaved * Math.pow(1 + retPreReturn, retYearsToRetire));
+  const retFutureGap = Math.max(0, retTargetFund - retExistingFv);
+  const retTotalMonthsToRetire = retYearsToRetire * 12;
+  const retPreMonthlyRate = retPreReturn / 12;
+
+  const retMonthlyInvestNeed = useMemo(() => {
+    if (retFutureGap <= 0) return 0;
+    if (retPreMonthlyRate <= 0) return Math.ceil(retFutureGap / retTotalMonthsToRetire);
+    const factor = Math.pow(1 + retPreMonthlyRate, retTotalMonthsToRetire) - 1;
+    return factor > 0 ? Math.ceil((retFutureGap * retPreMonthlyRate) / factor) : 0;
+  }, [retFutureGap, retPreMonthlyRate, retTotalMonthsToRetire]);
+
+  const retMonthlyCashNeed = Math.ceil(
+    Math.max(0, retTargetFund - retExistingSaved) / retTotalMonthsToRetire,
+  );
+
+  const retYearlyProjection = useMemo(() => {
+    const rows: Array<{
+      age: number;
+      phase: 'akumulasi' | 'pensiun';
+      projectedBalance: number;
+      principalPaid: number;
+      annualWithdrawal: number;
+    }> = [];
+    let bal = retExistingSaved;
+    let principal = retExistingSaved;
+    const rPostM = retPostReturn / 12;
+
+    for (let age = retPresentAge + 1; age <= retTargetAge; age += 1) {
+      for (let m = 0; m < 12; m += 1) {
+        bal = bal * (1 + retPreMonthlyRate) + retMonthlyInvestNeed;
+        principal += retMonthlyInvestNeed;
+      }
+      rows.push({
+        age,
+        phase: 'akumulasi',
+        projectedBalance: Math.round(bal),
+        principalPaid: Math.round(principal),
+        annualWithdrawal: 0,
+      });
+    }
+
+    for (let age = retTargetAge + 1; age <= retLifeAge; age += 1) {
+      const yearsRetired = age - retTargetAge - 1;
+      const monthlyW = retNetMonthlyNeedAtRetirement * Math.pow(1 + retInfl, yearsRetired);
+      let withdrawnYear = 0;
+      for (let m = 0; m < 12; m += 1) {
+        const grown = bal * (1 + rPostM);
+        const actualW = Math.min(grown, monthlyW);
+        bal = Math.max(0, grown - monthlyW);
+        withdrawnYear += actualW;
+      }
+      rows.push({
+        age,
+        phase: 'pensiun',
+        projectedBalance: Math.round(bal),
+        principalPaid: Math.round(principal),
+        annualWithdrawal: Math.round(withdrawnYear),
+      });
+    }
+    return rows;
+  }, [
+    retExistingSaved,
+    retPresentAge,
+    retTargetAge,
+    retLifeAge,
+    retPreMonthlyRate,
+    retMonthlyInvestNeed,
+    retPostReturn,
+    retNetMonthlyNeedAtRetirement,
+    retInfl,
+  ]);
+
   // Loan calculations
   const loanPrice = Math.max(0, Number(loanPriceInput.replace(/[^\d]/g, '') || '0'));
   const loanDp = Math.max(0, Math.min(loanPrice, Number(loanDpInput.replace(/[^\d]/g, '') || '0')));
@@ -521,6 +762,7 @@ export function GoalsView({
       createdAt: getTodayDateString(),
     });
     setSimFeedback(`Target "${titleVal}" ditambahkan ke Daftar Target Tabungan.`);
+    setGoalCategoryFilter('all');
     setViewMode('goals');
   }
 
@@ -657,7 +899,7 @@ export function GoalsView({
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-ink-muted">
-            Rencanakan dana darurat, siapkan amplop biaya tahunan (PBB, STNK, Qurban), atau simulasikan cicilan KPR.
+            Rencanakan dana darurat, dana pensiun, pendidikan anak, amplop biaya tahunan (PBB, STNK, Qurban), atau simulasikan cicilan KPR.
           </p>
         </div>
 
@@ -703,14 +945,28 @@ export function GoalsView({
           </div>
 
           {viewMode === 'goals' && (
-            <button
-              type="button"
-              onClick={openNew}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-medium text-white bg-brand hover:bg-brand-hover rounded-lg transition-colors whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Tambah Target</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setSimFeedback(null);
+                  setSimKind('retirement');
+                  setViewMode('simulators');
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[42px] text-xs sm:text-sm font-medium text-brand-ink bg-brand-soft hover:opacity-90 rounded-lg transition-opacity whitespace-nowrap"
+              >
+                <Landmark className="w-4 h-4" />
+                <span>Kalkulator Pensiun</span>
+              </button>
+              <button
+                type="button"
+                onClick={openNew}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-medium text-white bg-brand hover:bg-brand-hover rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Tambah Target</span>
+              </button>
+            </>
           )}
 
           {viewMode === 'sinking' && (
@@ -732,15 +988,54 @@ export function GoalsView({
         </p>
       )}
 
-      {viewMode === 'goals' && enrichedGoals.length > 0 && (
+      {viewMode === 'goals' && enrichedGoals.length > 0 && (() => {
+        const activeFilter = enrichedGoals.some((g) => g.category === goalCategoryFilter)
+          ? goalCategoryFilter
+          : 'all';
+        return (
         <div className="bg-surface border border-line rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 text-xs sm:text-sm">
-          <span className="text-ink-muted">Akumulasi Progres Seluruh Target</span>
-          <span className="font-mono font-semibold tabular-nums text-ink">
-            {formatRupiah(totalSavedAll)}{' '}
-            <span className="text-ink-subtle font-normal">/ {formatRupiah(totalTargetAll)}</span>
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setGoalCategoryFilter('all')}
+              className={`px-3 py-1 text-xs font-medium rounded-lg border transition-colors ${
+                activeFilter === 'all'
+                  ? 'border-brand bg-brand-soft text-brand-ink'
+                  : 'border-line text-ink-muted hover:text-ink'
+              }`}
+            >
+              Semua ({enrichedGoals.length})
+            </button>
+            {GOAL_CATEGORIES.filter((cat) =>
+              enrichedGoals.some((g) => g.category === cat),
+            ).map((cat) => {
+              const count = enrichedGoals.filter((g) => g.category === cat).length;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setGoalCategoryFilter(cat)}
+                  className={`px-3 py-1 text-xs font-medium rounded-lg border transition-colors ${
+                    activeFilter === cat
+                      ? 'border-brand bg-brand-soft text-brand-ink'
+                      : 'border-line text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  {cat} ({count})
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-2 ml-auto">
+            <span className="text-ink-muted">Akumulasi Progres:</span>
+            <span className="font-mono font-semibold tabular-nums text-ink">
+              {formatRupiah(totalSavedAll)}{' '}
+              <span className="text-ink-subtle font-normal">/ {formatRupiah(totalTargetAll)}</span>
+            </span>
+          </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB: AMPLOP SINKING FUND */}
       {viewMode === 'sinking' && (
@@ -1088,6 +1383,18 @@ export function GoalsView({
             >
               <ShieldCheck className="w-4 h-4" />
               <span>Dana Darurat Ideal</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSimKind('retirement')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors ${
+                simKind === 'retirement'
+                  ? 'border-brand bg-brand-soft text-brand-ink'
+                  : 'border-line text-ink-muted hover:text-ink'
+              }`}
+            >
+              <Landmark className="w-4 h-4" />
+              <span>Dana Pensiun</span>
             </button>
             <button
               type="button"
@@ -1604,6 +1911,419 @@ export function GoalsView({
             </div>
           )}
 
+          {simKind === 'retirement' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-7 space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="sm:col-span-2 space-y-1">
+                      <label className="block text-xs font-medium text-ink-muted">
+                        Nama Rencana Dana Pensiun
+                      </label>
+                      <input
+                        type="text"
+                        value={retTitle}
+                        onChange={(e) => setRetTitle(e.target.value)}
+                        placeholder="Mis. Dana Pensiun Keluarga"
+                        className="w-full px-3 py-2 min-h-[42px] text-sm text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-ink-muted">
+                        Usia Sekarang (Thn)
+                      </label>
+                      <input
+                        type="number"
+                        min={18}
+                        max={75}
+                        value={retCurrentAgeInput}
+                        onChange={(e) => setRetCurrentAgeInput(e.target.value)}
+                        className="w-full px-3 py-2 min-h-[42px] font-mono text-sm text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-ink-muted">
+                        Target Usia Pensiun (Thn)
+                      </label>
+                      <input
+                        type="number"
+                        min={retPresentAge + 1}
+                        max={85}
+                        value={retRetirementAgeInput}
+                        onChange={(e) => setRetRetirementAgeInput(e.target.value)}
+                        className="w-full px-3 py-2 min-h-[42px] font-mono text-sm text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-ink-muted">
+                        Perkiraan Usia Harapan Hidup (Thn)
+                      </label>
+                      <input
+                        type="number"
+                        min={retTargetAge + 1}
+                        max={100}
+                        value={retLifeExpectancyInput}
+                        onChange={(e) => setRetLifeExpectancyInput(e.target.value)}
+                        className="w-full px-3 py-2 min-h-[42px] font-mono text-sm text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-ink-muted">
+                        Dana Pensiun Terkumpul Saat Ini (Rp)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={retCurrentSavedInput}
+                        onChange={(e) =>
+                          setRetCurrentSavedInput(e.target.value.replace(/[^\d]/g, ''))
+                        }
+                        className="w-full px-3 py-2 min-h-[42px] font-mono text-sm text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-medium text-ink-muted">
+                          Pengeluaran Bulanan Keluarga Saat Ini (Rp)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRetMonthlyExpenseInput(String(avgMonthlyExpenseFromLedger))
+                          }
+                          className="text-xs font-medium text-brand-ink hover:underline"
+                        >
+                          Ambil Rata-rata Buku Kas
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={retMonthlyExpenseInput}
+                        onChange={(e) =>
+                          setRetMonthlyExpenseInput(e.target.value.replace(/[^\d]/g, ''))
+                        }
+                        className="w-full px-3 py-2 min-h-[42px] font-mono text-sm text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="block text-xs font-medium text-ink-muted">
+                          Porsi Gaya Hidup Saat Pensiun (% dari pengeluaran kini)
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              ['70', '70% Hemat'],
+                              ['80', '80% Standar'],
+                              ['100', '100% Tetap'],
+                            ] as const
+                          ).map(([ratioVal, ratioLabel]) => (
+                            <button
+                              key={ratioVal}
+                              type="button"
+                              onClick={() => setRetExpenseRatioInput(ratioVal)}
+                              className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors ${
+                                retExpenseRatioInput === ratioVal
+                                  ? 'border-brand bg-brand-soft text-brand-ink'
+                                  : 'border-line text-ink-subtle hover:text-ink'
+                              }`}
+                            >
+                              {ratioLabel}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <input
+                        type="number"
+                        min={30}
+                        max={150}
+                        value={retExpenseRatioInput}
+                        onChange={(e) => setRetExpenseRatioInput(e.target.value)}
+                        className="w-full px-3 py-2 min-h-[42px] font-mono text-sm text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-ink-muted">
+                        Asumsi Inflasi Tahunan (% / thn)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={30}
+                        step="0.5"
+                        value={retInflationInput}
+                        onChange={(e) => setRetInflationInput(e.target.value)}
+                        className="w-full px-3 py-2 min-h-[42px] font-mono text-sm text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-ink-muted">
+                        Imbal Hasil Saat Pensiun (% / thn)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={30}
+                        step="0.5"
+                        value={retPostReturnInput}
+                        onChange={(e) => setRetPostReturnInput(e.target.value)}
+                        className="w-full px-3 py-2 min-h-[42px] font-mono text-sm text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="block text-xs font-medium text-ink-muted">
+                          Estimasi Imbal Hasil Sebelum Pensiun (% / thn)
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              ['6', '6% Konservatif'],
+                              ['9', '9% Moderat'],
+                              ['12', '12% Agresif'],
+                            ] as const
+                          ).map(([rateVal, rateLabel]) => (
+                            <button
+                              key={rateVal}
+                              type="button"
+                              onClick={() => setRetPreReturnInput(rateVal)}
+                              className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors ${
+                                retPreReturnInput === rateVal
+                                  ? 'border-brand bg-brand-soft text-brand-ink'
+                                  : 'border-line text-ink-subtle hover:text-ink'
+                              }`}
+                            >
+                              {rateLabel}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        max={30}
+                        step="0.5"
+                        value={retPreReturnInput}
+                        onChange={(e) => setRetPreReturnInput(e.target.value)}
+                        className="w-full px-3 py-2 min-h-[42px] font-mono text-sm text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 space-y-1">
+                      <label className="block text-xs font-medium text-ink-muted">
+                        Estimasi Uang Pensiun Rutin / Pasif di Awal Pensiun (Rp / bln, Opsional)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={retMonthlyPensionInput}
+                        onChange={(e) =>
+                          setRetMonthlyPensionInput(e.target.value.replace(/[^\d]/g, ''))
+                        }
+                        placeholder="0"
+                        className="w-full px-3 py-2 min-h-[42px] font-mono text-sm text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 bg-surface-hover border border-line rounded-xl p-5 space-y-4">
+                  <div className="space-y-1">
+                    <p className="text-xs text-ink-subtle">
+                      Target Dana Pensiun Saat Usia {retTargetAge} Tahun ({retYearsInRetirement} thn masa pensiun)
+                    </p>
+                    <p className="text-2xl font-bold font-mono tabular-nums text-ink">
+                      {formatRupiah(retTargetFund)}
+                    </p>
+                    <p className="text-[11px] text-ink-subtle tabular-nums">
+                      Patokan 4% Rule (25x tahunan): {formatRupiah(retRule4PctTarget)}
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-line-subtle space-y-2 text-xs">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-ink-subtle">
+                        Kebutuhan Hidup/Bln di Usia {retTargetAge} (Inflasi {retInflationInput}%)
+                      </span>
+                      <span className="font-mono tabular-nums font-medium text-ink">
+                        {formatRupiah(retMonthlyNeedAtRetirement)}
+                      </span>
+                    </div>
+                    {retMonthlyPensionBenefit > 0 && (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-ink-subtle">Kebutuhan Bersih dari Dana Pensiun</span>
+                        <span className="font-mono tabular-nums font-medium text-ink">
+                          {formatRupiah(retNetMonthlyNeedAtRetirement)}/bln
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex justify-between gap-2">
+                      <span className="text-ink-subtle">
+                        Proyeksi Dana Awal di Usia {retTargetAge} ({retPreReturnInput}%/thn)
+                      </span>
+                      <span className="font-mono tabular-nums font-medium text-ink">
+                        {formatRupiah(retExistingFv)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-ink-subtle">Kekurangan Target Dana Pensiun</span>
+                      <span className="font-mono tabular-nums font-semibold text-ink">
+                        {retFutureGap === 0 ? 'Sudah Terpenuhi' : formatRupiah(retFutureGap)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-line-subtle space-y-1.5">
+                    <p className="text-xs text-ink-subtle">
+                      Sisihan Investasi Pensiun Disarankan ({retYearsToRetire} thn · {retTotalMonthsToRetire} bln)
+                    </p>
+                    <p className="text-xl font-bold font-mono tabular-nums text-brand-ink">
+                      {formatRupiah(retMonthlyInvestNeed)} / bulan
+                    </p>
+                    {retMonthlyCashNeed > retMonthlyInvestNeed && (
+                      <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                        Efek compounding menghemat{' '}
+                        <span className="font-mono font-semibold tabular-nums">
+                          {formatRupiah(retMonthlyCashNeed - retMonthlyInvestNeed)}/bln
+                        </span>{' '}
+                        dibanding menabung tanpa imbal hasil ({formatRupiah(retMonthlyCashNeed)}/bln).
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSaveSimGoal(
+                        retTitle.trim() || `Dana Pensiun Usia ${retTargetAge}`,
+                        'Dana Pensiun',
+                        Math.min(SCHEMA_LIMITS.MAX_AMOUNT, Math.max(1000, retTargetFund)),
+                        retYearsToRetire,
+                        retExistingSaved,
+                        '',
+                        `Pensiun usia ${retTargetAge} thn (s/d ${retLifeAge} thn) · inflasi ${retInflationInput}% · hasil ${retPreReturnInput}% · saran ${formatRupiah(retMonthlyInvestNeed)}/bln`,
+                      )
+                    }
+                    className="w-full py-2.5 min-h-[42px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg"
+                  >
+                    Jadikan Target Dana Pensiun
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRetTitle(DEFAULT_RET_SIM.title);
+                      setRetCurrentAgeInput(DEFAULT_RET_SIM.currentAge);
+                      setRetRetirementAgeInput(DEFAULT_RET_SIM.retirementAge);
+                      setRetLifeExpectancyInput(DEFAULT_RET_SIM.lifeExpectancy);
+                      setRetMonthlyExpenseInput(
+                        String(
+                          avgMonthlyExpenseFromLedger > 0
+                            ? avgMonthlyExpenseFromLedger
+                            : Number(DEFAULT_RET_SIM.monthlyExpense),
+                        ),
+                      );
+                      setRetExpenseRatioInput(DEFAULT_RET_SIM.expenseRatioPct);
+                      setRetCurrentSavedInput(DEFAULT_RET_SIM.currentSaved);
+                      setRetMonthlyPensionInput(DEFAULT_RET_SIM.monthlyPensionBenefit);
+                      setRetInflationInput(DEFAULT_RET_SIM.inflationPct);
+                      setRetPreReturnInput(DEFAULT_RET_SIM.preReturnPct);
+                      setRetPostReturnInput(DEFAULT_RET_SIM.postReturnPct);
+                    }}
+                    className="w-full py-2 min-h-[36px] inline-flex items-center justify-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink bg-surface border border-line rounded-lg transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset Default</span>
+                  </button>
+                </div>
+              </div>
+
+              {retYearlyProjection.length > 0 && (
+                <Suspense
+                  fallback={
+                    <div className="h-[260px] rounded-xl bg-surface-hover border border-line animate-pulse" />
+                  }
+                >
+                  <RetirementProjectionChart
+                    rows={retYearlyProjection}
+                    currentAge={retPresentAge}
+                    retirementAge={retTargetAge}
+                    initialSaved={retExistingSaved}
+                    preReturnPct={retPreReturnInput}
+                    postReturnPct={retPostReturnInput}
+                    inflationPct={retInflationInput}
+                  />
+                </Suspense>
+              )}
+
+              {retYearlyProjection.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-line-subtle">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-semibold text-ink">
+                      Proyeksi Dana Pensiun Sepanjang Usia ({retPresentAge}–{retLifeAge} Tahun)
+                    </h4>
+                    <span className="text-[11px] text-ink-subtle">
+                      Akumulasi {formatRupiah(retMonthlyInvestNeed)}/bln s/d usia {retTargetAge}, lalu penarikan inflasi s/d usia {retLifeAge}
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto max-h-64">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-line bg-surface-hover text-[11px] font-medium text-ink-subtle">
+                          <th className="py-2 px-3">Usia</th>
+                          <th className="py-2 px-3">Fase</th>
+                          <th className="py-2 px-3 text-right">Total Setoran Pokok</th>
+                          <th className="py-2 px-3 text-right">Penarikan / Tahun</th>
+                          <th className="py-2 px-3 text-right">Proyeksi Saldo</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-line-subtle">
+                        {retYearlyProjection.map((row) => (
+                          <tr
+                            key={row.age}
+                            className={
+                              row.age === retTargetAge ? 'bg-brand-soft/40 font-semibold' : undefined
+                            }
+                          >
+                            <td className="py-2 px-3 font-mono font-medium text-ink">
+                              Usia {row.age}
+                            </td>
+                            <td className="py-2 px-3 text-ink-muted">
+                              {row.phase === 'akumulasi'
+                                ? row.age === retTargetAge
+                                  ? 'Mulai Pensiun'
+                                  : 'Akumulasi'
+                                : 'Masa Pensiun'}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono tabular-nums text-ink-muted">
+                              {formatRupiah(row.principalPaid)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono tabular-nums text-ink-subtle">
+                              {row.annualWithdrawal > 0 ? formatRupiah(row.annualWithdrawal) : '—'}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums text-brand-ink">
+                              {formatRupiah(row.projectedBalance)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {simKind === 'loan' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1899,20 +2619,41 @@ export function GoalsView({
           <div className="space-y-1 max-w-md mx-auto">
             <h3 className="text-sm font-semibold text-ink">Belum Ada Target Tabungan</h3>
             <p className="text-xs text-ink-subtle leading-relaxed">
-              Buat target tabungan pertama untuk Dana Darurat, Pendidikan Anak, atau Liburan Keluarga dan pantau progresnya tiap bulan.
+              Buat target tabungan pertama untuk Dana Darurat, Dana Pensiun, Pendidikan Anak, atau Liburan Keluarga dan pantau progresnya tiap bulan.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={openNew}
-            className="px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg"
-          >
-            + Buat Target Pertama
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setSimFeedback(null);
+                setSimKind('retirement');
+                setViewMode('simulators');
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs font-medium text-brand-ink bg-brand-soft hover:opacity-90 rounded-lg"
+            >
+              <Landmark className="w-4 h-4" />
+              <span>Hitung Dana Pensiun</span>
+            </button>
+            <button
+              type="button"
+              onClick={openNew}
+              className="px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg"
+            >
+              + Buat Target Pertama
+            </button>
+          </div>
         </section>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {enrichedGoals.map((g) => {
+          {enrichedGoals
+            .filter(
+              (g) =>
+                goalCategoryFilter === 'all' ||
+                !enrichedGoals.some((item) => item.category === goalCategoryFilter) ||
+                g.category === goalCategoryFilter,
+            )
+            .map((g) => {
             const linkedSourceName = fundingSources.find((s) => s.id === g.linkedSourceId)?.name;
             const achieved = g.pct >= 100;
             return (

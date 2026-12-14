@@ -179,6 +179,14 @@ export function LedgerView({
     return { rangeMin: s, rangeMax: e };
   }, [startDate, endDate]);
 
+  useEffect(() => {
+    if (scopeFilter === 'month') {
+      const bounds = getMonthDateBounds(monthKey);
+      setStartDate(bounds.start);
+      setEndDate(bounds.end);
+    }
+  }, [monthKey, scopeFilter]);
+
   const rangeSummaryLabel = useMemo(() => {
     if (rangeMin && rangeMax) {
       return `${formatShortDate(rangeMin)} – ${formatShortDate(rangeMax)}`;
@@ -186,6 +194,29 @@ export function LedgerView({
     if (rangeMin) return `Mulai ${formatShortDate(rangeMin)}`;
     if (rangeMax) return `Hingga ${formatShortDate(rangeMax)}`;
     return 'Semua tanggal';
+  }, [rangeMin, rangeMax]);
+
+  const rangeDayCount = useMemo(() => {
+    if (!rangeMin || !rangeMax) return null;
+    const startMs = new Date(`${rangeMin}T00:00:00`).getTime();
+    const endMs = new Date(`${rangeMax}T00:00:00`).getTime();
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) return null;
+    return Math.max(1, Math.round((endMs - startMs) / 86_400_000) + 1);
+  }, [rangeMin, rangeMax]);
+
+  const activeDatePreset = useMemo(() => {
+    if (!rangeMin || !rangeMax) return null;
+    const today = getTodayDateString();
+    if (rangeMin === today && rangeMax === today) return 'today';
+    if (rangeMin === shiftDateDays(today, -6) && rangeMax === today) return 'last7';
+    if (rangeMin === shiftDateDays(today, -29) && rangeMax === today) return 'last30';
+    const thisMonthBounds = getMonthDateBounds(today.slice(0, 7));
+    if (rangeMin === thisMonthBounds.start && rangeMax === thisMonthBounds.end) return 'thisMonth';
+    const prevMonthBounds = getMonthDateBounds(shiftMonthKey(today.slice(0, 7), -1));
+    if (rangeMin === prevMonthBounds.start && rangeMax === prevMonthBounds.end) return 'lastMonth';
+    const yearStart = `${today.slice(0, 4)}-01-01`;
+    if (rangeMin === yearStart && rangeMax === today) return 'thisYear';
+    return null;
   }, [rangeMin, rangeMax]);
 
   // Detect potential duplicate transactions (same type, exact amount, within 1 day, matching category or description)
@@ -361,9 +392,14 @@ export function LedgerView({
     setScopeFilter('range');
   }
 
-  function applyQuickDatePreset(preset: 'last7' | 'last30' | 'thisMonth' | 'lastMonth') {
+  function applyQuickDatePreset(
+    preset: 'today' | 'last7' | 'last30' | 'thisMonth' | 'lastMonth' | 'thisYear',
+  ) {
     const today = getTodayDateString();
-    if (preset === 'last7') {
+    if (preset === 'today') {
+      setStartDate(today);
+      setEndDate(today);
+    } else if (preset === 'last7') {
       setStartDate(shiftDateDays(today, -6));
       setEndDate(today);
     } else if (preset === 'last30') {
@@ -373,13 +409,31 @@ export function LedgerView({
       const bounds = getMonthDateBounds(today.slice(0, 7));
       setStartDate(bounds.start);
       setEndDate(bounds.end);
-    } else {
+    } else if (preset === 'lastMonth') {
       const prevMonth = shiftMonthKey(today.slice(0, 7), -1);
       const bounds = getMonthDateBounds(prevMonth);
       setStartDate(bounds.start);
       setEndDate(bounds.end);
+    } else {
+      setStartDate(`${today.slice(0, 4)}-01-01`);
+      setEndDate(today);
     }
     setScopeFilter('range');
+  }
+
+  function handleResetAllFilters() {
+    const bounds = getMonthDateBounds(monthKey);
+    setOnlyDuplicates(false);
+    setScopeFilter('month');
+    setStartDate(bounds.start);
+    setEndDate(bounds.end);
+    setSearchTerm('');
+    setTypeFilter('all');
+    handleCategoryChange('all');
+    setSubCategoryFilter('all');
+    setTagFilter('all');
+    setSourceFilter('all');
+    setMemberFilter('all');
   }
 
   async function triggerExport(format: 'csv' | 'excel', scope: 'month' | 'filtered') {
@@ -776,61 +830,89 @@ export function LedgerView({
           </div>
         )}
         {scopeFilter === 'range' && (
-          <div className="pt-3 border-t border-line-subtle flex flex-col xl:flex-row xl:items-end justify-between gap-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 max-w-xl">
-              <label className="block space-y-1">
-                <span className="block text-xs font-medium text-ink-muted">Dari Tanggal</span>
-                <input
-                  type="date"
-                  aria-label="Dari tanggal"
-                  value={startDate}
-                  max={endDate || undefined}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[40px] font-mono text-xs sm:text-sm text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
-                />
-              </label>
-              <label className="block space-y-1">
-                <span className="block text-xs font-medium text-ink-muted">Sampai Tanggal</span>
-                <input
-                  type="date"
-                  aria-label="Sampai tanggal"
-                  value={endDate}
-                  min={startDate || undefined}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[40px] font-mono text-xs sm:text-sm text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
-                />
-              </label>
+          <div className="pt-3.5 border-t border-line-subtle space-y-3">
+            <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 max-w-xl">
+                <label className="block space-y-1">
+                  <span className="block text-xs font-medium text-ink-muted">Dari Tanggal</span>
+                  <input
+                    type="date"
+                    aria-label="Dari tanggal"
+                    value={startDate}
+                    max={endDate || undefined}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="w-full px-3 py-2 min-h-[40px] font-mono text-xs sm:text-sm text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="block text-xs font-medium text-ink-muted">Sampai Tanggal</span>
+                  <input
+                    type="date"
+                    aria-label="Sampai tanggal"
+                    value={endDate}
+                    min={startDate || undefined}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className="w-full px-3 py-2 min-h-[40px] font-mono text-xs sm:text-sm text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ['today', 'Hari Ini'],
+                    ['last7', '7 Hari'],
+                    ['last30', '30 Hari'],
+                    ['thisMonth', 'Bulan Ini'],
+                    ['lastMonth', 'Bulan Lalu'],
+                    ['thisYear', 'Tahun Ini'],
+                  ] as const
+                ).map(([presetKey, label]) => {
+                  const isPresetActive = activeDatePreset === presetKey;
+                  return (
+                    <button
+                      key={presetKey}
+                      type="button"
+                      onClick={() => applyQuickDatePreset(presetKey)}
+                      className={`px-3 py-1.5 min-h-[36px] text-xs font-medium border rounded-lg transition-colors whitespace-nowrap ${
+                        isPresetActive
+                          ? 'bg-brand-soft text-brand-ink border-brand/30 font-semibold'
+                          : 'text-ink-muted hover:text-ink bg-surface-hover border-line'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+                {(startDate || endDate) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStartDate('');
+                      setEndDate('');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] text-xs font-medium text-ink-subtle hover:text-ink rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Kosongkan</span>
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  ['last7', '7 Hari Terakhir'],
-                  ['last30', '30 Hari Terakhir'],
-                  ['thisMonth', 'Bulan Ini'],
-                  ['lastMonth', 'Bulan Lalu'],
-                ] as const
-              ).map(([presetKey, label]) => (
-                <button
-                  key={presetKey}
-                  type="button"
-                  onClick={() => applyQuickDatePreset(presetKey)}
-                  className="px-3 py-1.5 min-h-[36px] text-xs font-medium text-ink-muted hover:text-ink bg-surface-hover border border-line rounded-lg transition-colors whitespace-nowrap"
-                >
-                  {label}
-                </button>
-              ))}
-              {(startDate || endDate) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-subtle">
+              <span className="font-mono tabular-nums">
+                Rentang aktif: <strong className="text-ink">{rangeSummaryLabel}</strong>
+                {rangeDayCount !== null && ` · ${rangeDayCount} hari`}
+              </span>
+              {(hasCustomFilterActive || onlyDuplicates) && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setStartDate('');
-                    setEndDate('');
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] text-xs font-medium text-ink-subtle hover:text-ink rounded-lg transition-colors whitespace-nowrap"
+                  onClick={handleResetAllFilters}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-brand-ink hover:underline"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Kosongkan</span>
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>Reset Semua Filter</span>
                 </button>
               )}
             </div>
@@ -910,6 +992,16 @@ export function LedgerView({
               >
                 <CheckSquare className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{selectionMode ? 'Tutup Pilih Massal' : 'Pilih Massal'}</span>
+              </button>
+            )}
+            {(hasCustomFilterActive || onlyDuplicates) && scopeFilter !== 'range' && (
+              <button
+                type="button"
+                onClick={handleResetAllFilters}
+                className="inline-flex items-center gap-1 text-xs font-medium text-brand-ink hover:underline"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span>Reset Filter</span>
               </button>
             )}
           </div>
@@ -1089,20 +1181,7 @@ export function LedgerView({
               memberFilter !== 'all') && (
               <button
                 type="button"
-                onClick={() => {
-                  const bounds = getMonthDateBounds(monthKey);
-                  setOnlyDuplicates(false);
-                  setScopeFilter('month');
-                  setStartDate(bounds.start);
-                  setEndDate(bounds.end);
-                  setSearchTerm('');
-                  setTypeFilter('all');
-                  handleCategoryChange('all');
-                  setSubCategoryFilter('all');
-                  setTagFilter('all');
-                  setSourceFilter('all');
-                  setMemberFilter('all');
-                }}
+                onClick={handleResetAllFilters}
                 className="px-4 py-2 text-xs font-medium text-brand-ink bg-brand-soft rounded-lg hover:opacity-90 transition-opacity"
               >
                 Reset Filter

@@ -5,10 +5,15 @@ import {
   collection,
   deleteDoc,
   doc,
+  DocumentReference,
   getDoc,
+  getDocs,
+  limit,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { User } from 'firebase/auth';
@@ -1019,4 +1024,273 @@ export async function deleteSharedLedgerEntry(roomId: string, entryId: string): 
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+export const SAMPLE_FUNDING_SOURCE_NAMES = [
+  'Rekening Utama BCA',
+  'Dompet Tunai Rumah',
+] as const;
+
+export const SAMPLE_TRANSACTION_DESCRIPTIONS = [
+  'Gaji bulanan dan tunjangan keluarga',
+  'Cicilan KPR bulan berjalan',
+  'Kiriman rutin untuk orang tua',
+  'Belanja bahan pokok dan kebutuhan dapur',
+  'Token listrik rumah 2200VA',
+  'Tagihan Wi-Fi rumah bulanan',
+  'Pengisian BBM kendaraan keluarga',
+  'Sisihan dana liburan keluarga akhir tahun',
+] as const;
+
+export const SAMPLE_REMINDER_TITLES = [
+  'Angsuran KPR Rumah',
+  'Token / Tagihan Listrik PLN',
+  'Tagihan Internet & Wi-Fi Rumah',
+  'Kiriman Bulanan Orang Tua',
+] as const;
+
+export const SAMPLE_SINKING_FUND_TITLES = [
+  'Pajak Tahunan PBB & STNK Kendaraan',
+  'Amplop Qurban Idul Adha Keluarga',
+  'Servis Besar & Ganti Ban Kendaraan',
+  'Daftar Ulang & Seragam Sekolah Anak',
+] as const;
+
+export const SAMPLE_EVENT_BUDGET_TITLES = [
+  'Rencana Mudik & Silaturahmi Keluarga',
+] as const;
+
+export const SAMPLE_WARRANTY_NAMES = [
+  'Pajak Tahunan STNK Motor Keluarga',
+  'Garansi Resmi Kulkas Inverter',
+  'Perpanjangan SIM A & C',
+] as const;
+
+const CORE_FINANCE_COLLECTIONS = [
+  'transactions',
+  'fundingSources',
+  'categoryBudgets',
+  'billReminders',
+] as const;
+
+const AUX_FINANCE_COLLECTIONS = [
+  'familyGoals',
+  'familyDebts',
+  'familyShopping',
+  'familyAssets',
+  'familyTransfers',
+  'familyEventBudgets',
+  'familyWarranties',
+  'familySinkingFunds',
+  'familyAllowances',
+  'familyStaplePrices',
+] as const;
+
+function isFirestorePermissionError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return msg.includes('permission-denied') || msg.includes('missing or insufficient permissions');
+}
+
+async function commitBatchDeletes(
+  refs: DocumentReference[],
+  errorPath: string,
+  swallowPermissionError = false,
+): Promise<number> {
+  if (refs.length === 0) return 0;
+  const CHUNK_SIZE = 400;
+  let deleted = 0;
+
+  for (let i = 0; i < refs.length; i += CHUNK_SIZE) {
+    const slice = refs.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const ref of slice) {
+      batch.delete(ref);
+    }
+    try {
+      await batch.commit();
+      deleted += slice.length;
+    } catch (error) {
+      if (swallowPermissionError && isFirestorePermissionError(error)) {
+        return deleted;
+      }
+      handleFirestoreError(error, OperationType.DELETE, errorPath);
+    }
+  }
+  return deleted;
+}
+
+async function deleteOwnedCollectionDocs(
+  collectionName: string,
+  ownerId: string,
+  swallowPermissionError = false,
+): Promise<number> {
+  let totalDeleted = 0;
+  for (let pass = 0; pass < 10; pass += 1) {
+    let snap;
+    try {
+      snap = await getDocs(
+        query(collection(db, collectionName), where('ownerId', '==', ownerId), limit(500)),
+      );
+    } catch (error) {
+      if (swallowPermissionError && isFirestorePermissionError(error)) {
+        return totalDeleted;
+      }
+      handleFirestoreError(error, OperationType.LIST, collectionName);
+    }
+
+    if (snap.empty) break;
+    const deleted = await commitBatchDeletes(
+      snap.docs.map((d) => d.ref),
+      collectionName,
+      swallowPermissionError,
+    );
+    totalDeleted += deleted;
+    if (snap.size < 500 || deleted === 0) break;
+  }
+  return totalDeleted;
+}
+
+async function deleteMatchingSampleDocs(
+  collectionName: string,
+  ownerId: string,
+  fieldName: string,
+  sampleValues: ReadonlySet<string>,
+  swallowPermissionError = false,
+): Promise<number> {
+  let snap;
+  try {
+    snap = await getDocs(
+      query(collection(db, collectionName), where('ownerId', '==', ownerId), limit(500)),
+    );
+  } catch (error) {
+    if (swallowPermissionError && isFirestorePermissionError(error)) {
+      return 0;
+    }
+    handleFirestoreError(error, OperationType.LIST, collectionName);
+  }
+
+  const refs = snap.docs
+    .filter((d) => {
+      const val = d.data()?.[fieldName];
+      return typeof val === 'string' && sampleValues.has(val.trim());
+    })
+    .map((d) => d.ref);
+
+  return commitBatchDeletes(refs, collectionName, swallowPermissionError);
+}
+
+export async function resetSampleFirestoreData(ownerId: string): Promise<{
+  coreDeleted: number;
+  auxDeleted: number;
+}> {
+  const sampleTxSet = new Set<string>(SAMPLE_TRANSACTION_DESCRIPTIONS);
+  const sampleSourceSet = new Set<string>(SAMPLE_FUNDING_SOURCE_NAMES);
+  const sampleReminderSet = new Set<string>(SAMPLE_REMINDER_TITLES);
+  const sampleSinkingSet = new Set<string>(SAMPLE_SINKING_FUND_TITLES);
+  const sampleEventSet = new Set<string>(SAMPLE_EVENT_BUDGET_TITLES);
+  const sampleWarrantySet = new Set<string>(SAMPLE_WARRANTY_NAMES);
+
+  let coreDeleted = 0;
+
+  let txSnap;
+  try {
+    txSnap = await getDocs(
+      query(collection(db, 'transactions'), where('ownerId', '==', ownerId), limit(500)),
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'transactions');
+  }
+
+  const sampleTxRefs: DocumentReference[] = [];
+  const customTxSourceIds = new Set<string>();
+  for (const d of txSnap.docs) {
+    const data = d.data() as { description?: unknown; fundingSourceId?: unknown };
+    const desc = typeof data.description === 'string' ? data.description.trim() : '';
+    if (sampleTxSet.has(desc)) {
+      sampleTxRefs.push(d.ref);
+    } else if (typeof data.fundingSourceId === 'string' && data.fundingSourceId.trim()) {
+      customTxSourceIds.add(data.fundingSourceId.trim());
+    }
+  }
+  coreDeleted += await commitBatchDeletes(sampleTxRefs, 'transactions', false);
+
+  let remSnap;
+  try {
+    remSnap = await getDocs(
+      query(collection(db, 'billReminders'), where('ownerId', '==', ownerId), limit(500)),
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'billReminders');
+  }
+
+  const sampleRemRefs: DocumentReference[] = [];
+  const customRemSourceIds = new Set<string>();
+  for (const d of remSnap.docs) {
+    const data = d.data() as { title?: unknown; fundingSourceId?: unknown };
+    const title = typeof data.title === 'string' ? data.title.trim() : '';
+    if (sampleReminderSet.has(title)) {
+      sampleRemRefs.push(d.ref);
+    } else if (typeof data.fundingSourceId === 'string' && data.fundingSourceId.trim()) {
+      customRemSourceIds.add(data.fundingSourceId.trim());
+    }
+  }
+  coreDeleted += await commitBatchDeletes(sampleRemRefs, 'billReminders', false);
+
+  let srcSnap;
+  try {
+    srcSnap = await getDocs(
+      query(collection(db, 'fundingSources'), where('ownerId', '==', ownerId), limit(100)),
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'fundingSources');
+  }
+
+  const sampleSrcRefs = srcSnap.docs
+    .filter((d) => {
+      const name = typeof d.data()?.name === 'string' ? d.data().name.trim() : '';
+      return (
+        sampleSourceSet.has(name) &&
+        !customTxSourceIds.has(d.id) &&
+        !customRemSourceIds.has(d.id)
+      );
+    })
+    .map((d) => d.ref);
+  coreDeleted += await commitBatchDeletes(sampleSrcRefs, 'fundingSources', false);
+
+  let auxDeleted = 0;
+  auxDeleted += await deleteMatchingSampleDocs(
+    'familySinkingFunds',
+    ownerId,
+    'title',
+    sampleSinkingSet,
+    true,
+  );
+  auxDeleted += await deleteMatchingSampleDocs(
+    'familyEventBudgets',
+    ownerId,
+    'title',
+    sampleEventSet,
+    true,
+  );
+  auxDeleted += await deleteMatchingSampleDocs(
+    'familyWarranties',
+    ownerId,
+    'name',
+    sampleWarrantySet,
+    true,
+  );
+
+  return { coreDeleted, auxDeleted };
+}
+
+export async function resetAllUserFirestoreData(ownerId: string): Promise<number> {
+  let totalDeleted = 0;
+  for (const colName of CORE_FINANCE_COLLECTIONS) {
+    totalDeleted += await deleteOwnedCollectionDocs(colName, ownerId, false);
+  }
+  for (const colName of AUX_FINANCE_COLLECTIONS) {
+    totalDeleted += await deleteOwnedCollectionDocs(colName, ownerId, true);
+  }
+  return totalDeleted;
+}
+
 

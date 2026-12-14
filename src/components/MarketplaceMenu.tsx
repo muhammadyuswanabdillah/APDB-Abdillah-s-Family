@@ -177,7 +177,7 @@ export function MarketplaceQuickGrid({
   return (
     <section
       aria-label="Menu cepat fitur keluarga"
-      className="lg:hidden bg-surface border border-line rounded-2xl p-3.5 sm:p-4 space-y-3"
+      className="lg:hidden bg-surface border border-line rounded-2xl p-3.5 sm:p-4 md:p-5 space-y-3 sm:space-y-3.5"
     >
       <div className="flex items-center justify-between gap-2 px-0.5">
         <h2 className="text-sm font-semibold text-ink">Menu Layanan Keluarga</h2>
@@ -191,7 +191,7 @@ export function MarketplaceQuickGrid({
         </button>
       </div>
 
-      <div className="grid grid-cols-4 sm:grid-cols-6 gap-x-2 gap-y-3">
+      <div className="grid grid-cols-4 sm:grid-cols-6 gap-x-2 sm:gap-x-3 gap-y-3 sm:gap-y-3.5">
         {tiles.map((tile) => {
           const Icon = tile.icon;
           return (
@@ -202,7 +202,7 @@ export function MarketplaceQuickGrid({
               onClick={tile.onClick}
               className={`${
                 tile.tabletExtra ? 'hidden sm:flex' : 'flex'
-              } flex-col items-center justify-start gap-1.5 py-1 px-0.5 min-h-[44px] rounded-xl hover:bg-surface-hover transition-colors group`}
+              } flex-col items-center justify-start gap-1.5 py-1.5 sm:py-2 px-1 min-h-[44px] rounded-xl hover:bg-surface-hover transition-colors group`}
             >
               <div
                 className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-2xl border flex items-center justify-center transition-transform group-hover:-translate-y-0.5 ${tile.iconBoxClass}`}
@@ -214,7 +214,7 @@ export function MarketplaceQuickGrid({
                   </span>
                 )}
               </div>
-              <span className="text-[11px] leading-tight font-medium text-ink text-center line-clamp-2 max-w-[74px]">
+              <span className="text-[11px] sm:text-xs leading-tight font-medium text-ink text-center line-clamp-2 max-w-[74px] sm:max-w-[96px]">
                 {tile.label}
               </span>
             </motion.button>
@@ -358,8 +358,8 @@ export function MarketplaceMenuSheet({
               </button>
             </div>
 
-            {/* Search bar + optional mobile PWA Install Banner */}
-            <div className="px-4 sm:px-6 pt-3 pb-2 space-y-2.5 shrink-0">
+            {/* Search bar + optional mobile/tablet PWA Install Banner */}
+            <div className="px-4 sm:px-6 pt-3 pb-2.5 space-y-2.5 shrink-0">
               <div className="relative">
                 <Search className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -380,9 +380,7 @@ export function MarketplaceMenuSheet({
                   </button>
                 )}
               </div>
-              <div className="flex justify-start">
-                <PWAInstallButton appName={appName} variant="card" />
-              </div>
+              <PWAInstallButton appName={appName} variant="card" />
             </div>
 
             {/* Scrollable categorized icon grid */}
@@ -413,14 +411,14 @@ export function MarketplaceMenuSheet({
                                 | 'import_marketplace',
                             )
                           }
-                          className="flex flex-col items-center justify-start gap-1.5 py-1.5 px-1 min-h-[44px] rounded-xl hover:bg-surface-hover transition-colors"
+                          className="flex flex-col items-center justify-start gap-1.5 py-2 px-1.5 min-h-[44px] rounded-xl bg-surface-hover/50 sm:bg-transparent hover:bg-surface-hover border border-transparent hover:border-line-subtle transition-colors"
                         >
                           <div
-                            className={`w-11 h-11 rounded-2xl border flex items-center justify-center ${action.iconBoxClass}`}
+                            className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl border flex items-center justify-center ${action.iconBoxClass}`}
                           >
                             <Icon className="w-5 h-5" />
                           </div>
-                          <span className="text-[11px] font-medium text-ink text-center leading-tight line-clamp-1">
+                          <span className="text-[11px] sm:text-xs font-medium text-ink text-center leading-tight line-clamp-1">
                             {action.shortLabel}
                           </span>
                         </button>
@@ -447,7 +445,7 @@ export function MarketplaceMenuSheet({
                       <p className="text-xs font-semibold text-ink-subtle">
                         {MARKETPLACE_GROUP_TITLES[groupKey]}
                       </p>
-                      <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 gap-x-2 gap-y-3">
+                      <div className="grid grid-cols-4 sm:grid-cols-6 gap-x-2 sm:gap-x-3 gap-y-3">
                         {items.map((item) => {
                           const Icon = item.icon;
                           const active = activeTab === item.id;
@@ -460,14 +458,14 @@ export function MarketplaceMenuSheet({
                               type="button"
                               whileTap={{ scale: 0.94 }}
                               onClick={() => handleSelectTab(item.id)}
-                              className={`flex flex-col items-center justify-start gap-1.5 py-1.5 px-1 min-h-[44px] rounded-xl transition-colors ${
+                              className={`flex flex-col items-center justify-start gap-1.5 py-2 px-1 min-h-[44px] rounded-xl transition-colors ${
                                 active
                                   ? 'bg-brand-soft/60 ring-1 ring-brand/40'
                                   : 'hover:bg-surface-hover'
                               }`}
                             >
                               <div
-                                className={`relative w-11 h-11 rounded-2xl border flex items-center justify-center ${item.iconBoxClass}`}
+                                className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-2xl border flex items-center justify-center ${item.iconBoxClass}`}
                               >
                                 <Icon className="w-5 h-5" />
                                 {showNotifBadge && (
@@ -482,7 +480,7 @@ export function MarketplaceMenuSheet({
                                 )}
                               </div>
                               <span
-                                className={`text-[11px] leading-tight text-center line-clamp-2 max-w-[74px] ${
+                                className={`text-[11px] sm:text-xs leading-tight text-center line-clamp-2 max-w-[74px] sm:max-w-[92px] ${
                                   active ? 'font-semibold text-brand-ink' : 'font-medium text-ink'
                                 }`}
                               >
@@ -499,12 +497,12 @@ export function MarketplaceMenuSheet({
                               handleClose();
                               onOpenAppearance();
                             }}
-                            className="flex flex-col items-center justify-start gap-1.5 py-1.5 px-1 min-h-[44px] rounded-xl transition-colors hover:bg-surface-hover"
+                            className="flex flex-col items-center justify-start gap-1.5 py-2 px-1 min-h-[44px] rounded-xl transition-colors hover:bg-surface-hover"
                           >
-                            <div className="w-11 h-11 rounded-2xl border flex items-center justify-center bg-fuchsia-50 dark:bg-fuchsia-950/60 text-fuchsia-600 dark:text-fuchsia-400 border-fuchsia-200/70 dark:border-fuchsia-800/50">
+                            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl border flex items-center justify-center bg-fuchsia-50 dark:bg-fuchsia-950/60 text-fuchsia-600 dark:text-fuchsia-400 border-fuchsia-200/70 dark:border-fuchsia-800/50">
                               <Palette className="w-5 h-5" />
                             </div>
-                            <span className="text-[11px] leading-tight text-center line-clamp-2 max-w-[74px] font-medium text-ink">
+                            <span className="text-[11px] sm:text-xs leading-tight text-center line-clamp-2 max-w-[74px] sm:max-w-[92px] font-medium text-ink">
                               Tema
                             </span>
                           </motion.button>

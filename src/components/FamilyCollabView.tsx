@@ -11,6 +11,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   ScanLine,
   Send,
   ShieldCheck,
@@ -19,6 +20,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { ConfirmModal } from './ConfirmModal';
 import {
   EXPENSE_CATEGORIES,
   formatMonthLabel,
@@ -95,6 +97,8 @@ interface FamilyCollabViewProps {
   onImportBatchTransactions?: (items: TransactionInput[]) => Promise<number>;
   onOpenMarketplaceImport?: () => void;
   onOpenLiveChat?: () => void;
+  onResetSampleData?: () => Promise<{ deletedCount: number }>;
+  onResetAllData?: () => Promise<{ deletedCount: number }>;
   cloudSyncNeedsRulesDeploy?: boolean;
 }
 
@@ -123,6 +127,8 @@ export function FamilyCollabView({
   onImportBatchTransactions,
   onOpenMarketplaceImport,
   onOpenLiveChat,
+  onResetSampleData,
+  onResetAllData,
   cloudSyncNeedsRulesDeploy = false,
 }: FamilyCollabViewProps) {
   const [familyNameInput, setFamilyNameInput] = useState(familyName);
@@ -137,6 +143,11 @@ export function FamilyCollabView({
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [importingPkg, setImportingPkg] = useState(false);
+
+  const [resetConfirmMode, setResetConfirmMode] = useState<'sample' | 'all' | null>(null);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetStatus, setResetStatus] = useState<string | null>(null);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   // Real-time Shared Family Ledger state
   const activeRoomId = useMemo(() => {
@@ -721,6 +732,39 @@ export function FamilyCollabView({
     } finally {
       setImportingPkg(false);
       e.target.value = '';
+    }
+  }
+
+  async function handleConfirmResetData() {
+    if (!resetConfirmMode || resetBusy) return;
+    setResetBusy(true);
+    setResetStatus(null);
+    setResetError(null);
+    const mode = resetConfirmMode;
+
+    try {
+      if (mode === 'sample' && onResetSampleData) {
+        const { deletedCount } = await onResetSampleData();
+        setResetStatus(
+          deletedCount > 0
+            ? `${deletedCount} data contoh bawaan berhasil dihapus. Catatan pribadi Anda tetap aman.`
+            : 'Tidak ada data contoh bawaan yang tersisa di akun Anda.',
+        );
+      } else if (mode === 'all' && onResetAllData) {
+        const { deletedCount } = await onResetAllData();
+        setResetStatus(
+          deletedCount > 0
+            ? `Semua data keuangan (${deletedCount} catatan) berhasil direset. Anda dapat mulai mencatat dari awal.`
+            : 'Seluruh data keuangan sudah bersih dan siap digunakan dari awal.',
+        );
+      }
+      setResetConfirmMode(null);
+    } catch (err) {
+      setResetError(
+        err instanceof Error ? err.message : 'Gagal membersihkan data. Silakan coba lagi.',
+      );
+    } finally {
+      setResetBusy(false);
     }
   }
 
@@ -1549,6 +1593,102 @@ export function FamilyCollabView({
           </ol>
         </div>
       </section>
+
+      {(onResetSampleData || onResetAllData) && (
+        <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-4">
+          <div className="space-y-1">
+            <h3 className="text-base font-semibold text-ink">Reset &amp; Bersihkan Data</h3>
+            <p className="text-xs text-ink-muted leading-relaxed">
+              Bersihkan data contoh bawaan tanpa mengganggu catatan pribadi Anda, atau kosongkan seluruh data keuangan untuk memulai pembukuan keluarga dari awal.
+            </p>
+          </div>
+
+          <div className="divide-y divide-line-subtle">
+            {onResetSampleData && (
+              <div className="py-4 first:pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-ink">Hapus Data Contoh Bawaan</p>
+                  <p className="text-xs text-ink-muted leading-relaxed">
+                    Menghapus 8 transaksi contoh, 4 pengingat tagihan contoh, pos musiman/STNK contoh, serta rekening contoh (Rekening Utama BCA &amp; Dompet Tunai Rumah) jika belum dipakai transaksi pribadi.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={resetBusy}
+                  onClick={() => {
+                    setResetStatus(null);
+                    setResetError(null);
+                    setResetConfirmMode('sample');
+                  }}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg shrink-0 whitespace-nowrap disabled:opacity-60"
+                >
+                  <RotateCcw className="w-4 h-4 text-brand" />
+                  <span>Hapus Data Contoh</span>
+                </button>
+              </div>
+            )}
+
+            {onResetAllData && (
+              <div className="py-4 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-red-600 dark:text-red-400">
+                    Reset Semua Data Keuangan
+                  </p>
+                  <p className="text-xs text-ink-muted leading-relaxed">
+                    Menghapus seluruh transaksi, sumber dana, anggaran, tagihan, target tabungan, hutang/piutang, aset, dan daftar belanja Anda. Akun Google, nama keluarga, dan PIN keamanan tetap tersimpan.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={resetBusy}
+                  onClick={() => {
+                    setResetStatus(null);
+                    setResetError(null);
+                    setResetConfirmMode('all');
+                  }}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg shrink-0 whitespace-nowrap disabled:opacity-60"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Reset Semua Data</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {resetStatus && (
+            <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400" role="status">
+              {resetStatus}
+            </p>
+          )}
+          {resetError && (
+            <p className="text-xs font-medium text-red-600 dark:text-red-400" role="alert">
+              {resetError}
+            </p>
+          )}
+        </section>
+      )}
+
+      <ConfirmModal
+        open={resetConfirmMode !== null}
+        title={
+          resetConfirmMode === 'sample'
+            ? 'Hapus Data Contoh Bawaan?'
+            : 'Reset Semua Data Keuangan?'
+        }
+        description={
+          resetConfirmMode === 'sample'
+            ? 'Hanya data contoh bawaan (transaksi contoh, pengingat tagihan contoh, pos contoh, dan dompet contoh yang belum dipakai transaksi pribadi) yang akan dihapus. Catatan pribadi Anda tetap aman.'
+            : 'Semua transaksi, rekening/sumber dana, anggaran, pengingat tagihan, target tabungan, hutang, aset, dan daftar belanja di akun ini akan dihapus permanen. Sebaiknya ekspor Paket Keluarga (.JSON) terlebih dahulu bila perlu cadangan.'
+        }
+        confirmLabel={
+          resetConfirmMode === 'sample' ? 'Ya, Hapus Data Contoh' : 'Ya, Reset Semua Data'
+        }
+        busy={resetBusy}
+        onConfirm={handleConfirmResetData}
+        onCancel={() => {
+          if (!resetBusy) setResetConfirmMode(null);
+        }}
+      />
     </div>
   );
 }

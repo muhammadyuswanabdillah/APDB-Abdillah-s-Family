@@ -48,7 +48,7 @@ export function PWAInstallButton({
           type="button"
           onClick={() => void handleClick()}
           title={`Pasang ${appName} ke layar utama HP / desktop`}
-          className="hidden md:inline-flex items-center gap-1.5 px-3 min-h-[40px] text-xs font-medium text-brand-ink bg-brand-soft border border-brand/25 hover:opacity-90 rounded-lg transition-opacity whitespace-nowrap shrink-0"
+          className="hidden lg:inline-flex items-center gap-1.5 px-3 min-h-[40px] text-xs font-medium text-brand-ink bg-brand-soft border border-brand/25 hover:opacity-90 rounded-lg transition-opacity whitespace-nowrap shrink-0"
         >
           <Download className="w-3.5 h-3.5 text-brand shrink-0" />
           <span>Pasang App</span>

@@ -63,6 +63,11 @@ import {
   removeBillReminder,
   removeFundingSource,
   removeTransaction,
+  resetAllUserFirestoreData,
+  resetSampleFirestoreData,
+  SAMPLE_EVENT_BUDGET_TITLES,
+  SAMPLE_SINKING_FUND_TITLES,
+  SAMPLE_WARRANTY_NAMES,
   seedSampleFamilyData,
   seedSampleReminders,
   setBillReminderPaidMonth,
@@ -2763,6 +2768,93 @@ function FinanceWorkspace() {
     }
   }
 
+  async function handleResetSampleData(): Promise<{ deletedCount: number }> {
+    if (!uid) return { deletedCount: 0 };
+
+    const sampleSinkingSet = new Set<string>(SAMPLE_SINKING_FUND_TITLES);
+    const sampleEventSet = new Set<string>(SAMPLE_EVENT_BUDGET_TITLES);
+    const sampleWarrantySet = new Set<string>(SAMPLE_WARRANTY_NAMES);
+
+    const nextSinking = sinkingFunds.filter((item) => !sampleSinkingSet.has(item.title.trim()));
+    const nextEvents = eventPlans.filter((item) => !sampleEventSet.has(item.title.trim()));
+    const nextWarranties = warranties.filter((item) => !sampleWarrantySet.has(item.name.trim()));
+
+    const localAuxRemoved =
+      (sinkingFunds.length - nextSinking.length) +
+      (eventPlans.length - nextEvents.length) +
+      (warranties.length - nextWarranties.length);
+
+    if (nextSinking.length !== sinkingFunds.length) {
+      setSinkingFunds(nextSinking);
+      saveSinkingFunds(uid, nextSinking);
+    }
+    if (nextEvents.length !== eventPlans.length) {
+      setEventPlans(nextEvents);
+      saveEventBudgets(uid, nextEvents);
+    }
+    if (nextWarranties.length !== warranties.length) {
+      setWarranties(nextWarranties);
+      saveWarrantyItems(uid, nextWarranties);
+    }
+
+    const { coreDeleted, auxDeleted } = await resetSampleFirestoreData(uid);
+    return {
+      deletedCount: coreDeleted + Math.max(auxDeleted, localAuxRemoved),
+    };
+  }
+
+  async function handleResetAllData(): Promise<{ deletedCount: number }> {
+    if (!uid) return { deletedCount: 0 };
+
+    const localAuxFallbackCount =
+      goals.length +
+      debts.length +
+      shoppingItems.length +
+      assets.length +
+      transfers.length +
+      eventPlans.length +
+      warranties.length +
+      sinkingFunds.length +
+      allowances.length +
+      staplePrices.length +
+      recurringRules.length;
+
+    // Clear localStorage and React states first so empty cloud snapshots never re-migrate old local items.
+    setGoals([]);
+    saveGoals(uid, []);
+    setDebts([]);
+    saveDebts(uid, []);
+    setShoppingItems([]);
+    saveShoppingItems(uid, []);
+    setAssets([]);
+    saveAssets(uid, []);
+    setTransfers([]);
+    saveTransfers(uid, []);
+    setEventPlans([]);
+    saveEventBudgets(uid, []);
+    setWarranties([]);
+    saveWarrantyItems(uid, []);
+    setSinkingFunds([]);
+    saveSinkingFunds(uid, []);
+    setAllowances([]);
+    saveAllowances(uid, []);
+    setStaplePrices([]);
+    saveStaplePrices(uid, []);
+    setRecurringRules([]);
+    saveRecurringRules(uid, []);
+
+    knownCloudIdsRef.current = {};
+    autoPostedSessionRef.current.clear();
+    setAutoPostNotice(null);
+    setDismissedIds([]);
+    saveDismissedNotificationIds([]);
+
+    const cloudDeleted = await resetAllUserFirestoreData(uid);
+    return {
+      deletedCount: Math.max(cloudDeleted, localAuxFallbackCount),
+    };
+  }
+
   const activeNavLabel = NAV_ITEMS.find((n) => n.id === activeTab)?.label || 'Ringkasan';
   const showDesktopSidebar = layout === 'sidebar';
   const activeNotifCount = activeNotifications.length;
@@ -2771,6 +2863,9 @@ function FinanceWorkspace() {
   const topNavPrimaryItems = NAV_ITEMS.filter((i) => TOPNAV_PRIMARY_TABS.includes(i.id));
   const topNavMoreItems = NAV_ITEMS.filter((i) => TOPNAV_MORE_TABS.includes(i.id));
   const activeTopNavMoreItem = topNavMoreItems.find((i) => i.id === activeTab) || null;
+  const activeTabletMoreMeta = !TOPNAV_PRIMARY_TABS.includes(activeTab)
+    ? NAV_ITEMS.find((i) => i.id === activeTab) || null
+    : null;
   const mobilePrimaryNavItems = NAV_ITEMS.filter((i) => MOBILE_PRIMARY_TABS.includes(i.id));
   const isMobileMoreTabActive = !MOBILE_PRIMARY_TABS.includes(activeTab);
 
@@ -2923,7 +3018,7 @@ function FinanceWorkspace() {
         {/* Top Bar (56px on mobile, 64px on desktop) */}
         <header className="h-14 lg:h-16 bg-surface/95 backdrop-blur-md border-b border-line sticky top-0 z-30 print:hidden">
           <div
-            className={`h-full px-4 sm:px-8 flex items-center justify-between gap-2 sm:gap-3 ${
+            className={`h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-2.5 lg:gap-3 ${
               showDesktopSidebar ? '' : 'max-w-7xl mx-auto w-full'
             }`}
           >
@@ -2936,7 +3031,9 @@ function FinanceWorkspace() {
                   showDesktopSidebar ? 'lg:hidden' : ''
                 } group flex items-center gap-1.5 text-base sm:text-lg font-bold tracking-tight text-ink whitespace-nowrap shrink-0 min-w-0`}
               >
-                <span className="truncate max-w-[165px] sm:max-w-[260px]">{branding.appName}</span>
+                <span className="truncate max-w-[165px] sm:max-w-[200px] lg:max-w-[260px]">
+                  {branding.appName}
+                </span>
                 <Pencil className="w-3.5 h-3.5 text-ink-subtle opacity-60 group-hover:opacity-100 shrink-0" />
               </button>
               {showDesktopSidebar && (
@@ -2967,7 +3064,7 @@ function FinanceWorkspace() {
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
-                <span className="px-2 text-xs font-medium text-ink whitespace-nowrap tabular-nums min-w-[116px] text-center">
+                <span className="px-1.5 lg:px-2 text-xs font-medium text-ink whitespace-nowrap tabular-nums min-w-[96px] lg:min-w-[116px] text-center">
                   {formatMonthLabel(monthKey)}
                 </span>
                 <button
@@ -3034,22 +3131,23 @@ function FinanceWorkspace() {
                 onClick={() => openAppearance('appearance')}
                 className={`hidden ${
                   showDesktopSidebar ? 'md:inline-flex lg:hidden' : 'md:inline-flex'
-                } items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-3 text-xs font-medium text-ink-muted bg-surface border border-line hover:text-ink hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap shrink-0`}
+                } items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-2.5 lg:px-3 text-xs font-medium text-ink-muted bg-surface border border-line hover:text-ink hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap shrink-0`}
                 aria-label="Pengaturan header, tema dan banner"
                 title="Header, Tema & Banner"
               >
                 <Palette className="w-4 h-4 text-brand shrink-0" />
-                <span>Tampilan</span>
+                <span className="hidden lg:inline">Tampilan</span>
               </button>
 
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.97 }}
                 onClick={() => openNewTransaction('expense')}
-                className="hidden md:inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 min-h-[40px] text-xs sm:text-sm font-medium text-white bg-brand rounded-lg hover:bg-brand-hover transition-colors whitespace-nowrap shrink-0 shadow-xs"
+                className="hidden md:inline-flex items-center justify-center gap-1.5 px-3 lg:px-4 min-h-[40px] text-xs lg:text-sm font-medium text-white bg-brand rounded-lg hover:bg-brand-hover transition-colors whitespace-nowrap shrink-0 shadow-xs"
               >
-                <Plus className="w-4 h-4" />
-                <span>Catat Transaksi</span>
+                <Plus className="w-4 h-4 shrink-0" />
+                <span className="lg:hidden">Catat</span>
+                <span className="hidden lg:inline">Catat Transaksi</span>
               </motion.button>
 
               <button
@@ -3074,13 +3172,23 @@ function FinanceWorkspace() {
             showDesktopSidebar ? 'lg:hidden' : ''
           } sticky top-14 lg:top-16 z-20 bg-surface/95 backdrop-blur-md border-b border-line print:hidden`}
         >
-          <div className="max-w-7xl w-full mx-auto px-4 sm:px-8 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-0.5 lg:gap-1 min-w-0">
+          <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 lg:gap-3">
+            <div className="flex items-center gap-0.5 lg:gap-1 min-w-0 flex-1 lg:flex-initial">
               <div className="flex items-center gap-0.5 lg:gap-1 overflow-x-auto no-scrollbar">
                 {topNavPrimaryItems.map((item) => {
                   const Icon = item.icon;
                   const active = activeTab === item.id;
-                  const compactLabel =
+                  const tabletLabel =
+                    item.id === 'sources'
+                      ? 'Rekening'
+                      : item.id === 'goals'
+                        ? 'Target'
+                        : item.id === 'reminders'
+                          ? 'Tagihan'
+                          : item.id === 'reports'
+                            ? 'Laporan'
+                            : item.label;
+                  const desktopCompactLabel =
                     item.id === 'goals'
                       ? 'Target'
                       : item.id === 'reports'
@@ -3091,14 +3199,15 @@ function FinanceWorkspace() {
                       key={item.id}
                       type="button"
                       onClick={() => navigateToTab(item.id)}
-                      className={`relative flex items-center gap-1.5 px-2.5 lg:px-3 ${
+                      className={`relative flex items-center gap-1.5 px-2 md:px-2.5 lg:px-3 ${
                         layout === 'compact' ? 'py-2.5' : 'py-3'
                       } text-xs lg:text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                         active ? 'text-brand-ink' : 'text-ink-muted hover:text-ink'
                       }`}
                     >
                       <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-brand' : ''}`} />
-                      <span className="xl:hidden">{compactLabel}</span>
+                      <span className="lg:hidden">{tabletLabel}</span>
+                      <span className="hidden lg:inline xl:hidden">{desktopCompactLabel}</span>
                       <span className="hidden xl:inline">{item.label}</span>
                       {item.id === 'reminders' && activeNotifCount > 0 && (
                         <span className="text-xs font-mono font-semibold tabular-nums text-red-600 dark:text-red-400">
@@ -3117,8 +3226,8 @@ function FinanceWorkspace() {
                 })}
               </div>
 
-              {/* Overflow / Utility Menu Dropdown (never clipped) */}
-              <div ref={desktopMoreRef} className="relative shrink-0">
+              {/* Overflow / Utility Menu Dropdown (Desktop Topnav & Compact only) */}
+              <div ref={desktopMoreRef} className="hidden lg:block relative shrink-0">
                 <button
                   type="button"
                   onClick={() => setDesktopMoreOpen((prev) => !prev)}
@@ -3245,19 +3354,21 @@ function FinanceWorkspace() {
             </div>
 
             {/* Tablet Marketplace Icon Menu Launcher (< lg) */}
-            <button
-              type="button"
-              onClick={() => setMobileMoreOpen(true)}
-              className={`lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 my-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                !['overview', 'ledger', 'sources', 'goals', 'reminders'].includes(activeTab)
-                  ? 'bg-brand-soft text-brand-ink border border-brand/30'
-                  : 'bg-surface-hover text-ink hover:bg-brand-soft hover:text-brand-ink border border-line'
-              }`}
-              aria-label="Buka semua menu layanan"
-            >
-              <LayoutGrid className="w-3.5 h-3.5 text-brand shrink-0" />
-              <span>Semua Menu</span>
-            </button>
+            <div className="lg:hidden pl-2.5 border-l border-line-subtle shrink-0">
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(true)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 my-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  activeTabletMoreMeta
+                    ? 'bg-brand-soft text-brand-ink border border-brand/30'
+                    : 'bg-surface-hover text-ink hover:bg-brand-soft hover:text-brand-ink border border-line'
+                }`}
+                aria-label="Buka semua menu layanan"
+              >
+                <LayoutGrid className="w-3.5 h-3.5 text-brand shrink-0" />
+                <span>{activeTabletMoreMeta ? activeTabletMoreMeta.mobileLabel : 'Semua Menu'}</span>
+              </button>
+            </div>
 
             {!showDesktopSidebar && (
               <p className="hidden xl:block text-xs text-ink-subtle truncate max-w-[180px] shrink-0">
@@ -3606,6 +3717,8 @@ function FinanceWorkspace() {
                   onImportBatchTransactions={handleImportBatchTransactions}
                   onOpenMarketplaceImport={() => handleOpenImportModal('marketplace')}
                   onOpenLiveChat={() => navigateToTab('chat')}
+                  onResetSampleData={handleResetSampleData}
+                  onResetAllData={handleResetAllData}
                 />
               )}
 

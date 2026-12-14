@@ -51,6 +51,7 @@ import {
 } from '../types/finance';
 import { AnimatedRupiah } from './AnimatedRupiah';
 import { CashflowBarTrendChart } from './CashflowBarTrendChart';
+import { DailyCashflowBarChart } from './DailyCashflowBarChart';
 import { DailyCumulativeCashflowChart } from './DailyCumulativeCashflowChart';
 import { AnimatedPercent } from './DonutPrimitives';
 import { ExpenseDonutChart } from './ExpenseDonutChart';
@@ -1565,6 +1566,17 @@ export function OverviewView({
           isCompact={isCompact}
           onApplyBudgetSuggestion={onApplyBudgetSuggestion}
           onOpenNewTransaction={onOpenNewTransaction}
+        />
+      )}
+
+      {/* Interactive Daily Income vs Expense Comparison Bar Chart */}
+      {!isBrandNew && (
+        <DailyCashflowBarChart
+          monthKey={monthKey}
+          monthTransactions={monthTransactions}
+          isCompact={isCompact}
+          onOpenNewTransaction={onOpenNewTransaction}
+          onEditTransaction={onEditTransaction}
         />
       )}
 

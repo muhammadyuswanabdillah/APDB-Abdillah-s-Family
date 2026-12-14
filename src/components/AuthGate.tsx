@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowRight, BookOpen, ShieldCheck, Wallet } from 'lucide-react';
-import { signInWithGoogleSheets } from '../lib/firebase';
+import { ArrowRight, BookOpen, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
+import { auth, signInWithGoogle } from '../lib/firebase';
 import { EXPENSE_CATEGORIES } from '../lib/constants';
 import { getSavedBranding } from '../lib/preferences';
 
@@ -31,24 +31,56 @@ function GoogleMark() {
 export function AuthGate() {
   const [signingIn, setSigningIn] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [needsDomainHint, setNeedsDomainHint] = useState(false);
   const branding = getSavedBranding();
+
+  async function handleClearCacheAndReload() {
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((reg) => reg.unregister()));
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((key) => caches.delete(key)));
+      }
+    } catch {
+      // Ignore cache cleanup errors and proceed with reload
+    }
+    window.location.reload();
+  }
 
   async function handleGoogleLogin() {
     setSigningIn(true);
     setErrorMsg(null);
+    setNeedsDomainHint(false);
     try {
-      await signInWithGoogleSheets();
+      await signInWithGoogle();
     } catch (error) {
       const code =
         typeof error === 'object' && error !== null && 'code' in error
           ? String((error as { code?: unknown }).code || '')
           : '';
+      const rawMessage = error instanceof Error ? error.message : String(error || '');
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         setErrorMsg('Login dibatalkan sebelum selesai. Silakan klik masuk lagi.');
       } else if (code === 'auth/popup-blocked') {
         setErrorMsg('Pop-up login diblokir oleh browser. Izinkan pop-up untuk situs ini lalu coba lagi.');
       } else if (code === 'auth/unauthorized-domain') {
-        setErrorMsg('Domain aplikasi belum diotorisasi di Firebase Authentication.');
+        const currentHost =
+          typeof window !== 'undefined' ? window.location.hostname : '';
+        const activeProject = auth.app.options.projectId || 'Firebase';
+        setNeedsDomainHint(true);
+        setErrorMsg(
+          `Domain "${currentHost}" belum diotorisasi di Firebase Authentication (proyek: ${activeProject}). Muat ulang aplikasi atau tambahkan domain ini di Firebase Console → Authentication → Settings → Authorized domains.`,
+        );
+      } else if (
+        code === 'auth/access-denied' ||
+        rawMessage.toLowerCase().includes('access_denied')
+      ) {
+        setErrorMsg(
+          'Akses login ditolak (403 access_denied) karena layar izin OAuth masih berstatus Testing. Gunakan akun Google pemilik proyek atau tambahkan email Anda di Google Cloud Console → OAuth consent screen → Test users.',
+        );
       } else if (code === 'auth/network-request-failed') {
         setErrorMsg('Koneksi ke layanan autentikasi Google gagal. Periksa jaringan atau nonaktifkan pemblokir skrip lalu coba lagi.');
       } else {
@@ -110,9 +142,21 @@ export function AuthGate() {
           </div>
 
           {errorMsg && (
-            <p className="text-sm text-red-600 dark:text-red-400 font-medium" role="alert">
-              {errorMsg}
-            </p>
+            <div className="space-y-2" role="alert">
+              <p className="text-sm text-red-600 dark:text-red-400 font-medium">
+                {errorMsg}
+              </p>
+              {needsDomainHint && (
+                <button
+                  type="button"
+                  onClick={() => void handleClearCacheAndReload()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Segarkan &amp; Bersihkan Cache</span>
+                </button>
+              )}
+            </div>
           )}
 
           <div className="pt-6 border-t border-line grid grid-cols-1 sm:grid-cols-3 gap-6">

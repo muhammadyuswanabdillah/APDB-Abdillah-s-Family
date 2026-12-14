@@ -36,7 +36,11 @@ export const db = (() => {
 export const auth = getAuth(app);
 
 export const googleProvider = new GoogleAuthProvider();
-googleProvider.addScope('https://www.googleapis.com/auth/spreadsheets');
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export const sheetsGoogleProvider = new GoogleAuthProvider();
+sheetsGoogleProvider.addScope('https://www.googleapis.com/auth/spreadsheets');
+sheetsGoogleProvider.setCustomParameters({ prompt: 'consent select_account' });
 
 // Strictly in-memory OAuth access token cache (never persisted to localStorage/sessionStorage)
 let cachedSheetsAccessToken: string | null = null;
@@ -55,11 +59,16 @@ export function clearCachedSheetsAccessToken(): void {
   cachedSheetsAccessToken = null;
 }
 
+export async function signInWithGoogle(): Promise<User> {
+  const result = await signInWithPopup(auth, googleProvider);
+  return result.user;
+}
+
 export async function signInWithGoogleSheets(): Promise<{
   user: User;
   accessToken: string | null;
 }> {
-  const result = await signInWithPopup(auth, googleProvider);
+  const result = await signInWithPopup(auth, sheetsGoogleProvider);
   const credential = GoogleAuthProvider.credentialFromResult(result);
   if (credential?.accessToken) {
     cachedSheetsAccessToken = credential.accessToken;

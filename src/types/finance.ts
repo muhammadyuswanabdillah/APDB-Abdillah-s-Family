@@ -64,6 +64,7 @@ export type ActiveTab =
   | 'reports'
   | 'zakat'
   | 'sheets'
+  | 'documents'
   | 'collab'
   | 'chat'
   | 'media'

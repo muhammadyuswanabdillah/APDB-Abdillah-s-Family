@@ -17,6 +17,8 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
+  FolderLock,
+  GitBranch,
   HandCoins,
   History,
   LayoutDashboard,
@@ -216,6 +218,14 @@ import {
   saveCollabSettings,
 } from './lib/familyCollab';
 import {
+  fetchGithubSyncStatus,
+  getDefaultGithubSyncConfig,
+  GithubSyncConfig,
+  GithubSyncStatus,
+  loadGithubSyncConfig,
+  saveGithubSyncConfig,
+} from './lib/githubSync';
+import {
   ActiveTab,
   AppBrandingConfig,
   BannerSettings,
@@ -253,6 +263,7 @@ import { RemindersView, ReminderSubTab } from './components/RemindersView';
 import { BudgetsView } from './components/BudgetsView';
 import { ReportsView } from './components/ReportsView';
 import { GoogleSheetsView } from './components/GoogleSheetsView';
+import { DocumentVaultView } from './components/DocumentVaultView';
 import { FamilyCollabView } from './components/FamilyCollabView';
 import { FamilyChatView } from './components/FamilyChatView';
 import { ShoppingWishlistView } from './components/ShoppingWishlistView';
@@ -298,6 +309,7 @@ const NAV_ITEMS: NavItemConfig[] = [
   { id: 'reports', label: 'Tren & PDF', mobileLabel: 'Laporan', group: 'finance', icon: BarChart3 },
   { id: 'zakat', label: 'Zakat & THR', mobileLabel: 'Zakat', group: 'finance', icon: Calculator },
   { id: 'sheets', label: 'Google Sheets', mobileLabel: 'Sheets', group: 'finance', icon: FileSpreadsheet },
+  { id: 'documents', label: 'Arsip Dokumen', mobileLabel: 'Dokumen', group: 'finance', icon: FolderLock },
   { id: 'collab', label: 'Keluarga & Akun', mobileLabel: 'Keluarga', group: 'utility', icon: Users },
   { id: 'chat', label: 'Obrolan Akun', mobileLabel: 'Chat', group: 'utility', icon: MessageCircle },
   { id: 'media', label: 'Musik, Radio & YT', mobileLabel: 'Media', group: 'utility', icon: Music },
@@ -321,6 +333,7 @@ const TOPNAV_MORE_TABS: ActiveTab[] = [
   'assets',
   'zakat',
   'sheets',
+  'documents',
   'collab',
   'chat',
   'media',
@@ -335,6 +348,7 @@ const TABS_WITHOUT_MONTH_FILTER: ActiveTab[] = [
   'debts',
   'assets',
   'zakat',
+  'documents',
   'collab',
   'chat',
   'media',
@@ -489,6 +503,18 @@ function FinanceWorkspace() {
   const [autoLockMinutes, setAutoLockMinutes] = useState<AutoLockMinutes>(5);
   const [maskOnBlur, setMaskOnBlur] = useState(true);
   const [securityLogs, setSecurityLogs] = useState<SecurityEventLog[]>([]);
+  const [githubConfig, setGithubConfig] = useState<GithubSyncConfig>(() =>
+    getDefaultGithubSyncConfig(),
+  );
+  const [githubStatus, setGithubStatus] = useState<GithubSyncStatus | null>(null);
+  const [githubChecking, setGithubChecking] = useState(false);
+  const [githubError, setGithubError] = useState<string | null>(null);
+  const lastGithubCheckAtRef = useRef(0);
+  const githubConfigRef = useRef(githubConfig);
+
+  useEffect(() => {
+    githubConfigRef.current = githubConfig;
+  }, [githubConfig]);
 
   useEffect(() => {
     applyThemeToDocument(theme);
@@ -642,7 +668,110 @@ function FinanceWorkspace() {
     setAutoLockMinutes(getAutoLockMinutes(uid));
     setMaskOnBlur(getMaskOnBlur(uid));
     setSecurityLogs(getSecurityLog(uid));
+    setGithubConfig(loadGithubSyncConfig(uid));
+    setGithubStatus(null);
+    setGithubError(null);
   }, [uid]);
+
+  async function runGithubSyncCheck(overrideConfig?: GithubSyncConfig) {
+    const cfg = overrideConfig ?? githubConfigRef.current;
+    if (!uid || !cfg.owner || !cfg.repo) return;
+    lastGithubCheckAtRef.current = Date.now();
+    setGithubChecking(true);
+    setGithubError(null);
+    try {
+      const status = await fetchGithubSyncStatus({
+        owner: cfg.owner,
+        repo: cfg.repo,
+        branch: cfg.branch,
+        sinceSha: cfg.syncedSha || undefined,
+      });
+      setGithubStatus(status);
+      // Establish baseline SHA on initial connection if none was set yet
+      if (!cfg.syncedSha && status.headSha) {
+        const seeded: GithubSyncConfig = {
+          ...cfg,
+          branch: status.branch || cfg.branch,
+          syncedSha: status.headSha,
+          syncedAt: new Date().toISOString(),
+        };
+        setGithubConfig(seeded);
+        saveGithubSyncConfig(uid, seeded);
+      }
+    } catch (err) {
+      setGithubError(
+        err instanceof Error ? err.message : 'Gagal memeriksa pembaruan GitHub.',
+      );
+    } finally {
+      setGithubChecking(false);
+    }
+  }
+
+  function handleUpdateGithubConfig(next: GithubSyncConfig, triggerCheck = false) {
+    setGithubConfig(next);
+    if (uid) {
+      saveGithubSyncConfig(uid, next);
+    }
+    if (triggerCheck) {
+      void runGithubSyncCheck(next);
+    }
+  }
+
+  function handleMarkGithubSynced(sha?: string) {
+    const targetSha = sha || githubStatus?.headSha || githubConfig.syncedSha;
+    if (!targetSha) return;
+    const next: GithubSyncConfig = {
+      ...githubConfig,
+      syncedSha: targetSha,
+      syncedAt: new Date().toISOString(),
+    };
+    setGithubConfig(next);
+    if (uid) {
+      saveGithubSyncConfig(uid, next);
+    }
+  }
+
+  useEffect(() => {
+    if (!authReady || !uid || !githubConfig.owner || !githubConfig.repo) return;
+    void runGithubSyncCheck(githubConfig);
+    if (!githubConfig.autoSync) return;
+
+    const intervalMs = githubConfig.intervalSeconds * 1000;
+    const timer = window.setInterval(() => {
+      void runGithubSyncCheck();
+    }, intervalMs);
+
+    const handleFocus = () => {
+      if (Date.now() - lastGithubCheckAtRef.current >= 15_000) {
+        void runGithubSyncCheck();
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [
+    authReady,
+    uid,
+    githubConfig.owner,
+    githubConfig.repo,
+    githubConfig.branch,
+    githubConfig.autoSync,
+    githubConfig.intervalSeconds,
+  ]);
+
+  const hasPendingGithubUpdate = Boolean(
+    githubStatus?.headSha &&
+      githubConfig.syncedSha &&
+      githubStatus.headSha !== githubConfig.syncedSha,
+  );
+  const pendingGithubCommitCount = hasPendingGithubUpdate
+    ? githubStatus?.comparison?.aheadBy && githubStatus.comparison.aheadBy > 0
+      ? githubStatus.comparison.aheadBy
+      : 1
+    : 0;
 
   useEffect(() => {
     if (!authReady || !uid) return;
@@ -2967,6 +3096,11 @@ function FinanceWorkspace() {
                     {item.id === 'media' && audioState.isPlaying && (
                       <span className="text-[11px] font-medium text-brand-ink">Aktif</span>
                     )}
+                    {item.id === 'changelog' && hasPendingGithubUpdate && (
+                      <span className="text-[11px] font-mono font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+                        +{pendingGithubCommitCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -3125,6 +3259,21 @@ function FinanceWorkspace() {
               </button>
 
               <PWAInstallButton appName={branding.appName} variant="header" />
+
+              {hasPendingGithubUpdate && (
+                <button
+                  type="button"
+                  onClick={() => navigateToTab('changelog')}
+                  title={`Tersedia ${pendingGithubCommitCount} commit baru di branch ${githubStatus?.branch || githubConfig.branch}`}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-2.5 min-h-[40px] text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border border-amber-300/70 dark:border-amber-700/60 hover:opacity-90 rounded-lg transition-opacity whitespace-nowrap shrink-0"
+                >
+                  <GitBranch className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden lg:inline">Update Repo</span>
+                  <span className="font-mono font-semibold tabular-nums">
+                    +{pendingGithubCommitCount}
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -3341,6 +3490,11 @@ function FinanceWorkspace() {
                               <span className="flex items-center gap-1.5">
                                 {item.id === 'media' && audioState.isPlaying && (
                                   <span className="text-[11px] font-medium text-brand-ink">Aktif</span>
+                                )}
+                                {item.id === 'changelog' && hasPendingGithubUpdate && (
+                                  <span className="text-[11px] font-mono font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+                                    +{pendingGithubCommitCount}
+                                  </span>
                                 )}
                                 {active && <Check className="w-3.5 h-3.5 text-brand shrink-0" />}
                               </span>
@@ -3690,6 +3844,14 @@ function FinanceWorkspace() {
                 />
               )}
 
+              {activeTab === 'documents' && user && (
+                <DocumentVaultView
+                  displayName={profile?.displayName || user.displayName || 'Anggota Keluarga'}
+                  familyMembers={collabSettings.members.map((m) => m.name)}
+                  privacyMasked={privacyMasked}
+                />
+              )}
+
               {activeTab === 'collab' && uid && (
                 <FamilyCollabView
                   uid={uid}
@@ -3768,7 +3930,17 @@ function FinanceWorkspace() {
                 <GuideView onNavigateTab={navigateToTab} />
               )}
 
-              {activeTab === 'changelog' && <ChangelogView />}
+              {activeTab === 'changelog' && (
+                <ChangelogView
+                  githubConfig={githubConfig}
+                  githubStatus={githubStatus}
+                  githubChecking={githubChecking}
+                  githubError={githubError}
+                  onUpdateGithubConfig={handleUpdateGithubConfig}
+                  onCheckGithubNow={() => runGithubSyncCheck()}
+                  onMarkGithubSynced={handleMarkGithubSynced}
+                />
+              )}
             </motion.div>
           </AnimatePresence>
         </main>

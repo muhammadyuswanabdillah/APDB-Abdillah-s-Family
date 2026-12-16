@@ -2041,6 +2041,285 @@ async function startServer() {
     }
   });
 
+  const GITHUB_OWNER_REGEX = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/;
+  const GITHUB_REPO_REGEX = /^[a-zA-Z0-9._-]{1,100}$/;
+  const GITHUB_BRANCH_REGEX = /^[a-zA-Z0-9._/-]{1,120}$/;
+  const GITHUB_SHA_REGEX = /^[a-fA-F0-9]{7,40}$/;
+
+  function buildGithubHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'kas-keluarga-sync-monitor',
+      'X-GitHub-Api-Version': '2022-11-28',
+    };
+    const token = process.env.GITHUB_TOKEN?.trim();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    return headers;
+  }
+
+  function validateGithubTarget(rawOwner: unknown, rawRepo: unknown, rawBranch?: unknown) {
+    const owner = typeof rawOwner === 'string' ? rawOwner.trim() : '';
+    const repo = typeof rawRepo === 'string' ? rawRepo.trim().replace(/\.git$/i, '') : '';
+    const branch = typeof rawBranch === 'string' ? rawBranch.trim() : '';
+
+    if (!GITHUB_OWNER_REGEX.test(owner)) {
+      return { error: 'Nama pemilik repository GitHub tidak valid.' } as const;
+    }
+    if (!GITHUB_REPO_REGEX.test(repo) || repo === '.' || repo === '..') {
+      return { error: 'Nama repository GitHub tidak valid.' } as const;
+    }
+    if (
+      branch &&
+      (!GITHUB_BRANCH_REGEX.test(branch) ||
+        branch.includes('..') ||
+        branch.startsWith('/') ||
+        branch.endsWith('/') ||
+        branch.includes('//'))
+    ) {
+      return { error: 'Nama branch GitHub tidak valid.' } as const;
+    }
+
+    return { owner, repo, branch } as const;
+  }
+
+  function sanitizeGithubWebUrl(rawUrl: unknown, fallbackPath: string): string {
+    if (typeof rawUrl === 'string' && rawUrl.startsWith('https://github.com/')) {
+      return rawUrl;
+    }
+    return `https://github.com/${fallbackPath}`;
+  }
+
+  app.get('/api/github/branches', async (req, res) => {
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({ error: 'Sesi login tidak valid. Silakan masuk kembali.' });
+      return;
+    }
+
+    const userLimit = checkRateLimit(`github_uid:${authUser.uid}`, 30, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu banyak permintaan pemeriksaan GitHub. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+
+    const target = validateGithubTarget(req.query.owner, req.query.repo);
+    if ('error' in target) {
+      res.status(400).json({ error: target.error });
+      return;
+    }
+
+    try {
+      const url = `https://api.github.com/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/branches?per_page=30`;
+      const ghRes = await fetch(url, {
+        headers: buildGithubHeaders(),
+        signal: AbortSignal.timeout(8000),
+      });
+
+      if (!ghRes.ok) {
+        if (ghRes.status === 404) {
+          res.status(404).json({
+            error: 'Repository tidak ditemukan atau bersifat privat (tambahkan GITHUB_TOKEN di Secrets jika privat).',
+          });
+          return;
+        }
+        if (ghRes.status === 403 || ghRes.status === 429) {
+          res.status(429).json({
+            error: 'Batas permintaan GitHub API tercapai. Tambahkan GITHUB_TOKEN di Secrets atau coba lagi nanti.',
+          });
+          return;
+        }
+        res.status(502).json({ error: `GitHub API merespons status ${ghRes.status}.` });
+        return;
+      }
+
+      const rawBranches = (await ghRes.json()) as Array<{ name?: string; commit?: { sha?: string } }>;
+      const branches = (Array.isArray(rawBranches) ? rawBranches : [])
+        .map((b) => ({
+          name: typeof b.name === 'string' ? b.name : '',
+          sha: typeof b.commit?.sha === 'string' ? b.commit.sha : '',
+        }))
+        .filter((b) => b.name.length > 0);
+
+      res.json({ branches });
+    } catch {
+      res.status(502).json({ error: 'Gagal menghubungi GitHub API. Periksa koneksi server.' });
+    }
+  });
+
+  app.get('/api/github/status', async (req, res) => {
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({ error: 'Sesi login tidak valid. Silakan masuk kembali.' });
+      return;
+    }
+
+    const userLimit = checkRateLimit(`github_uid:${authUser.uid}`, 40, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu banyak permintaan sinkronisasi GitHub. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+
+    const target = validateGithubTarget(req.query.owner, req.query.repo, req.query.branch);
+    if ('error' in target) {
+      res.status(400).json({ error: target.error });
+      return;
+    }
+
+    const rawSince = typeof req.query.sinceSha === 'string' ? req.query.sinceSha.trim() : '';
+    const sinceSha = rawSince && GITHUB_SHA_REGEX.test(rawSince) ? rawSince : '';
+
+    try {
+      const headers = buildGithubHeaders();
+      const repoUrl = `https://api.github.com/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`;
+      const repoRes = await fetch(repoUrl, {
+        headers,
+        signal: AbortSignal.timeout(8000),
+      });
+
+      if (!repoRes.ok) {
+        if (repoRes.status === 404) {
+          res.status(404).json({
+            error: `Repository "${target.owner}/${target.repo}" tidak ditemukan atau bersifat privat.`,
+          });
+          return;
+        }
+        if (repoRes.status === 403 || repoRes.status === 429) {
+          res.status(429).json({
+            error: 'Batas permintaan GitHub API tercapai. Tambahkan GITHUB_TOKEN di Settings > Secrets untuk akses real-time.',
+          });
+          return;
+        }
+        res.status(502).json({ error: `Gagal memeriksa repository GitHub (${repoRes.status}).` });
+        return;
+      }
+
+      const repoJson = (await repoRes.json()) as {
+        full_name?: string;
+        default_branch?: string;
+        private?: boolean;
+        html_url?: string;
+        updated_at?: string;
+        pushed_at?: string;
+      };
+
+      const resolvedBranch = target.branch || repoJson.default_branch || 'main';
+      const commitsUrl = `https://api.github.com/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/commits?sha=${encodeURIComponent(resolvedBranch)}&per_page=10`;
+      const commitsRes = await fetch(commitsUrl, {
+        headers,
+        signal: AbortSignal.timeout(8000),
+      });
+
+      if (!commitsRes.ok) {
+        if (commitsRes.status === 404 || commitsRes.status === 422) {
+          res.status(404).json({
+            error: `Branch "${resolvedBranch}" tidak ditemukan pada ${target.owner}/${target.repo}.`,
+          });
+          return;
+        }
+        res.status(502).json({ error: `Gagal membaca daftar commit GitHub (${commitsRes.status}).` });
+        return;
+      }
+
+      const rawCommits = (await commitsRes.json()) as Array<{
+        sha?: string;
+        html_url?: string;
+        commit?: {
+          message?: string;
+          author?: { name?: string; date?: string };
+        };
+        author?: { login?: string; avatar_url?: string } | null;
+      }>;
+
+      const commits = (Array.isArray(rawCommits) ? rawCommits : []).map((c) => {
+        const sha = typeof c.sha === 'string' ? c.sha : '';
+        const fullMessage = typeof c.commit?.message === 'string' ? c.commit.message : '';
+        const firstLine = fullMessage.split('\n')[0]?.trim() || '(Tanpa pesan commit)';
+        return {
+          sha,
+          shortSha: sha.slice(0, 7),
+          title: firstLine.slice(0, 140),
+          message: fullMessage.slice(0, 500),
+          authorName: String(c.commit?.author?.name || c.author?.login || 'Kontributor').slice(0, 60),
+          authorLogin: c.author?.login ? String(c.author.login).slice(0, 40) : undefined,
+          date: typeof c.commit?.author?.date === 'string' ? c.commit.author.date : '',
+          htmlUrl: sanitizeGithubWebUrl(
+            c.html_url,
+            `${target.owner}/${target.repo}/commit/${sha}`,
+          ),
+        };
+      });
+
+      const headSha = commits[0]?.sha || '';
+      let comparison: {
+        aheadBy: number;
+        behindBy: number;
+        status: string;
+        filesChanged: number;
+      } | null = null;
+
+      if (sinceSha && headSha && sinceSha !== headSha) {
+        try {
+          const compareUrl = `https://api.github.com/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/compare/${encodeURIComponent(sinceSha)}...${encodeURIComponent(resolvedBranch)}`;
+          const cmpRes = await fetch(compareUrl, {
+            headers,
+            signal: AbortSignal.timeout(6000),
+          });
+          if (cmpRes.ok) {
+            const cmpJson = (await cmpRes.json()) as {
+              ahead_by?: number;
+              behind_by?: number;
+              status?: string;
+              files?: Array<unknown>;
+            };
+            comparison = {
+              aheadBy: Math.max(0, Number(cmpJson.ahead_by) || 0),
+              behindBy: Math.max(0, Number(cmpJson.behind_by) || 0),
+              status: typeof cmpJson.status === 'string' ? cmpJson.status : 'ahead',
+              filesChanged: Array.isArray(cmpJson.files) ? cmpJson.files.length : 0,
+            };
+          }
+        } catch {
+          // Compare is optional; commit list still tells the user head SHA changed
+        }
+      }
+
+      const remainingHeader = commitsRes.headers.get('x-ratelimit-remaining');
+      const limitHeader = commitsRes.headers.get('x-ratelimit-limit');
+
+      res.json({
+        repo: {
+          owner: target.owner,
+          repo: target.repo,
+          fullName: repoJson.full_name || `${target.owner}/${target.repo}`,
+          defaultBranch: repoJson.default_branch || 'main',
+          isPrivate: Boolean(repoJson.private),
+          htmlUrl: sanitizeGithubWebUrl(repoJson.html_url, `${target.owner}/${target.repo}`),
+          pushedAt: repoJson.pushed_at || '',
+        },
+        branch: resolvedBranch,
+        headSha,
+        shortSha: headSha.slice(0, 7),
+        commits,
+        comparison,
+        rateLimit: {
+          remaining: remainingHeader !== null ? Number(remainingHeader) : null,
+          limit: limitHeader !== null ? Number(limitHeader) : null,
+        },
+        checkedAt: new Date().toISOString(),
+      });
+    } catch {
+      res.status(502).json({ error: 'Gagal menghubungi GitHub API. Periksa koneksi internet server.' });
+    }
+  });
+
   const server = http.createServer(app);
 
   interface ChatWsClient {

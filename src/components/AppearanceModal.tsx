@@ -48,6 +48,7 @@ const CTA_TAB_OPTIONS: Array<{ value: ActiveTab; label: string }> = [
   { value: 'budgets', label: 'Anggaran' },
   { value: 'reminders', label: 'Pengingat Tagihan' },
   { value: 'sheets', label: 'Google Sheets' },
+  { value: 'documents', label: 'Arsip Dokumen Darurat' },
   { value: 'media', label: 'Musik, Radio & YouTube' },
   { value: 'guide', label: 'Panduan' },
   { value: 'changelog', label: 'Log Update' },

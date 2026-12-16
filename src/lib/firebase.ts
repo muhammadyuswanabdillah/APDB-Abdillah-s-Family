@@ -18,6 +18,10 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
+const firestoreDatabaseId =
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
+  'ai-studio-apdbabdillahsfam-bdc0f2f4-d7dd-4001-8814-5e0929eb3390';
+
 export const db = (() => {
   try {
     return initializeFirestore(
@@ -27,10 +31,10 @@ export const db = (() => {
           tabManager: persistentMultipleTabManager(),
         }),
       },
-      firebaseConfig.firestoreDatabaseId,
+      firestoreDatabaseId,
     );
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    return getFirestore(app, firestoreDatabaseId);
   }
 })();
 export const auth = getAuth(app);
@@ -42,12 +46,18 @@ export const sheetsGoogleProvider = new GoogleAuthProvider();
 sheetsGoogleProvider.addScope('https://www.googleapis.com/auth/spreadsheets');
 sheetsGoogleProvider.setCustomParameters({ prompt: 'consent select_account' });
 
-// Strictly in-memory OAuth access token cache (never persisted to localStorage/sessionStorage)
+export const driveGoogleProvider = new GoogleAuthProvider();
+driveGoogleProvider.addScope('https://www.googleapis.com/auth/drive.file');
+driveGoogleProvider.setCustomParameters({ prompt: 'consent select_account' });
+
+// Strictly in-memory OAuth access token caches (never persisted to localStorage/sessionStorage)
 let cachedSheetsAccessToken: string | null = null;
+let cachedDriveAccessToken: string | null = null;
 
 onAuthStateChanged(auth, (user) => {
   if (!user) {
     cachedSheetsAccessToken = null;
+    cachedDriveAccessToken = null;
   }
 });
 
@@ -57,6 +67,14 @@ export function getCachedSheetsAccessToken(): string | null {
 
 export function clearCachedSheetsAccessToken(): void {
   cachedSheetsAccessToken = null;
+}
+
+export function getCachedDriveAccessToken(): string | null {
+  return cachedDriveAccessToken;
+}
+
+export function clearCachedDriveAccessToken(): void {
+  cachedDriveAccessToken = null;
 }
 
 export async function signInWithGoogle(): Promise<User> {
@@ -79,8 +97,24 @@ export async function signInWithGoogleSheets(): Promise<{
   };
 }
 
+export async function signInWithGoogleDrive(): Promise<{
+  user: User;
+  accessToken: string | null;
+}> {
+  const result = await signInWithPopup(auth, driveGoogleProvider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (credential?.accessToken) {
+    cachedDriveAccessToken = credential.accessToken;
+  }
+  return {
+    user: result.user,
+    accessToken: cachedDriveAccessToken,
+  };
+}
+
 export async function signOutFamilyAccount(): Promise<void> {
   cachedSheetsAccessToken = null;
+  cachedDriveAccessToken = null;
   await signOut(auth);
 }
 

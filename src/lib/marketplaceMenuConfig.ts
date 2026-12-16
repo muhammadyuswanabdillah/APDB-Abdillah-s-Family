@@ -6,6 +6,7 @@ import {
   BookOpenCheck,
   Calculator,
   FileSpreadsheet,
+  FolderLock,
   HandCoins,
   History,
   LayoutDashboard,
@@ -176,6 +177,16 @@ export const MARKETPLACE_TABS: MarketplaceTabMeta[] = [
     iconBoxClass:
       'bg-green-50 dark:bg-green-950/60 text-green-600 dark:text-green-400 border-green-200/70 dark:border-green-800/50',
     keywords: 'spreadsheet google drive backup export sinkron',
+  },
+  {
+    id: 'documents',
+    label: 'Arsip Dokumen Darurat',
+    shortLabel: 'Dokumen',
+    group: 'perencanaan',
+    icon: FolderLock,
+    iconBoxClass:
+      'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 border-sky-200/70 dark:border-sky-800/50',
+    keywords: 'ktp ijazah transkrip kk paspor npwp bpjs arsip darurat dokumen drive preview',
   },
   {
     id: 'collab',

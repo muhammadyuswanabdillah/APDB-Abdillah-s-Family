@@ -49,7 +49,17 @@ interface PieShapeProps {
   payload?: ChartSegment;
 }
 
+interface PieLabelProps {
+  cx?: number;
+  cy?: number;
+  midAngle?: number;
+  innerRadius?: number;
+  outerRadius?: number;
+  payload?: ChartSegment;
+}
+
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
+const RADIAN = Math.PI / 180;
 
 const FALLBACK_PALETTE = [
   '#0F766E',
@@ -63,6 +73,33 @@ const FALLBACK_PALETTE = [
 
 function resolveCategoryColor(category: string, index: number): string {
   return EXPENSE_CATEGORY_COLORS[category] || FALLBACK_PALETTE[index % FALLBACK_PALETTE.length];
+}
+
+function renderPiePercentLabel({
+  cx = 0,
+  cy = 0,
+  midAngle = 0,
+  innerRadius = 0,
+  outerRadius = 0,
+  payload,
+}: PieLabelProps) {
+  if (!payload || payload.share < 8) return null;
+  const radius = innerRadius + (outerRadius - innerRadius) * 0.6;
+  const x = cx + radius * Math.cos(-midAngle * RADIAN);
+  const y = cy + radius * Math.sin(-midAngle * RADIAN);
+
+  return (
+    <text
+      x={x}
+      y={y}
+      fill="#ffffff"
+      textAnchor="middle"
+      dominantBaseline="central"
+      className="font-mono text-[11px] font-semibold pointer-events-none select-none"
+    >
+      {`${Math.round(payload.share)}%`}
+    </text>
+  );
 }
 
 function CategoryPieTooltip({
@@ -259,6 +296,8 @@ export function ExpenseDonutChart({
                   outerRadius={92}
                   paddingAngle={legendSegments.length > 1 ? (chartVariant === 'donut' ? 2 : 1.2) : 0}
                   cornerRadius={chartVariant === 'donut' ? 3 : 2}
+                  labelLine={false}
+                  label={chartVariant === 'pie' ? renderPiePercentLabel : false}
                   isAnimationActive={!shouldReduceMotion}
                   animationDuration={520}
                   animationEasing="ease-out"
@@ -328,9 +367,9 @@ export function ExpenseDonutChart({
                 <AnimatePresence mode="wait">
                   <motion.span
                     key={activeHover ? activeHover.category : `total-${monthLabel ?? 'keluar'}`}
-                    initial={{ opacity: 0, y: 2 }}
+                    initial={shouldReduceMotion ? false : { opacity: 0, y: 2 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -2 }}
+                    exit={shouldReduceMotion ? undefined : { opacity: 0, y: -2 }}
                     transition={{ duration: 0.16, ease: EASE_OUT }}
                     className="text-[11px] font-medium text-ink-subtle truncate max-w-[112px]"
                   >
@@ -338,7 +377,10 @@ export function ExpenseDonutChart({
                   </motion.span>
                 </AnimatePresence>
                 <span className="text-sm font-bold font-mono tabular-nums text-ink mt-0.5">
-                  <AnimatedRupiah value={activeHover ? activeHover.spent : totalExpense} />
+                  <AnimatedRupiah
+                    value={activeHover ? activeHover.spent : totalExpense}
+                    variant="roll"
+                  />
                 </span>
                 {activeHover ? (
                   <span className="text-[11px] font-mono tabular-nums text-brand-ink mt-0.5">
@@ -348,9 +390,9 @@ export function ExpenseDonutChart({
                   <AnimatePresence mode="wait">
                     <motion.span
                       key={monthLabel}
-                      initial={{ opacity: 0, y: 2 }}
+                      initial={shouldReduceMotion ? false : { opacity: 0, y: 2 }}
                       animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -2 }}
+                      exit={shouldReduceMotion ? undefined : { opacity: 0, y: -2 }}
                       transition={{ duration: 0.18, ease: EASE_OUT }}
                       className="text-[10px] font-medium text-ink-subtle mt-0.5 truncate max-w-[108px]"
                     >
@@ -380,7 +422,7 @@ export function ExpenseDonutChart({
                     onFocus={() => setHoveredCategory(seg.category)}
                     onBlur={() => setHoveredCategory(null)}
                     onClick={() => onSelectCategory(seg.category)}
-                    className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 min-h-[38px] rounded-lg text-left transition-all ${
+                    className={`w-full px-2.5 py-2 min-h-[40px] rounded-lg text-left transition-all space-y-1.5 ${
                       isHovered
                         ? 'bg-surface-muted ring-1 ring-line'
                         : isDimmed
@@ -388,27 +430,39 @@ export function ExpenseDonutChart({
                           : 'hover:bg-surface-hover'
                     }`}
                   >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="w-2.5 h-2.5 rounded-xs shrink-0"
-                        style={{ backgroundColor: seg.color }}
-                        aria-hidden="true"
-                      />
-                      <span className="text-xs font-medium text-ink-muted truncate">
-                        {seg.category}
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-xs shrink-0"
+                          style={{ backgroundColor: seg.color }}
+                          aria-hidden="true"
+                        />
+                        <span className="text-xs font-medium text-ink-muted truncate">
+                          {seg.category}
+                        </span>
                       </span>
-                    </span>
 
-                    <span className="flex items-center gap-2.5 shrink-0 font-mono tabular-nums">
-                      <span className="text-xs font-semibold text-ink hidden sm:inline">
-                        {formatRupiah(seg.spent)}
+                      <span className="flex items-center gap-2.5 shrink-0 font-mono tabular-nums">
+                        <span className="text-xs font-semibold text-ink hidden sm:inline">
+                          {formatRupiah(seg.spent)}
+                        </span>
+                        <AnimatedPercent
+                          value={seg.share}
+                          decimals={1}
+                          className="text-xs font-semibold text-ink w-12 text-right"
+                        />
                       </span>
-                      <AnimatedPercent
-                        value={seg.share}
-                        decimals={1}
-                        className="text-xs text-ink-subtle w-12 text-right"
+                    </div>
+
+                    <div className="h-1 w-full bg-surface-muted rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${Math.max(seg.share, 2)}%`,
+                          backgroundColor: seg.color,
+                        }}
                       />
-                    </span>
+                    </div>
                   </motion.button>
                 );
               })}

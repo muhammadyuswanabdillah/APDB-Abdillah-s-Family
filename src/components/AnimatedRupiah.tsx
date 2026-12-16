@@ -1,17 +1,124 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useReducedMotion } from 'motion/react';
 import { formatRupiah, isPrivacyMaskEnabled } from '../lib/constants';
 
 interface AnimatedRupiahProps {
   value: number;
   prefix?: string;
   className?: string;
+  variant?: 'count' | 'roll';
 }
 
-export function AnimatedRupiah({ value, prefix = '', className = '' }: AnimatedRupiahProps) {
+const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+
+function RollingDigit({
+  digit,
+  delayMs,
+  reducedMotion,
+}: {
+  digit: number;
+  delayMs: number;
+  reducedMotion: boolean;
+}) {
+  return (
+    <span
+      className="relative inline-block h-[1.2em] w-[1ch] overflow-hidden align-middle"
+      aria-hidden="true"
+    >
+      <span
+        className="inline-flex w-full flex-col will-change-transform"
+        style={{
+          transform: `translate3d(0, -${digit * 10}%, 0)`,
+          transition: reducedMotion
+            ? 'none'
+            : `transform 540ms cubic-bezier(0.16, 1, 0.3, 1) ${delayMs}ms`,
+        }}
+      >
+        {DIGITS.map((n) => (
+          <span
+            key={n}
+            className="h-[1.2em] leading-[1.2em] flex items-center justify-center select-none"
+          >
+            {n}
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+}
+
+function RollingRupiahText({
+  value,
+  prefix = '',
+  className = '',
+}: Omit<AnimatedRupiahProps, 'variant'>) {
+  const prefersReduced = useReducedMotion();
+  const masked = isPrivacyMaskEnabled();
+  const formatted = masked ? formatRupiah(value) : `${prefix}${formatRupiah(value)}`;
+
+  const tokens = useMemo(() => {
+    const chars = Array.from(formatted);
+    return chars.map((ch, idx) => {
+      const fromEnd = chars.length - 1 - idx;
+      const isDigit = !masked && ch >= '0' && ch <= '9';
+      return {
+        ch,
+        isDigit,
+        digit: isDigit ? Number(ch) : 0,
+        fromEnd,
+        key: isDigit ? `d-${fromEnd}` : `s-${fromEnd}-${ch}`,
+      };
+    });
+  }, [formatted, masked]);
+
+  if (masked) {
+    return <span className={`tabular-nums ${className}`}>{formatted}</span>;
+  }
+
+  return (
+    <span
+      className={`inline-flex items-center tabular-nums leading-[1.2em] ${className}`}
+      aria-label={formatted}
+    >
+      <span className="sr-only">{formatted}</span>
+      {tokens.map((tok) =>
+        tok.isDigit ? (
+          <RollingDigit
+            key={tok.key}
+            digit={tok.digit}
+            delayMs={Math.min(tok.fromEnd * 18, 160)}
+            reducedMotion={Boolean(prefersReduced)}
+          />
+        ) : (
+          <span
+            key={tok.key}
+            aria-hidden="true"
+            className="inline-flex items-center h-[1.2em] leading-[1.2em] whitespace-pre"
+          >
+            {tok.ch}
+          </span>
+        ),
+      )}
+    </span>
+  );
+}
+
+export function AnimatedRupiah({
+  value,
+  prefix = '',
+  className = '',
+  variant = 'count',
+}: AnimatedRupiahProps) {
   const [displayValue, setDisplayValue] = useState(value);
   const currentRef = useRef(value);
 
   useEffect(() => {
+    if (variant === 'roll') {
+      currentRef.current = value;
+      setDisplayValue(value);
+      return;
+    }
+
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -48,7 +155,11 @@ export function AnimatedRupiah({ value, prefix = '', className = '' }: AnimatedR
 
     frameId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frameId);
-  }, [value]);
+  }, [value, variant]);
+
+  if (variant === 'roll') {
+    return <RollingRupiahText value={value} prefix={prefix} className={className} />;
+  }
 
   const rendered = isPrivacyMaskEnabled()
     ? formatRupiah(value)

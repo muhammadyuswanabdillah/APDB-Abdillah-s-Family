@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   Activity,
@@ -51,6 +52,7 @@ import {
 } from '../types/finance';
 import { AnimatedRupiah } from './AnimatedRupiah';
 import { CashflowBarTrendChart } from './CashflowBarTrendChart';
+import { CategoryExpenseBarChart } from './CategoryExpenseBarChart';
 import { DailyCashflowBarChart } from './DailyCashflowBarChart';
 import { DailyCumulativeCashflowChart } from './DailyCumulativeCashflowChart';
 import { AnimatedPercent } from './DonutPrimitives';
@@ -153,11 +155,18 @@ export function OverviewView({
   const budgetMap = new Map<string, number>();
   budgets.forEach((b) => budgetMap.set(b.category, b.monthlyLimit));
 
-  const categoryTotals = EXPENSE_CATEGORIES.map((category) => {
-    const spent = monthExpenseTx
-      .filter((t) => t.category === category)
-      .reduce((sum, t) => sum + t.amount, 0);
-    const count = monthExpenseTx.filter((t) => t.category === category).length;
+  const allExpenseCategoryKeys = Array.from(
+    new Set<string>([
+      ...EXPENSE_CATEGORIES,
+      ...monthExpenseTx.map((t) => t.category),
+      ...budgets.map((b) => b.category),
+    ]),
+  );
+
+  const categoryTotals = allExpenseCategoryKeys.map((category) => {
+    const matching = monthExpenseTx.filter((t) => t.category === category);
+    const spent = matching.reduce((sum, t) => sum + t.amount, 0);
+    const count = matching.length;
     const share = monthExpenseTotal > 0 ? (spent / monthExpenseTotal) * 100 : 0;
     const limit = budgetMap.get(category) ?? 0;
     return { category, spent, count, share, limit };
@@ -240,6 +249,42 @@ export function OverviewView({
     sourceSummaries.reduce((sum, s) => sum + s.currentBalance, 0) +
     unlinkedIncome -
     unlinkedExpense;
+
+  const hasLoadedRef = useRef(false);
+  const prevBalanceRef = useRef(totalBalance);
+  const prevIncomeRef = useRef(monthIncomeTotal);
+  const [balancePulse, setBalancePulse] = useState(false);
+  const [incomePulse, setIncomePulse] = useState(false);
+
+  useEffect(() => {
+    if (loading) return;
+    if (!hasLoadedRef.current) {
+      hasLoadedRef.current = true;
+      prevBalanceRef.current = totalBalance;
+      prevIncomeRef.current = monthIncomeTotal;
+      return;
+    }
+
+    let balanceTimer: number | undefined;
+    let incomeTimer: number | undefined;
+
+    if (prevBalanceRef.current !== totalBalance) {
+      prevBalanceRef.current = totalBalance;
+      setBalancePulse(true);
+      balanceTimer = window.setTimeout(() => setBalancePulse(false), 650);
+    }
+
+    if (prevIncomeRef.current !== monthIncomeTotal) {
+      prevIncomeRef.current = monthIncomeTotal;
+      setIncomePulse(true);
+      incomeTimer = window.setTimeout(() => setIncomePulse(false), 650);
+    }
+
+    return () => {
+      if (balanceTimer) window.clearTimeout(balanceTimer);
+      if (incomeTimer) window.clearTimeout(incomeTimer);
+    };
+  }, [loading, monthIncomeTotal, totalBalance]);
 
   const recentTransactions = [...monthTransactions]
     .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate))
@@ -764,7 +809,7 @@ export function OverviewView({
                 >
                   <span className="text-sm text-ink-muted">{cat}</span>
                   <span className="font-mono text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
-                    +{formatRupiah(amt)}
+                    <AnimatedRupiah value={amt} prefix="+" variant="roll" />
                   </span>
                 </div>
               ))}
@@ -806,8 +851,14 @@ export function OverviewView({
           type="button"
           onClick={() => onNavigateTab('sources')}
           initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, ease: EASE_OUT }}
+          animate={
+            shouldReduceMotion
+              ? { opacity: 1, y: 0 }
+              : balancePulse
+                ? { opacity: 1, y: 0, scale: [1, 1.018, 1] }
+                : { opacity: 1, y: 0, scale: 1 }
+          }
+          transition={{ duration: balancePulse ? 0.36 : 0.22, ease: EASE_OUT }}
           whileHover={
             shouldReduceMotion
               ? undefined
@@ -818,7 +869,9 @@ export function OverviewView({
               ? undefined
               : { y: -1, scale: 0.985, transition: { duration: 0.1, ease: EASE_OUT } }
           }
-          className={`group relative overflow-hidden text-left bg-gradient-to-br from-hero-from via-hero-via to-hero-to text-white rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 shadow-[0_6px_18px_-6px_rgba(15,23,42,0.24)] hover:shadow-[0_18px_36px_-12px_rgba(15,23,42,0.36)] dark:hover:shadow-[0_18px_36px_-12px_rgba(0,0,0,0.55)] transition-shadow duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
+          className={`group relative overflow-hidden text-left bg-gradient-to-br from-hero-from via-hero-via to-hero-to text-white rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 shadow-[0_6px_18px_-6px_rgba(15,23,42,0.24)] hover:shadow-[0_18px_36px_-12px_rgba(15,23,42,0.36)] dark:hover:shadow-[0_18px_36px_-12px_rgba(0,0,0,0.55)] ${
+            balancePulse ? 'ring-2 ring-white/45' : ''
+          } transition-shadow duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
         >
           <span
             aria-hidden="true"
@@ -846,7 +899,7 @@ export function OverviewView({
             />
           </div>
           <p className="relative text-lg sm:text-2xl font-bold font-mono truncate transition-transform duration-200 ease-out group-hover:translate-x-0.5">
-            <AnimatedRupiah value={totalBalance} />
+            <AnimatedRupiah value={totalBalance} variant="roll" />
           </p>
           <p className="relative text-xs text-white/85 tabular-nums flex items-center justify-between gap-2">
             <span>{fundingSources.length} sumber dana aktif</span>
@@ -861,8 +914,14 @@ export function OverviewView({
           type="button"
           onClick={() => onNavigateTab('ledger')}
           initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, delay: shouldReduceMotion ? 0 : 0.04, ease: EASE_OUT }}
+          animate={
+            shouldReduceMotion
+              ? { opacity: 1, y: 0 }
+              : incomePulse
+                ? { opacity: 1, y: 0, scale: [1, 1.016, 1] }
+                : { opacity: 1, y: 0, scale: 1 }
+          }
+          transition={{ duration: incomePulse ? 0.36 : 0.22, delay: incomePulse || shouldReduceMotion ? 0 : 0.04, ease: EASE_OUT }}
           whileHover={
             shouldReduceMotion
               ? undefined
@@ -873,7 +932,11 @@ export function OverviewView({
               ? undefined
               : { y: -1, scale: 0.985, transition: { duration: 0.1, ease: EASE_OUT } }
           }
-          className={`group relative overflow-hidden text-left bg-surface border border-line hover:border-emerald-500/45 rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:shadow-[0_14px_30px_-10px_rgba(15,23,42,0.14)] dark:hover:shadow-[0_14px_30px_-10px_rgba(0,0,0,0.45)] transition-[box-shadow,border-color] duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
+          className={`group relative overflow-hidden text-left bg-surface border ${
+            incomePulse
+              ? 'border-emerald-500/70 ring-2 ring-emerald-500/20'
+              : 'border-line hover:border-emerald-500/45'
+          } rounded-xl ${kpiPadding} space-y-1.5 sm:space-y-2 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:shadow-[0_14px_30px_-10px_rgba(15,23,42,0.14)] dark:hover:shadow-[0_14px_30px_-10px_rgba(0,0,0,0.45)] transition-[box-shadow,border-color] duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
         >
           <span
             aria-hidden="true"
@@ -889,7 +952,7 @@ export function OverviewView({
             />
           </div>
           <p className="text-lg sm:text-2xl font-bold font-mono text-emerald-700 dark:text-emerald-400 truncate transition-transform duration-200 ease-out group-hover:translate-x-0.5">
-            <AnimatedRupiah value={monthIncomeTotal} />
+            <AnimatedRupiah value={monthIncomeTotal} variant="roll" />
           </p>
           <AnimatePresence mode="wait">
             <motion.p
@@ -938,7 +1001,7 @@ export function OverviewView({
             />
           </div>
           <p className="text-lg sm:text-2xl font-bold font-mono text-red-600 dark:text-red-400 truncate transition-transform duration-200 ease-out group-hover:translate-x-0.5">
-            <AnimatedRupiah value={monthExpenseTotal} />
+            <AnimatedRupiah value={monthExpenseTotal} variant="roll" />
           </p>
           <AnimatePresence mode="wait">
             <motion.p
@@ -997,7 +1060,7 @@ export function OverviewView({
                 : 'text-red-600 dark:text-red-400'
             }`}
           >
-            <AnimatedRupiah value={monthNetCashflow} />
+            <AnimatedRupiah value={monthNetCashflow} variant="roll" />
           </p>
           <AnimatePresence mode="wait">
             <motion.p
@@ -1542,6 +1605,16 @@ export function OverviewView({
         </motion.section>
       )}
 
+      {/* Expense Donut/Pie Percentage Breakdown, Funding Sources & Income Summary */}
+      {isCompact ? (
+        <>
+          {recentTransactionsBlock}
+          {breakdownSection}
+        </>
+      ) : (
+        breakdownSection
+      )}
+
       {/* Monthly Household Expense Percentage Analysis Summary */}
       <MonthlyExpenseAnalysis
         monthKey={monthKey}
@@ -1566,6 +1639,20 @@ export function OverviewView({
           isCompact={isCompact}
           onApplyBudgetSuggestion={onApplyBudgetSuggestion}
           onOpenNewTransaction={onOpenNewTransaction}
+        />
+      )}
+
+      {/* Interactive Recharts Expense Recapitulation Bar Chart by Category */}
+      {!isBrandNew && (
+        <CategoryExpenseBarChart
+          monthKey={monthKey}
+          transactions={transactions}
+          monthTransactions={monthTransactions}
+          budgets={budgets}
+          isCompact={isCompact}
+          onNavigateLedgerCategory={onNavigateLedgerCategory}
+          onOpenNewTransaction={onOpenNewTransaction}
+          onEditTransaction={onEditTransaction}
         />
       )}
 
@@ -1616,18 +1703,7 @@ export function OverviewView({
         />
       )}
 
-      {/* Compact mode elevates recent transactions right below KPIs for spreadsheet-first scanning */}
-      {isCompact ? (
-        <>
-          {recentTransactionsBlock}
-          {breakdownSection}
-        </>
-      ) : (
-        <>
-          {breakdownSection}
-          {recentTransactionsBlock}
-        </>
-      )}
+      {!isCompact && recentTransactionsBlock}
     </div>
   );
 }

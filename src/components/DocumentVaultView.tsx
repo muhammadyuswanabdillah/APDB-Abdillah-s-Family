@@ -28,6 +28,7 @@ import {
 import {
   clearCachedDriveAccessToken,
   getCachedDriveAccessToken,
+  getFirebaseAuthErrorCode,
   signInWithGoogleDrive,
 } from '../lib/firebase';
 import {
@@ -247,20 +248,51 @@ export function DocumentVaultView({
   }, [hasToken, loadVaultContents]);
 
   async function handleConnectDrive() {
+    if (authorizing) return;
     setAuthorizing(true);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
       const res = await signInWithGoogleDrive();
-      if (res.accessToken) {
+      if (res.cancelled) {
+        setErrorMessage(
+          'Koneksi Google Drive dibatalkan atau jendela ditutup. Jika muncul "Error 403: access_denied", gunakan akun Google pemilik proyek atau tambahkan email tersebut ke daftar Test users di Google Cloud Console.',
+        );
+      } else if (res.accessToken) {
         setHasToken(true);
         setStatusMessage('Google Drive berhasil terhubung. Folder arsip darurat siap digunakan.');
       } else {
         setErrorMessage('Token akses Google Drive belum diterima. Silakan coba lagi.');
       }
     } catch (err) {
-      console.error(err);
-      setErrorMessage('Gagal menghubungkan Google Drive. Pastikan pop-up login Google diizinkan.');
+      const code = getFirebaseAuthErrorCode(err);
+      const rawMessage = err instanceof Error ? err.message : String(err || '');
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setErrorMessage(
+          'Koneksi Google Drive dibatalkan atau jendela ditutup. Jika muncul "Error 403: access_denied", gunakan akun Google pemilik proyek atau tambahkan email tersebut ke daftar Test users di Google Cloud Console.',
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setErrorMessage(
+          'Pop-up Google Drive diblokir browser. Izinkan pop-up untuk situs ini lalu coba lagi.',
+        );
+      } else if (code === 'auth/unauthorized-domain') {
+        setErrorMessage(
+          'Domain ini belum diotorisasi di Firebase Authentication. Muat ulang aplikasi atau periksa pengaturan domain.',
+        );
+      } else if (
+        code === 'auth/access-denied' ||
+        rawMessage.toLowerCase().includes('access_denied')
+      ) {
+        setErrorMessage(
+          'Akses Google Drive ditolak (access_denied). Pastikan akun Google Anda memiliki izin akses.',
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setErrorMessage(
+          'Koneksi ke layanan Google gagal. Periksa jaringan internet Anda lalu coba lagi.',
+        );
+      } else {
+        setErrorMessage('Gagal menghubungkan Google Drive. Pastikan pop-up login Google diizinkan.');
+      }
     } finally {
       setAuthorizing(false);
     }

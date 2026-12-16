@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import {
   BookmarkPlus,
@@ -6,6 +6,7 @@ import {
   Disc3,
   ExternalLink,
   Film,
+  FolderOpen,
   Loader2,
   Music,
   Pause,
@@ -25,6 +26,9 @@ import {
   X,
 } from 'lucide-react';
 import { auth } from '../lib/firebase';
+import { AudioEqualizerPanel } from './AudioEqualizerPanel';
+import { DeviceMediaPlayer } from './DeviceMediaPlayer';
+import { SleepTimerBar } from './SleepTimerBar';
 import {
   BUILTIN_STREAMING_LINKS,
   getCustomStreamingLinks,
@@ -35,6 +39,8 @@ import {
   saveCustomStreamingLinks,
 } from '../lib/mediaData';
 import {
+  AudioEqualizerSettings,
+  DeviceMediaItem,
   MediaTabKind,
   MusicTrack,
   RadioStation,
@@ -55,12 +61,28 @@ export interface ActiveAudioState {
   elapsedSec: number;
 }
 
+export interface SleepTimerStateProp {
+  activeDurationMin: number | null;
+  remainingSec: number;
+  isActive: boolean;
+  finishedNotice: boolean;
+  stopSignal: number;
+}
+
 interface MediaViewProps {
   audioState: ActiveAudioState;
   musicTracks: MusicTrack[];
   radioStations: RadioStation[];
   youtubeItems: YouTubeItem[];
   activeYoutubeId: string;
+  eqSettings: AudioEqualizerSettings;
+  onChangeEqSettings: (next: AudioEqualizerSettings) => void;
+  getAmbientFrequencyData: (target: Uint8Array) => boolean;
+  sleepTimer: SleepTimerStateProp;
+  onStartSleepTimer: (minutes: number) => void;
+  onExtendSleepTimer: (extraMinutes: number) => void;
+  onCancelSleepTimer: () => void;
+  onDismissSleepFinished: () => void;
   onPlayTrack: (track: MusicTrack) => void;
   onPlayStation: (station: RadioStation) => void;
   onTogglePlayPause: () => void;
@@ -90,6 +112,14 @@ export function MediaView({
   radioStations,
   youtubeItems,
   activeYoutubeId,
+  eqSettings,
+  onChangeEqSettings,
+  getAmbientFrequencyData,
+  sleepTimer,
+  onStartSleepTimer,
+  onExtendSleepTimer,
+  onCancelSleepTimer,
+  onDismissSleepFinished,
   onPlayTrack,
   onPlayStation,
   onTogglePlayPause,
@@ -106,8 +136,81 @@ export function MediaView({
   onAddYoutubeItem,
   onDeleteYoutubeItem,
 }: MediaViewProps) {
-  const [subTab, setSubTab] = useState<MediaTabKind>('music');
+  const [subTab, setSubTab] = useState<MediaTabKind>('device');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Local device music & video queue
+  const [deviceItems, setDeviceItems] = useState<DeviceMediaItem[]>([]);
+  const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
+  const deviceItemsRef = useRef<DeviceMediaItem[]>([]);
+  deviceItemsRef.current = deviceItems;
+
+  useEffect(() => {
+    return () => {
+      deviceItemsRef.current.forEach((item) => {
+        if (item.objectUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(item.objectUrl);
+        }
+      });
+    };
+  }, []);
+
+  const handleAddDeviceItems = useCallback((newItems: DeviceMediaItem[]) => {
+    setDeviceItems((prev) => [...prev, ...newItems]);
+  }, []);
+
+  const handleRemoveDeviceItem = useCallback((id: string) => {
+    setDeviceItems((prev) => {
+      const target = prev.find((it) => it.id === id);
+      if (target && target.objectUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(target.objectUrl);
+      }
+      const next = prev.filter((it) => it.id !== id);
+      setActiveDeviceId((curr) => (curr === id ? next[0]?.id ?? null : curr));
+      return next;
+    });
+  }, []);
+
+  const handleClearDeviceItems = useCallback(() => {
+    setDeviceItems((prev) => {
+      prev.forEach((item) => {
+        if (item.objectUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(item.objectUrl);
+        }
+      });
+      return [];
+    });
+    setActiveDeviceId(null);
+  }, []);
+
+  const handleUpdateDeviceDuration = useCallback((id: string, durationSec: number) => {
+    setDeviceItems((prev) =>
+      prev.map((it) => (it.id === id ? { ...it, durationSec } : it)),
+    );
+  }, []);
+
+  const [deviceAudioPlaying, setDeviceAudioPlaying] = useState(false);
+  const deviceAnalyserGetterRef = useRef<((target: Uint8Array) => boolean) | null>(null);
+
+  const handleRegisterDeviceAnalyser = useCallback(
+    (getter: ((target: Uint8Array) => boolean) | null) => {
+      deviceAnalyserGetterRef.current = getter;
+    },
+    [],
+  );
+
+  const getActiveFrequencyData = useCallback(
+    (target: Uint8Array) => {
+      if (deviceAudioPlaying && deviceAnalyserGetterRef.current) {
+        return deviceAnalyserGetterRef.current(target);
+      }
+      if (audioState.isPlaying) {
+        return getAmbientFrequencyData(target);
+      }
+      return false;
+    },
+    [deviceAudioPlaying, audioState.isPlaying, getAmbientFrequencyData],
+  );
 
   // Add music URL form
   const [showAddMusic, setShowAddMusic] = useState(false);
@@ -486,17 +589,33 @@ export function MediaView({
     <div className="space-y-6">
       {/* Top Player Header & Active Audio Deck */}
       <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-line-subtle pb-4">
+        <div
+          className={`flex flex-col xl:flex-row xl:items-center justify-between gap-4 ${
+            subTab !== 'device' || audioState.sourceKind !== null
+              ? 'border-b border-line-subtle pb-4'
+              : ''
+          }`}
+        >
           <div className="space-y-1 min-w-0 flex-1">
             <h2 className="text-base font-semibold text-ink">
-              Pemutar Musik, Radio, YouTube & TV/Film Gratis
+              Pemutar Musik, Video Perangkat, Radio, YouTube & TV/Film
             </h2>
             <p className="text-xs sm:text-sm text-ink-muted">
-              Putar musik santai, siaran radio online, video YouTube, atau tonton saluran TV & film gratis keluarga.
+              Putar file musik dan video langsung dari perangkat Anda, atau nikmati radio online, YouTube, dan TV keluarga.
             </p>
           </div>
 
           <div className="grid grid-cols-2 sm:inline-flex sm:flex-nowrap items-center gap-1 p-1 bg-surface-muted rounded-lg self-start xl:self-auto shrink-0 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setSubTab('device')}
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                subTab === 'device' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>Perangkat</span>
+            </button>
             <button
               type="button"
               onClick={() => setSubTab('music')}
@@ -530,7 +649,7 @@ export function MediaView({
             <button
               type="button"
               onClick={() => setSubTab('tv_film')}
-              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 subTab === 'tv_film' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted hover:text-ink'
               }`}
             >
@@ -541,6 +660,7 @@ export function MediaView({
         </div>
 
         {/* Now Playing Console */}
+        {(subTab !== 'device' || audioState.sourceKind !== null) && (
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-surface-hover border border-line rounded-xl p-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="w-11 h-11 rounded-lg bg-brand-soft text-brand flex items-center justify-center shrink-0">
@@ -648,6 +768,7 @@ export function MediaView({
             </div>
           </div>
         </div>
+        )}
 
         {audioState.error && (
           <div
@@ -657,7 +778,55 @@ export function MediaView({
             {audioState.error}
           </div>
         )}
+
+        {(subTab === 'device' || subTab === 'music' || subTab === 'radio' || sleepTimer.isActive || sleepTimer.finishedNotice) && (
+          <SleepTimerBar
+            activeDurationMin={sleepTimer.activeDurationMin}
+            remainingSec={sleepTimer.remainingSec}
+            isTimerActive={sleepTimer.isActive}
+            finishedNotice={sleepTimer.finishedNotice}
+            isAnyAudioPlaying={audioState.isPlaying || deviceAudioPlaying}
+            onStartTimer={onStartSleepTimer}
+            onExtendTimer={onExtendSleepTimer}
+            onCancelTimer={onCancelSleepTimer}
+            onDismissFinished={onDismissSleepFinished}
+          />
+        )}
       </section>
+
+      {/* TAB 0: PEMUTAR MUSIK & VIDEO PERANGKAT */}
+      <div className={subTab === 'device' ? 'block space-y-6' : 'hidden'}>
+        <DeviceMediaPlayer
+          items={deviceItems}
+          activeId={activeDeviceId}
+          eqSettings={eqSettings}
+          onAddItems={handleAddDeviceItems}
+          onSelectActive={setActiveDeviceId}
+          onRemoveItem={handleRemoveDeviceItem}
+          onClearAll={handleClearDeviceItems}
+          onUpdateDuration={handleUpdateDeviceDuration}
+          onPauseBackgroundAudio={onStopAudio}
+          isBackgroundAudioPlaying={audioState.isPlaying}
+          onPlaybackStateChange={setDeviceAudioPlaying}
+          onRegisterAnalyser={handleRegisterDeviceAnalyser}
+          sleepStopSignal={sleepTimer.stopSignal}
+        />
+        <AudioEqualizerPanel
+          settings={eqSettings}
+          onChange={onChangeEqSettings}
+          isLiveAudioPlaying={deviceAudioPlaying || audioState.isPlaying}
+          getFrequencyData={getActiveFrequencyData}
+        />
+      </div>
+
+      {(subTab === 'music' || subTab === 'radio') && (
+        <AudioEqualizerPanel
+          settings={eqSettings}
+          onChange={onChangeEqSettings}
+          isLiveAudioPlaying={deviceAudioPlaying || audioState.isPlaying}
+          getFrequencyData={getActiveFrequencyData}
+        />
+      )}
 
       {/* TAB 1: MUSIK */}
       {subTab === 'music' && (

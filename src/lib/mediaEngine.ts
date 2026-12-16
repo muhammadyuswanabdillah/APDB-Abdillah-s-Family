@@ -1,8 +1,13 @@
+import { AudioEqualizerSettings } from '../types/finance';
+import { DEFAULT_EQ_SETTINGS, WebAudioEqualizerChain } from './audioEqualizer';
+
 type AmbientPreset = 'acoustic' | 'rain' | 'piano' | 'night';
 
 export class AmbientSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private eqChain: WebAudioEqualizerChain | null = null;
+  private eqSettings: AudioEqualizerSettings = DEFAULT_EQ_SETTINGS;
   private timerId: number | null = null;
   private activeNodes: AudioNode[] = [];
   private currentVolume = 0.65;
@@ -18,12 +23,28 @@ export class AmbientSoundEngine {
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
     }
+    if (!this.eqChain) {
+      this.eqChain = new WebAudioEqualizerChain(this.ctx, this.ctx.destination);
+      this.eqChain.applySettings(this.eqSettings);
+    }
     if (!this.masterGain) {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.isMuted ? 0 : this.currentVolume * 0.45;
-      this.masterGain.connect(this.ctx.destination);
+      this.masterGain.connect(this.eqChain.input);
     }
     return this.ctx;
+  }
+
+  public setEqualizer(settings: AudioEqualizerSettings): void {
+    this.eqSettings = settings;
+    if (this.eqChain) {
+      this.eqChain.applySettings(settings);
+    }
+  }
+
+  public getFrequencyData(target: Uint8Array): boolean {
+    if (!this.eqChain) return false;
+    return this.eqChain.getFrequencyData(target);
   }
 
   public setVolume(volume: number, muted: boolean): void {

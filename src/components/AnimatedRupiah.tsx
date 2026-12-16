@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useReducedMotion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { formatRupiah, isPrivacyMaskEnabled } from '../lib/constants';
 
 interface AnimatedRupiahProps {
@@ -25,14 +25,21 @@ function RollingDigit({
       className="relative inline-block h-[1.2em] w-[1ch] overflow-hidden align-middle"
       aria-hidden="true"
     >
-      <span
+      <motion.span
         className="inline-flex w-full flex-col will-change-transform"
-        style={{
-          transform: `translate3d(0, -${digit * 10}%, 0)`,
-          transition: reducedMotion
-            ? 'none'
-            : `transform 540ms cubic-bezier(0.16, 1, 0.3, 1) ${delayMs}ms`,
-        }}
+        initial={false}
+        animate={{ y: `-${digit * 10}%` }}
+        transition={
+          reducedMotion
+            ? { duration: 0 }
+            : {
+                type: 'spring',
+                stiffness: 320,
+                damping: 29,
+                mass: 0.68,
+                delay: Math.min(delayMs / 1000, 0.14),
+              }
+        }
       >
         {DIGITS.map((n) => (
           <span
@@ -42,7 +49,7 @@ function RollingDigit({
             {n}
           </span>
         ))}
-      </span>
+      </motion.span>
     </span>
   );
 }

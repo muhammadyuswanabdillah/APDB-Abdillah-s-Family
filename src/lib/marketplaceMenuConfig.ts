@@ -210,13 +210,13 @@ export const MARKETPLACE_TABS: MarketplaceTabMeta[] = [
   },
   {
     id: 'media',
-    label: 'Musik, Radio & YT',
+    label: 'Musik, Video & Media',
     shortLabel: 'Media',
     group: 'keluarga',
     icon: Music,
     iconBoxClass:
       'bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 border-purple-200/70 dark:border-purple-800/50',
-    keywords: 'lagu radio murottal youtube hiburan audio',
+    keywords: 'lagu video mp3 mp4 film radio murottal youtube hiburan perangkat',
   },
   {
     id: 'guide',

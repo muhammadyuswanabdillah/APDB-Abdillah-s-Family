@@ -5,7 +5,10 @@ import {
   Check,
   CheckCircle2,
   Circle,
+  Eye,
+  EyeOff,
   Luggage,
+  Palette,
   Pencil,
   PieChart,
   Plus,
@@ -22,8 +25,14 @@ import {
   formatRupiah,
   formatShortDate,
   getTodayDateString,
+  INCOME_CATEGORIES,
   SCHEMA_LIMITS,
 } from '../lib/constants';
+import {
+  CATEGORY_COLOR_PALETTE,
+  CustomCategoriesConfig,
+  CustomCategoryItem,
+} from '../lib/customCategoriesStorage';
 import {
   buildSampleMudikPlan,
   EVENT_BUDGET_CATEGORIES,
@@ -42,6 +51,7 @@ import {
   LayoutMode,
   MemberAllowance,
   TransactionItem,
+  TransactionType,
 } from '../types/finance';
 import { TransactionPrefill } from './TransactionModal';
 
@@ -54,6 +64,10 @@ interface BudgetsViewProps {
   monthTransactions: TransactionItem[];
   allTransactions?: TransactionItem[];
   budgets: CategoryBudget[];
+  expenseCategories?: string[];
+  categoryColorMap?: Record<string, string>;
+  customCategoriesConfig?: CustomCategoriesConfig;
+  onUpdateCustomCategoriesConfig?: (next: CustomCategoriesConfig) => void;
   defaultSourceId?: string;
   memberOptions?: string[];
   allowances?: MemberAllowance[];
@@ -76,6 +90,10 @@ export function BudgetsView({
   monthTransactions,
   allTransactions,
   budgets,
+  expenseCategories,
+  categoryColorMap,
+  customCategoriesConfig,
+  onUpdateCustomCategoriesConfig,
   defaultSourceId = '',
   memberOptions = ['Ayah', 'Ibu', 'Bersama'],
   allowances = [],
@@ -88,10 +106,25 @@ export function BudgetsView({
   onDeleteEventPlan,
   onRecordEventExpense,
 }: BudgetsViewProps) {
+  const effectiveExpenseCategories = useMemo(
+    () =>
+      expenseCategories && expenseCategories.length > 0
+        ? expenseCategories
+        : [...EXPENSE_CATEGORIES],
+    [expenseCategories],
+  );
+
   const [viewMode, setViewMode] = useState<BudgetMode>('monthly');
   const [editingCategory, setEditingCategory] = useState<string | null>(null);
   const [limitInput, setLimitInput] = useState('');
   const [savingCategory, setSavingCategory] = useState<string | null>(null);
+
+  // Custom Category Manager state
+  const [showCatManager, setShowCatManager] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatType, setNewCatType] = useState<TransactionType>('expense');
+  const [newCatColor, setNewCatColor] = useState<string>(CATEGORY_COLOR_PALETTE[0]);
+  const [catManagerError, setCatManagerError] = useState<string | null>(null);
 
   // Salary Splitter state
   const monthIncomeSum = useMemo(
@@ -171,7 +204,7 @@ export function BudgetsView({
 
   const monthExpenses = monthTransactions.filter((t) => t.type === 'expense');
 
-  const rows = EXPENSE_CATEGORIES.map((category) => {
+  const rows = effectiveExpenseCategories.map((category) => {
     const spent = monthExpenses
       .filter((t) => t.category === category)
       .reduce((sum, t) => sum + t.amount, 0);
@@ -184,6 +217,57 @@ export function BudgetsView({
       budgetId: budgetDoc?.id,
     };
   });
+
+  function handleAddCustomCategorySubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!onUpdateCustomCategoriesConfig || !customCategoriesConfig) return;
+    const clean = newCatName.trim().slice(0, 60);
+    if (!clean) {
+      setCatManagerError('Nama kategori wajib diisi.');
+      return;
+    }
+    const existingAll = [
+      ...EXPENSE_CATEGORIES,
+      ...INCOME_CATEGORIES,
+      ...customCategoriesConfig.customCategories.map((c) => c.name),
+    ];
+    if (existingAll.some((n) => n.toLowerCase() === clean.toLowerCase())) {
+      setCatManagerError(`Kategori "${clean}" sudah ada.`);
+      return;
+    }
+    const item: CustomCategoryItem = {
+      id: `cat-${Date.now()}`,
+      name: clean,
+      type: newCatType,
+      color: newCatColor,
+    };
+    onUpdateCustomCategoriesConfig({
+      ...customCategoriesConfig,
+      customCategories: [item, ...customCategoriesConfig.customCategories],
+    });
+    setNewCatName('');
+    setCatManagerError(null);
+  }
+
+  function handleDeleteCustomCategory(id: string) {
+    if (!onUpdateCustomCategoriesConfig || !customCategoriesConfig) return;
+    onUpdateCustomCategoriesConfig({
+      ...customCategoriesConfig,
+      customCategories: customCategoriesConfig.customCategories.filter((c) => c.id !== id),
+    });
+  }
+
+  function handleToggleBuiltinVisibility(name: string) {
+    if (!onUpdateCustomCategoriesConfig || !customCategoriesConfig) return;
+    const isHidden = customCategoriesConfig.hiddenBuiltins.includes(name);
+    const nextHidden = isHidden
+      ? customCategoriesConfig.hiddenBuiltins.filter((n) => n !== name)
+      : [...customCategoriesConfig.hiddenBuiltins, name];
+    onUpdateCustomCategoriesConfig({
+      ...customCategoriesConfig,
+      hiddenBuiltins: nextHidden,
+    });
+  }
 
   const totalBudget = rows.reduce((s, r) => s + r.limit, 0);
   const totalSpent = rows.reduce((s, r) => s + r.spent, 0);
@@ -391,7 +475,7 @@ export function BudgetsView({
   }
 
   const salaryNumeric = Math.max(0, Number(salaryInput.replace(/[^\d]/g, '') || '0'));
-  const totalSplitPct = EXPENSE_CATEGORIES.reduce(
+  const totalSplitPct = effectiveExpenseCategories.reduce(
     (s, cat) => s + Math.max(0, Number(splitRatios[cat] || 0)),
     0,
   );
@@ -403,7 +487,7 @@ export function BudgetsView({
     setApplyingSplit(true);
     setSplitFeedback(null);
     try {
-      const allocations = EXPENSE_CATEGORIES.map((cat) => ({
+      const allocations = effectiveExpenseCategories.map((cat) => ({
         category: cat,
         monthlyLimit: Math.round((salaryNumeric * Math.max(0, Number(splitRatios[cat] || 0))) / 100),
       })).filter((a) => a.monthlyLimit > 0);
@@ -509,17 +593,210 @@ export function BudgetsView({
           </button>
         </div>
 
-        {viewMode === 'events' && (
-          <button
-            type="button"
-            onClick={() => (showPlanForm ? setShowPlanForm(false) : openNewPlanForm())}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-medium text-white bg-brand hover:bg-brand-hover rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            {showPlanForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-            <span>{showPlanForm ? 'Tutup Form' : 'Buat Rencana Acara'}</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {customCategoriesConfig && onUpdateCustomCategoriesConfig && (
+            <button
+              type="button"
+              onClick={() => setShowCatManager((v) => !v)}
+              className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                showCatManager
+                  ? 'bg-brand-soft border-brand text-brand-ink'
+                  : 'bg-surface border-line text-ink hover:bg-surface-hover'
+              }`}
+            >
+              <Palette className="w-3.5 h-3.5 text-brand shrink-0" />
+              <span>
+                Kategori Kustom ({customCategoriesConfig.customCategories.length})
+              </span>
+            </button>
+          )}
+
+          {viewMode === 'events' && (
+            <button
+              type="button"
+              onClick={() => (showPlanForm ? setShowPlanForm(false) : openNewPlanForm())}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-medium text-white bg-brand hover:bg-brand-hover rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              {showPlanForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              <span>{showPlanForm ? 'Tutup Form' : 'Buat Rencana Acara'}</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Collapsible Custom Categories Manager */}
+      {showCatManager && customCategoriesConfig && onUpdateCustomCategoriesConfig && (
+        <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-5">
+          <div className="flex items-start justify-between gap-3 border-b border-line-subtle pb-4">
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold text-ink">
+                Kelola Kategori Pengeluaran &amp; Pemasukan Kustom
+              </h2>
+              <p className="text-xs text-ink-subtle">
+                Tambah kategori sesuai kebutuhan rumah tangga (mis. Hewan Peliharaan, Hobi, Cicilan Kendaraan) atau sembunyikan kategori bawaan yang jarang dipakai.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCatManager(false)}
+              className="p-2 text-ink-subtle hover:text-ink rounded-lg"
+              aria-label="Tutup pengelola kategori"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <form
+            onSubmit={handleAddCustomCategorySubmit}
+            className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end bg-surface-hover/50 border border-line-subtle rounded-xl p-4"
+          >
+            <div className="sm:col-span-5 space-y-1">
+              <label className="block text-xs font-medium text-ink-muted">
+                Nama Kategori Baru
+              </label>
+              <input
+                type="text"
+                maxLength={60}
+                value={newCatName}
+                onChange={(e) => setNewCatName(e.target.value)}
+                placeholder="Mis. Perawatan Kendaraan, Kosmetik, Bisnis..."
+                className="w-full px-3 py-2 min-h-[40px] text-xs sm:text-sm text-ink bg-surface border border-line rounded-lg"
+              />
+            </div>
+
+            <div className="sm:col-span-3 space-y-1">
+              <label className="block text-xs font-medium text-ink-muted">Jenis</label>
+              <select
+                value={newCatType}
+                onChange={(e) => setNewCatType(e.target.value as TransactionType)}
+                className="w-full px-3 py-2 min-h-[40px] text-xs sm:text-sm text-ink bg-surface border border-line rounded-lg"
+              >
+                <option value="expense">Pengeluaran</option>
+                <option value="income">Pemasukan</option>
+              </select>
+            </div>
+
+            <div className="sm:col-span-2 space-y-1">
+              <span className="block text-xs font-medium text-ink-muted">Warna Grafik</span>
+              <div className="flex items-center gap-1.5 min-h-[40px]">
+                {CATEGORY_COLOR_PALETTE.slice(0, 6).map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => setNewCatColor(hex)}
+                    aria-label={`Pilih warna ${hex}`}
+                    className={`w-5 h-5 rounded-full transition-transform ${
+                      newCatColor === hex
+                        ? 'ring-2 ring-offset-1 ring-ink scale-110'
+                        : 'opacity-75 hover:opacity-100'
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="sm:col-span-2">
+              <button
+                type="submit"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah</span>
+              </button>
+            </div>
+
+            {catManagerError && (
+              <p className="sm:col-span-12 text-xs font-medium text-red-600 dark:text-red-400">
+                {catManagerError}
+              </p>
+            )}
+          </form>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-semibold text-ink">
+                Kategori Kustom Anda ({customCategoriesConfig.customCategories.length})
+              </h3>
+              {customCategoriesConfig.customCategories.length === 0 ? (
+                <p className="text-xs text-ink-subtle py-3 border border-dashed border-line rounded-lg text-center">
+                  Belum ada kategori kustom. Tambahkan lewat form di atas atau langsung dari form Catat Transaksi.
+                </p>
+              ) : (
+                <div className="divide-y divide-line-subtle border border-line rounded-lg overflow-hidden">
+                  {customCategoriesConfig.customCategories.map((c) => (
+                    <div
+                      key={c.id}
+                      className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs bg-surface"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-3 h-3 rounded-full shrink-0"
+                          style={{ backgroundColor: c.color }}
+                        />
+                        <span className="font-medium text-ink truncate">{c.name}</span>
+                        <span className="text-[11px] text-ink-subtle shrink-0">
+                          · {c.type === 'income' ? 'Pemasukan' : 'Pengeluaran'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCustomCategory(c.id)}
+                        aria-label={`Hapus kategori ${c.name}`}
+                        className="p-1.5 text-ink-subtle hover:text-red-600 dark:hover:text-red-400 rounded-md"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-semibold text-ink">
+                Visibilitas Kategori Bawaan
+              </h3>
+              <div className="border border-line rounded-lg divide-y divide-line-subtle max-h-56 overflow-y-auto">
+                {[...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES].map((cat) => {
+                  const isHidden = customCategoriesConfig.hiddenBuiltins.includes(cat);
+                  return (
+                    <div
+                      key={cat}
+                      className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs bg-surface"
+                    >
+                      <span
+                        className={`truncate ${
+                          isHidden ? 'text-ink-subtle line-through' : 'text-ink font-medium'
+                        }`}
+                      >
+                        {cat}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleBuiltinVisibility(cat)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-ink-muted hover:text-ink border border-line rounded-md shrink-0"
+                      >
+                        {isHidden ? (
+                          <>
+                            <Eye className="w-3 h-3 text-brand" />
+                            <span>Tampilkan</span>
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="w-3 h-3" />
+                            <span>Sembunyikan</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* TAB: PEMBAGI GAJI 1-KLIK & JATAH MINGGUAN KELUARGA */}
       {viewMode === 'splitter' && (
@@ -620,7 +897,7 @@ export function BudgetsView({
               </div>
 
               <div className="lg:col-span-7 divide-y divide-line-subtle border border-line rounded-xl overflow-hidden">
-                {EXPENSE_CATEGORIES.map((cat) => {
+                {effectiveExpenseCategories.map((cat) => {
                   const pct = Math.max(0, Number(splitRatios[cat] || 0));
                   const amt = Math.round((salaryNumeric * pct) / 100);
                   return (
@@ -913,12 +1190,18 @@ export function BudgetsView({
                     className={`${isCompact ? 'px-5 py-3' : 'px-6 py-4'} space-y-2.5`}
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-semibold text-ink">{row.category}</p>
-                        <p className={`text-xs font-medium ${statusColor}`}>
-                          {statusText}
-                          {hasLimit && ` · ${ratio.toFixed(0)}% terpakai`}
-                        </p>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: categoryColorMap?.[row.category] || '#0F766E' }}
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-ink truncate">{row.category}</p>
+                          <p className={`text-xs font-medium ${statusColor}`}>
+                            {statusText}
+                            {hasLimit && ` · ${ratio.toFixed(0)}% terpakai`}
+                          </p>
+                        </div>
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between sm:justify-end gap-4">

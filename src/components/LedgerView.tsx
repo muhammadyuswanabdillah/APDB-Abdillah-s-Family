@@ -5,11 +5,13 @@ import {
   ArrowUpRight,
   CalendarRange,
   Check,
+  CheckCircle2,
   CheckSquare,
   ChevronDown,
   Copy,
   Download,
   FileSpreadsheet,
+  Lock,
   Pencil,
   Plus,
   Printer,
@@ -34,6 +36,8 @@ import {
 } from '../lib/constants';
 import { exportLedgerToCsv, exportLedgerToExcel } from '../lib/ledgerExport';
 import { TransactionInput } from '../lib/firestoreService';
+import { MonthlyBookCloseRecord } from '../lib/monthlyClosingStorage';
+import { getTxSpecialFlags } from '../lib/txSpecialFlags';
 import { FundingSource, LayoutMode, TransactionItem, TransactionType } from '../types/finance';
 import { QuickAiEntryBar } from './QuickAiEntryBar';
 import { TransactionPrefill } from './TransactionModal';
@@ -45,6 +49,9 @@ interface LedgerViewProps {
   transactions: TransactionItem[];
   fundingSources: FundingSource[];
   memberOptions?: string[];
+  expenseCategories?: string[];
+  incomeCategories?: string[];
+  closedMonthRecord?: MonthlyBookCloseRecord | null;
   initialCategoryFilter: string;
   onClearInitialCategory: () => void;
   onOpenNewTransaction: (type?: TransactionType) => void;
@@ -52,6 +59,7 @@ interface LedgerViewProps {
   onEditTransaction: (tx: TransactionItem) => void;
   onDuplicateTransaction?: (tx: TransactionItem) => void;
   onDeleteTransaction: (tx: TransactionItem) => void;
+  onMarkReimburseSettled?: (tx: TransactionItem) => Promise<void>;
   onOpenMonthlyPdfReport?: () => void;
   onOpenPrefilledTransaction?: (prefill: TransactionPrefill) => void;
   onQuickSaveTransaction?: (input: TransactionInput) => Promise<void>;
@@ -85,6 +93,9 @@ export function LedgerView({
   transactions,
   fundingSources,
   memberOptions,
+  expenseCategories,
+  incomeCategories,
+  closedMonthRecord,
   initialCategoryFilter,
   onClearInitialCategory,
   onOpenNewTransaction,
@@ -92,6 +103,7 @@ export function LedgerView({
   onEditTransaction,
   onDuplicateTransaction,
   onDeleteTransaction,
+  onMarkReimburseSettled,
   onOpenMonthlyPdfReport,
   onOpenPrefilledTransaction,
   onQuickSaveTransaction,
@@ -100,6 +112,9 @@ export function LedgerView({
 }: LedgerViewProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'income' | 'expense'>('all');
+  const [specialFilter, setSpecialFilter] = useState<
+    'all' | 'reimburse_pending' | 'reimburse_settled' | 'patungan'
+  >('all');
   const [categoryFilter, setCategoryFilter] = useState<string>(initialCategoryFilter || 'all');
   const [subCategoryFilter, setSubCategoryFilter] = useState<string>('all');
   const [tagFilter, setTagFilter] = useState<string>('all');
@@ -112,14 +127,41 @@ export function LedgerView({
   const [onlyDuplicates, setOnlyDuplicates] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [batchCategory, setBatchCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
+  const [batchCategory, setBatchCategory] = useState<string>(
+    () => expenseCategories?.[0] || EXPENSE_CATEGORIES[0],
+  );
   const [batchUpdating, setBatchUpdating] = useState(false);
+  const [settlingTxId, setSettlingTxId] = useState<string | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
   const activeCategory = initialCategoryFilter || categoryFilter;
   const isCompact = layout === 'compact';
+
+  const effectiveExpenseCategories = useMemo(() => {
+    const base =
+      expenseCategories && expenseCategories.length > 0
+        ? expenseCategories
+        : [...EXPENSE_CATEGORIES];
+    const set = new Set<string>(base);
+    for (const tx of transactions) {
+      if (tx.type === 'expense' && tx.category) set.add(tx.category);
+    }
+    return Array.from(set);
+  }, [expenseCategories, transactions]);
+
+  const effectiveIncomeCategories = useMemo(() => {
+    const base =
+      incomeCategories && incomeCategories.length > 0
+        ? incomeCategories
+        : [...INCOME_CATEGORIES];
+    const set = new Set<string>(base);
+    for (const tx of transactions) {
+      if (tx.type === 'income' && tx.category) set.add(tx.category);
+    }
+    return Array.from(set);
+  }, [incomeCategories, transactions]);
 
   useEffect(() => {
     if (!exportMenuOpen) return;
@@ -268,6 +310,18 @@ export function LedgerView({
           if (rangeMax && tx.transactionDate > rangeMax) return false;
         }
         if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+        if (specialFilter !== 'all') {
+          const flags = getTxSpecialFlags(tx);
+          if (specialFilter === 'reimburse_pending' && flags.reimburseMode !== 'pending') {
+            return false;
+          }
+          if (specialFilter === 'reimburse_settled' && flags.reimburseMode !== 'settled') {
+            return false;
+          }
+          if (specialFilter === 'patungan' && !flags.isSplitPatungan) {
+            return false;
+          }
+        }
         if (activeCategory !== 'all' && tx.category !== activeCategory) return false;
         if (subCategoryFilter !== 'all' && (tx.subCategory || '') !== subCategoryFilter) {
           return false;
@@ -297,6 +351,7 @@ export function LedgerView({
     rangeMin,
     rangeMax,
     typeFilter,
+    specialFilter,
     activeCategory,
     subCategoryFilter,
     tagFilter,
@@ -358,6 +413,14 @@ export function LedgerView({
   const sumExpense = filtered
     .filter((t) => t.type === 'expense')
     .reduce((sum, t) => sum + t.amount, 0);
+  const pendingReimburseSum = useMemo(
+    () =>
+      filtered
+        .filter((t) => t.type === 'expense' && getTxSpecialFlags(t).reimburseMode === 'pending')
+        .reduce((sum, t) => sum + t.amount, 0),
+    [filtered],
+  );
+  const netExpenseWithoutPending = Math.max(0, sumExpense - pendingReimburseSum);
 
   const monthlyArchiveTransactions = useMemo(
     () =>
@@ -370,6 +433,7 @@ export function LedgerView({
   const hasCustomFilterActive =
     scopeFilter !== 'month' ||
     typeFilter !== 'all' ||
+    specialFilter !== 'all' ||
     activeCategory !== 'all' ||
     subCategoryFilter !== 'all' ||
     tagFilter !== 'all' ||
@@ -429,11 +493,28 @@ export function LedgerView({
     setEndDate(bounds.end);
     setSearchTerm('');
     setTypeFilter('all');
+    setSpecialFilter('all');
     handleCategoryChange('all');
     setSubCategoryFilter('all');
     setTagFilter('all');
     setSourceFilter('all');
     setMemberFilter('all');
+  }
+
+  async function handleSettleReimburse(tx: TransactionItem) {
+    if (!onMarkReimburseSettled || settlingTxId) return;
+    setSettlingTxId(tx.id);
+    try {
+      await onMarkReimburseSettled(tx);
+      setExportNotice(`Talangan "${tx.description}" ditandai sudah diganti.`);
+      window.setTimeout(() => {
+        setExportNotice((prev) =>
+          prev && prev.includes(tx.description) ? null : prev,
+        );
+      }, 4500);
+    } finally {
+      setSettlingTxId(null);
+    }
   }
 
   async function triggerExport(format: 'csv' | 'excel', scope: 'month' | 'filtered') {
@@ -528,6 +609,23 @@ export function LedgerView({
           onOpenPrefilledTransaction={onOpenPrefilledTransaction}
           onQuickSaveTransaction={onQuickSaveTransaction}
         />
+      )}
+
+      {scopeFilter === 'month' && closedMonthRecord && (
+        <div className="bg-surface border border-line rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <Lock className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+            <span className="text-ink-muted">
+              Buku Kas <strong className="text-ink">{formatMonthLabel(monthKey)}</strong> sudah ditutup pada{' '}
+              <span className="font-mono">{formatShortDate(closedMonthRecord.closedAt.slice(0, 10))}</span>
+              {' · '}Saldo akhir tercatat{' '}
+              <strong className="font-mono text-ink">
+                {formatRupiah(closedMonthRecord.endingBalance)}
+              </strong>
+              {closedMonthRecord.notes ? ` · "${closedMonthRecord.notes}"` : ''}
+            </span>
+          </div>
+        </div>
       )}
 
       {/* Filter Toolbar */}
@@ -751,14 +849,14 @@ export function LedgerView({
           >
             <option value="all">Semua Kategori</option>
             <optgroup label="Pengeluaran Keluarga">
-              {EXPENSE_CATEGORIES.map((cat) => (
+              {effectiveExpenseCategories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
               ))}
             </optgroup>
             <optgroup label="Pemasukan / Sumber Dana">
-              {INCOME_CATEGORIES.map((cat) => (
+              {effectiveIncomeCategories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
@@ -793,6 +891,32 @@ export function LedgerView({
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 p-1 bg-surface-muted rounded-lg max-w-full overflow-x-auto">
+            {(
+              [
+                ['all', 'Semua Status'],
+                ['reimburse_pending', 'Menunggu Reimburse'],
+                ['reimburse_settled', 'Reimburse Lunas'],
+                ['patungan', 'Patungan / Split'],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setSpecialFilter(val)}
+                className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  specialFilter === val
+                    ? 'bg-surface text-ink shadow-xs'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {(availableSubCategories.length > 0 || availableTags.length > 0) && (
@@ -1005,7 +1129,7 @@ export function LedgerView({
               </button>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-6 tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 tabular-nums">
             <span className="text-ink-muted">
               Total Masuk:{' '}
               <strong className="font-mono text-emerald-700 dark:text-emerald-400">
@@ -1018,6 +1142,20 @@ export function LedgerView({
                 {formatRupiah(sumExpense)}
               </strong>
             </span>
+            {pendingReimburseSum > 0 && (
+              <>
+                <span className="text-ink-muted">
+                  Keluar Bersih (non-talangan):{' '}
+                  <strong className="font-mono text-ink">
+                    {formatRupiah(netExpenseWithoutPending)}
+                  </strong>
+                </span>
+                <span className="text-amber-700 dark:text-amber-400">
+                  Talangan Reimburse:{' '}
+                  <strong className="font-mono">{formatRupiah(pendingReimburseSum)}</strong>
+                </span>
+              </>
+            )}
             <span className="text-ink-muted">
               Selisih:{' '}
               <strong className="font-mono text-ink">{formatRupiah(sumIncome - sumExpense)}</strong>
@@ -1060,14 +1198,14 @@ export function LedgerView({
                       className="px-2.5 py-1.5 min-h-[36px] text-xs text-ink bg-surface border border-line rounded-lg"
                     >
                       <optgroup label="Pengeluaran">
-                        {EXPENSE_CATEGORIES.map((cat) => (
+                        {effectiveExpenseCategories.map((cat) => (
                           <option key={cat} value={cat}>
                             {cat}
                           </option>
                         ))}
                       </optgroup>
                       <optgroup label="Pemasukan">
-                        {INCOME_CATEGORIES.map((cat) => (
+                        {effectiveIncomeCategories.map((cat) => (
                           <option key={cat} value={cat}>
                             {cat}
                           </option>
@@ -1176,6 +1314,7 @@ export function LedgerView({
               subCategoryFilter !== 'all' ||
               tagFilter !== 'all' ||
               typeFilter !== 'all' ||
+              specialFilter !== 'all' ||
               searchTerm ||
               sourceFilter !== 'all' ||
               memberFilter !== 'all') && (
@@ -1195,6 +1334,7 @@ export function LedgerView({
               {filtered.map((tx) => {
                 const isSelected = validSelectedIds.includes(tx.id);
                 const isPossibleDup = duplicateIdSet.has(tx.id);
+                const flags = getTxSpecialFlags(tx);
                 return (
                   <div
                     key={tx.id}
@@ -1227,6 +1367,21 @@ export function LedgerView({
                             {tx.subCategory ? ` · ${tx.subCategory}` : ''}
                             {' · '}
                             {tx.fundingSourceName}
+                            {flags.reimburseMode === 'pending' && (
+                              <span className="text-amber-600 dark:text-amber-400 font-medium">
+                                {' · '}Menunggu Reimburse
+                              </span>
+                            )}
+                            {flags.reimburseMode === 'settled' && (
+                              <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                {' · '}Reimburse Lunas
+                              </span>
+                            )}
+                            {flags.isSplitPatungan && (
+                              <span className="text-brand-ink font-medium">
+                                {' · '}Patungan
+                              </span>
+                            )}
                             {isPossibleDup && (
                               <span className="text-amber-600 dark:text-amber-400 font-medium">
                                 {' · '}Potensi Ganda
@@ -1256,6 +1411,17 @@ export function LedgerView({
                         {formatShortDate(tx.transactionDate)} · {tx.memberName}
                       </span>
                       <div className="flex items-center gap-1">
+                        {flags.reimburseMode === 'pending' && onMarkReimburseSettled && (
+                          <button
+                            type="button"
+                            disabled={settlingTxId === tx.id}
+                            onClick={() => void handleSettleReimburse(tx)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] text-[11px] font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-lg hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>{settlingTxId === tx.id ? 'Menyimpan...' : 'Tandai Diganti'}</span>
+                          </button>
+                        )}
                         {onDuplicateTransaction && (
                           <button
                             type="button"
@@ -1344,6 +1510,7 @@ export function LedgerView({
                   {filtered.map((tx) => {
                     const isSelected = validSelectedIds.includes(tx.id);
                     const isPossibleDup = duplicateIdSet.has(tx.id);
+                    const flags = getTxSpecialFlags(tx);
                     return (
                       <tr
                         key={tx.id}
@@ -1378,6 +1545,21 @@ export function LedgerView({
                           <p className="font-medium text-ink">{tx.description}</p>
                           <p className="text-xs text-ink-subtle">
                             {tx.type === 'income' ? 'Pemasukan' : 'Pengeluaran'}
+                            {flags.reimburseMode === 'pending' && (
+                              <span className="text-amber-600 dark:text-amber-400 font-medium">
+                                {' · '}Menunggu Reimburse
+                              </span>
+                            )}
+                            {flags.reimburseMode === 'settled' && (
+                              <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                {' · '}Reimburse Lunas
+                              </span>
+                            )}
+                            {flags.isSplitPatungan && (
+                              <span className="text-brand-ink font-medium">
+                                {' · '}Patungan
+                              </span>
+                            )}
                             {isPossibleDup && (
                               <span className="text-amber-600 dark:text-amber-400 font-medium">
                                 {' · '}Potensi Ganda
@@ -1422,6 +1604,18 @@ export function LedgerView({
                         </td>
                         <td className={`${isCompact ? 'py-2 px-4' : 'py-3 px-6'} text-right whitespace-nowrap`}>
                           <div className="inline-flex items-center gap-1">
+                            {flags.reimburseMode === 'pending' && onMarkReimburseSettled && (
+                              <button
+                                type="button"
+                                disabled={settlingTxId === tx.id}
+                                onClick={() => void handleSettleReimburse(tx)}
+                                title="Tandai talangan ini sudah diganti"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-md hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>{settlingTxId === tx.id ? '...' : 'Tandai Diganti'}</span>
+                              </button>
+                            )}
                             {onDuplicateTransaction && (
                               <button
                                 type="button"

@@ -26,6 +26,11 @@ import {
   shiftMonthKey,
 } from '../lib/constants';
 import {
+  STAT_STRIP_VIEWPORT,
+  staggerListVariants,
+} from '../lib/motionPresets';
+import { OverviewStatCardShell, OverviewStatTile } from './OverviewStatMotion';
+import {
   CategoryBudget,
   TransactionItem,
   TransactionType,
@@ -61,6 +66,8 @@ interface CategoryExpenseBarChartProps {
   transactions: TransactionItem[];
   monthTransactions: TransactionItem[];
   budgets: CategoryBudget[];
+  expenseCategories?: readonly string[];
+  categoryColorMap?: Record<string, string>;
   isCompact?: boolean;
   onNavigateLedgerCategory: (category: string) => void;
   onOpenNewTransaction?: (type?: TransactionType) => void;
@@ -213,6 +220,8 @@ export function CategoryExpenseBarChart({
   transactions,
   monthTransactions,
   budgets,
+  expenseCategories,
+  categoryColorMap,
   isCompact = false,
   onNavigateLedgerCategory,
   onOpenNewTransaction,
@@ -259,9 +268,14 @@ export function CategoryExpenseBarChart({
       prevMap.set(tx.category, (prevMap.get(tx.category) ?? 0) + tx.amount);
     }
 
+    const baseCategories =
+      expenseCategories && expenseCategories.length > 0
+        ? expenseCategories
+        : EXPENSE_CATEGORIES;
+
     const allCategoryKeys = Array.from(
       new Set<string>([
-        ...EXPENSE_CATEGORIES,
+        ...baseCategories,
         ...currentMap.keys(),
         ...prevMap.keys(),
         ...budgetMap.keys(),
@@ -281,6 +295,7 @@ export function CategoryExpenseBarChart({
       const overBudget = budgetLimit > 0 && spent > budgetLimit;
       const budgetPct = budgetLimit > 0 ? (spent / budgetLimit) * 100 : null;
       const color =
+        categoryColorMap?.[category] ||
         EXPENSE_CATEGORY_COLORS[category] ||
         FALLBACK_COLORS[idx % FALLBACK_COLORS.length];
 
@@ -381,9 +396,10 @@ export function CategoryExpenseBarChart({
   const horizontalChartHeight = Math.max(260, visibleData.length * 42 + 36);
 
   return (
-    <section
-      className={`bg-surface border border-line rounded-xl ${cardPadding} space-y-5`}
-      aria-label="Diagram batang rekapitulasi pengeluaran per kategori"
+    <OverviewStatCardShell
+      tone="brand"
+      ariaLabel="Diagram batang rekapitulasi pengeluaran per kategori"
+      contentClassName={`${cardPadding} space-y-5`}
     >
       {/* Header & Interactive Controls */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-line-subtle pb-4">
@@ -502,43 +518,67 @@ export function CategoryExpenseBarChart({
       ) : (
         <>
           {/* 3-Column Category Summary Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-0 sm:divide-x divide-line-subtle pb-4 border-b border-line-subtle">
-            <div className="space-y-0.5 sm:pr-5">
-              <p className="text-xs text-ink-subtle">Pos Pengeluaran Terbesar</p>
-              <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-ink truncate">
-                {topCategory ? topCategory.category : 'Belum ada data'}
-              </p>
-              <p className="text-xs text-ink-subtle font-mono tabular-nums">
-                {topCategory
-                  ? `${formatRupiah(topCategory.spent)} · ${formatPercentId(topCategory.share, 1)} total`
-                  : 'Catat pengeluaran untuk melihat pos terbesar'}
-              </p>
-            </div>
+          <motion.div
+            variants={shouldReduceMotion ? undefined : staggerListVariants}
+            initial={shouldReduceMotion ? false : 'hidden'}
+            whileInView="visible"
+            viewport={STAT_STRIP_VIEWPORT}
+            className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-0 sm:divide-x divide-line-subtle pb-4 border-b border-line-subtle"
+          >
+            <OverviewStatTile
+              tone="brand"
+              className="sm:pr-4"
+              innerClassName="p-2.5 -m-1.5"
+            >
+              <div className="space-y-0.5">
+                <p className="text-xs text-ink-subtle">Pos Pengeluaran Terbesar</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-ink truncate">
+                  {topCategory ? topCategory.category : 'Belum ada data'}
+                </p>
+                <p className="text-xs text-ink-subtle font-mono tabular-nums">
+                  {topCategory
+                    ? `${formatRupiah(topCategory.spent)} · ${formatPercentId(topCategory.share, 1)} total`
+                    : 'Catat pengeluaran untuk melihat pos terbesar'}
+                </p>
+              </div>
+            </OverviewStatTile>
 
-            <div className="space-y-0.5 sm:px-5 pt-2 sm:pt-0 border-t sm:border-t-0 border-line-subtle">
-              <p className="text-xs text-ink-subtle">Total Pengeluaran Kategori</p>
-              <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-red-600 dark:text-red-400">
-                <AnimatedRupiah value={totalExpense} />
-              </p>
-              <p className="text-xs text-ink-subtle font-mono tabular-nums">
-                {activeItems.length} kategori aktif · {totalTxCount} transaksi
-              </p>
-            </div>
+            <OverviewStatTile
+              tone="red"
+              className="sm:px-4 pt-2 sm:pt-0 border-t sm:border-t-0 border-line-subtle"
+              innerClassName="p-2.5 -m-1.5"
+            >
+              <div className="space-y-0.5">
+                <p className="text-xs text-ink-subtle">Total Pengeluaran Kategori</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-red-600 dark:text-red-400">
+                  <AnimatedRupiah value={totalExpense} />
+                </p>
+                <p className="text-xs text-ink-subtle font-mono tabular-nums">
+                  {activeItems.length} kategori aktif · {totalTxCount} transaksi
+                </p>
+              </div>
+            </OverviewStatTile>
 
-            <div className="space-y-0.5 sm:pl-5 pt-2 sm:pt-0 border-t sm:border-t-0 border-line-subtle">
-              <p className="text-xs text-ink-subtle">Rata-rata per Pos Aktif</p>
-              <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-ink">
-                <AnimatedRupiah value={avgActiveSpend} />
-              </p>
-              <p className="text-xs text-ink-subtle font-mono tabular-nums">
-                {budgetedCount > 0
-                  ? overBudgetCount > 0
-                    ? `${overBudgetCount} pos melebihi anggaran`
-                    : `${budgetedCount} pos anggaran aman`
-                  : 'Belum ada batas anggaran aktif'}
-              </p>
-            </div>
-          </div>
+            <OverviewStatTile
+              tone={overBudgetCount > 0 ? 'amber' : 'emerald'}
+              className="sm:pl-4 pt-2 sm:pt-0 border-t sm:border-t-0 border-line-subtle"
+              innerClassName="p-2.5 -m-1.5"
+            >
+              <div className="space-y-0.5">
+                <p className="text-xs text-ink-subtle">Rata-rata per Pos Aktif</p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-ink">
+                  <AnimatedRupiah value={avgActiveSpend} />
+                </p>
+                <p className="text-xs text-ink-subtle font-mono tabular-nums">
+                  {budgetedCount > 0
+                    ? overBudgetCount > 0
+                      ? `${overBudgetCount} pos melebihi anggaran`
+                      : `${budgetedCount} pos anggaran aman`
+                    : 'Belum ada batas anggaran aktif'}
+                </p>
+              </div>
+            </OverviewStatTile>
+          </motion.div>
 
           {/* Chart Legend & Count */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-subtle">
@@ -969,6 +1009,6 @@ export function CategoryExpenseBarChart({
           )}
         </>
       )}
-    </section>
+    </OverviewStatCardShell>
   );
 }

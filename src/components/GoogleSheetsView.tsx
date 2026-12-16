@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   getCachedSheetsAccessToken,
+  getFirebaseAuthErrorCode,
   signInWithGoogleSheets,
 } from '../lib/firebase';
 import { saveLinkedSpreadsheet } from '../lib/firestoreService';
@@ -26,6 +27,7 @@ import {
 import { formatMonthLabel } from '../lib/constants';
 import { CategoryBudget, FundingSource, TransactionItem } from '../types/finance';
 import { ConfirmModal } from './ConfirmModal';
+import { GoogleOAuthGuideCard } from './GoogleOAuthGuideCard';
 
 interface GoogleSheetsViewProps {
   uid: string;
@@ -105,20 +107,51 @@ export function GoogleSheetsView({
   }, [linkedSpreadsheetId, hasToken]);
 
   async function handleAuthorizeSheets() {
+    if (authorizing) return;
     setAuthorizing(true);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
       const res = await signInWithGoogleSheets();
-      if (res.accessToken) {
+      if (res.cancelled) {
+        setErrorMessage(
+          'Otorisasi Google Sheets dibatalkan atau jendela ditutup. Jika muncul "Error 403: access_denied", gunakan akun Google pemilik proyek atau tambahkan email tersebut ke daftar Test users di Google Cloud Console.',
+        );
+      } else if (res.accessToken) {
         setHasToken(true);
         setStatusMessage('Izin Google Sheets aktif untuk sesi ini.');
       } else {
         setErrorMessage('Token akses Google Sheets belum diterima. Silakan coba lagi.');
       }
     } catch (err) {
-      console.error(err);
-      setErrorMessage('Gagal menghubungkan sesi Google Sheets. Pastikan pop-up diizinkan.');
+      const code = getFirebaseAuthErrorCode(err);
+      const rawMessage = err instanceof Error ? err.message : String(err || '');
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setErrorMessage(
+          'Otorisasi Google Sheets dibatalkan atau jendela ditutup. Jika muncul "Error 403: access_denied", gunakan akun Google pemilik proyek atau tambahkan email tersebut ke daftar Test users di Google Cloud Console.',
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setErrorMessage(
+          'Pop-up Google Sheets diblokir browser. Izinkan pop-up untuk situs ini lalu coba lagi.',
+        );
+      } else if (code === 'auth/unauthorized-domain') {
+        setErrorMessage(
+          'Domain ini belum diotorisasi di Firebase Authentication. Muat ulang aplikasi atau periksa pengaturan domain.',
+        );
+      } else if (
+        code === 'auth/access-denied' ||
+        rawMessage.toLowerCase().includes('access_denied')
+      ) {
+        setErrorMessage(
+          'Akses Google Sheets ditolak (access_denied). Pastikan akun Google Anda memiliki izin akses.',
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setErrorMessage(
+          'Koneksi ke layanan Google gagal. Periksa jaringan internet Anda lalu coba lagi.',
+        );
+      } else {
+        setErrorMessage('Gagal menghubungkan sesi Google Sheets. Pastikan pop-up diizinkan.');
+      }
     } finally {
       setAuthorizing(false);
     }
@@ -537,6 +570,8 @@ export function GoogleSheetsView({
           </div>
         </section>
       )}
+
+      <GoogleOAuthGuideCard context="sheets" defaultOpen />
 
       {/* Mandatory Explicit Confirmation Before Mutating Google Sheet */}
       <ConfirmModal

@@ -97,7 +97,40 @@ export interface BannerSettings {
   slides: BannerSlide[];
 }
 
-export type MediaTabKind = 'music' | 'radio' | 'youtube' | 'tv_film';
+export type MediaTabKind = 'device' | 'music' | 'radio' | 'youtube' | 'tv_film';
+
+export type DeviceMediaKind = 'audio' | 'video';
+
+export interface DeviceMediaItem {
+  id: string;
+  name: string;
+  title: string;
+  kind: DeviceMediaKind;
+  mimeType: string;
+  extension: string;
+  sizeBytes: number;
+  durationSec: number | null;
+  objectUrl: string;
+  relativePath?: string;
+  addedAt: number;
+}
+
+export type AudioEqualizerPresetId =
+  | 'flat'
+  | 'bass_boost'
+  | 'vocal'
+  | 'acoustic'
+  | 'pop'
+  | 'night'
+  | 'custom';
+
+export interface AudioEqualizerSettings {
+  enabled: boolean;
+  preset: AudioEqualizerPresetId;
+  bassBoost: number;
+  treble: number;
+  bands: [number, number, number, number, number];
+}
 
 export type StreamingCategory =
   | 'tv_indonesia'
@@ -438,6 +471,15 @@ export interface SmartImportRule {
   tags: string[];
   isActive: boolean;
   isBuiltin?: boolean;
+}
+
+export type CloudSyncState = 'synced' | 'syncing' | 'cache' | 'offline' | 'attention';
+
+export interface CloudSyncStatusInfo {
+  state: CloudSyncState;
+  lastSyncedAt: number | null;
+  pendingWrites: boolean;
+  fromCache: boolean;
 }
 
 

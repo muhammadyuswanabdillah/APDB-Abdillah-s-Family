@@ -13,8 +13,13 @@ import {
 } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { formatMonthLabel, formatRupiah, shiftMonthKey } from '../lib/constants';
+import {
+  STAT_STRIP_VIEWPORT,
+  staggerListVariants,
+} from '../lib/motionPresets';
 import { CategoryBudget, TransactionItem, TransactionType } from '../types/finance';
 import { AnimatedRupiah } from './AnimatedRupiah';
+import { OverviewStatCardShell, OverviewStatTile } from './OverviewStatMotion';
 
 type TrendHorizon = 3 | 6 | 12;
 type CutIntensity = 'ringan' | 'moderat' | 'ketat';
@@ -436,12 +441,10 @@ export function SpendingTrendAuditPanel({
   const cardPadding = isCompact ? 'p-4 sm:p-5' : 'p-5 sm:p-6';
 
   return (
-    <motion.section
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: shouldReduceMotion ? 0 : 0.24, delay: 0.04, ease: EASE_OUT }}
-      className={`bg-surface border border-line rounded-xl ${cardPadding} space-y-5`}
-      aria-labelledby="spending-trend-audit-title"
+    <OverviewStatCardShell
+      tone="brand"
+      contentClassName={`${cardPadding} space-y-5`}
+      ariaLabelledBy="spending-trend-audit-title"
     >
       {/* Header + Horizon & Intensity Controls */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-line-subtle pb-4">
@@ -555,8 +558,18 @@ export function SpendingTrendAuditPanel({
       ) : (
         <>
           {/* Pre-AI 3-Column Multi-Month Trend Snapshot */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-0 md:divide-x divide-line-subtle pb-4 border-b border-line-subtle">
-            <div className="space-y-0.5 md:pr-5">
+          <motion.div
+            variants={shouldReduceMotion ? undefined : staggerListVariants}
+            initial={shouldReduceMotion ? false : 'hidden'}
+            whileInView="visible"
+            viewport={STAT_STRIP_VIEWPORT}
+            className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-0 md:divide-x divide-line-subtle pb-4 border-b border-line-subtle"
+          >
+            <OverviewStatTile
+              tone="neutral"
+              className="md:pr-5"
+              innerClassName="px-2 py-1.5 -mx-2 -my-1.5 space-y-0.5"
+            >
               <p className="text-xs text-ink-subtle">
                 Rata-Rata Keluar ({trendTelemetry.activeMonthsCount} bln aktif)
               </p>
@@ -566,9 +579,19 @@ export function SpendingTrendAuditPanel({
               <p className="text-xs text-ink-subtle tabular-nums">
                 Total {formatRupiah(trendTelemetry.totalExpense)} dlm {horizonMonths} bulan
               </p>
-            </div>
+            </OverviewStatTile>
 
-            <div className="space-y-0.5 md:px-5 pt-2 md:pt-0 border-t md:border-t-0 border-line-subtle">
+            <OverviewStatTile
+              tone={
+                trendTelemetry.trendDeltaPct !== null && trendTelemetry.trendDeltaPct > 5
+                  ? 'red'
+                  : trendTelemetry.trendDeltaPct !== null && trendTelemetry.trendDeltaPct < -5
+                    ? 'emerald'
+                    : 'brand'
+              }
+              className="md:px-5 pt-2 md:pt-0 border-t md:border-t-0 border-line-subtle"
+              innerClassName="px-2 py-1.5 -mx-2 -my-1.5 space-y-0.5"
+            >
               <p className="text-xs text-ink-subtle">Arah Tren Bulan Terkini</p>
               <p
                 className={`text-base sm:text-lg font-bold font-mono tabular-nums inline-flex items-center gap-1 ${
@@ -600,9 +623,13 @@ export function SpendingTrendAuditPanel({
               <p className="text-xs text-ink-subtle">
                 {trendTelemetry.categoryTrends.length} kategori pengeluaran tercatat
               </p>
-            </div>
+            </OverviewStatTile>
 
-            <div className="space-y-0.5 md:pl-5 pt-2 md:pt-0 border-t md:border-t-0 border-line-subtle">
+            <OverviewStatTile
+              tone={trendTelemetry.fastestRisingCategory ? 'amber' : 'neutral'}
+              className="md:pl-5 pt-2 md:pt-0 border-t md:border-t-0 border-line-subtle"
+              innerClassName="px-2 py-1.5 -mx-2 -my-1.5 space-y-0.5"
+            >
               <p className="text-xs text-ink-subtle">Kenaikan Tercepat</p>
               <p className="text-base sm:text-lg font-bold text-ink truncate">
                 {trendTelemetry.fastestRisingCategory
@@ -614,8 +641,8 @@ export function SpendingTrendAuditPanel({
                   ? `+${formatRupiah(trendTelemetry.fastestRisingCategory.climbAmount)}/bln dari rata-rata`
                   : 'Semua pos cenderung stabil'}
               </p>
-            </div>
-          </div>
+            </OverviewStatTile>
+          </motion.div>
 
           {/* Error Feedback */}
           {error && (
@@ -847,6 +874,6 @@ export function SpendingTrendAuditPanel({
           )}
         </>
       )}
-    </motion.section>
+    </OverviewStatCardShell>
   );
 }

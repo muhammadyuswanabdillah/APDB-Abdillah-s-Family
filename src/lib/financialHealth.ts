@@ -11,6 +11,7 @@ import {
 import { getCurrentMonthKey } from './constants';
 import { evaluateReminderForToday } from './notifications';
 import { computeFundingSourceStats } from './transfersStorage';
+import { getTxSpecialFlags } from './txSpecialFlags';
 
 export interface HealthPillarScore {
   id: string;
@@ -20,11 +21,23 @@ export interface HealthPillarScore {
   statusText: string;
 }
 
+export interface FinancialHealthMetrics {
+  savingsRatePct: number | null;
+  emergencyCoverageMonths: number | null;
+  debtToIncomeRatioPct: number | null;
+  totalLiquid: number;
+  openDebtsTotal: number;
+  pendingReimburseTotal: number;
+  monthIncome: number;
+  netMonthExpense: number;
+}
+
 export interface FinancialHealthSummary {
   totalScore: number; // 0..100
   gradeLabel: 'Sangat Sehat' | 'Sehat' | 'Perlu Perhatian' | 'Kritis';
   pillars: HealthPillarScore[];
   tips: string[];
+  metrics: FinancialHealthMetrics;
 }
 
 export function calculateFinancialHealth(params: {
@@ -55,8 +68,13 @@ export function calculateFinancialHealth(params: {
   const monthIncome = monthTransactions
     .filter((t) => t.type === 'income')
     .reduce((s, t) => s + t.amount, 0);
+
+  const pendingReimburseTotal = monthTransactions
+    .filter((t) => t.type === 'expense' && getTxSpecialFlags(t).reimburseMode === 'pending')
+    .reduce((s, t) => s + t.amount, 0);
+
   const monthExpense = monthTransactions
-    .filter((t) => t.type === 'expense')
+    .filter((t) => t.type === 'expense' && getTxSpecialFlags(t).reimburseMode !== 'pending')
     .reduce((s, t) => s + t.amount, 0);
 
   // Liquid cash across funding sources + unlinked
@@ -69,10 +87,11 @@ export function calculateFinancialHealth(params: {
     .reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0);
   const totalLiquid = Math.max(0, sourceBalanceSum + unlinkedSum);
 
-  // Average monthly expense across recorded months
+  // Average monthly net expense across recorded months (excluding pending reimburse)
   const monthlyExpenseMap = new Map<string, number>();
   for (const t of transactions) {
     if (t.type !== 'expense') continue;
+    if (getTxSpecialFlags(t).reimburseMode === 'pending') continue;
     const mk = t.transactionDate.slice(0, 7);
     monthlyExpenseMap.set(mk, (monthlyExpenseMap.get(mk) || 0) + t.amount);
   }
@@ -86,8 +105,10 @@ export function calculateFinancialHealth(params: {
   // Pillar 1: Rasio Tabungan & Surplus (0..20)
   let savingsScore = 10;
   let savingsStatus = 'Belum ada pemasukan bulan ini';
+  let savingsRatePct: number | null = null;
   if (monthIncome > 0) {
     const rate = ((monthIncome - monthExpense) / monthIncome) * 100;
+    savingsRatePct = rate;
     if (rate >= 25) {
       savingsScore = 20;
       savingsStatus = `Surplus ${rate.toFixed(0)}% (Sangat ideal)`;
@@ -116,8 +137,10 @@ export function calculateFinancialHealth(params: {
   // Pillar 2: Ketahanan Dana Darurat (0..20)
   let emergencyScore = 10;
   let emergencyStatus = 'Belum cukup data pengeluaran';
+  let emergencyCoverageMonths: number | null = null;
   if (avgExpense > 0) {
     const coverageMonths = totalLiquid / avgExpense;
+    emergencyCoverageMonths = coverageMonths;
     if (coverageMonths >= 6) {
       emergencyScore = 20;
       emergencyStatus = `${coverageMonths.toFixed(1)} bln pengeluaran`;
@@ -153,7 +176,12 @@ export function calculateFinancialHealth(params: {
     let totalBudgetedSpent = 0;
     for (const b of activeBudgets) {
       const spent = monthTransactions
-        .filter((t) => t.type === 'expense' && t.category === b.category)
+        .filter(
+          (t) =>
+            t.type === 'expense' &&
+            t.category === b.category &&
+            getTxSpecialFlags(t).reimburseMode !== 'pending',
+        )
         .reduce((s, t) => s + t.amount, 0);
       totalLimit += b.monthlyLimit;
       totalBudgetedSpent += spent;
@@ -179,6 +207,7 @@ export function calculateFinancialHealth(params: {
   const openDebtsTotal = debts
     .filter((d) => d.kind === 'debt' && d.totalAmount > d.paidAmount)
     .reduce((s, d) => s + (d.totalAmount - d.paidAmount), 0);
+  const debtToIncomeRatioPct = monthIncome > 0 ? (openDebtsTotal / monthIncome) * 100 : null;
 
   let obligationScore = 20;
   if (overdueReminders > 0) {
@@ -256,5 +285,15 @@ export function calculateFinancialHealth(params: {
     gradeLabel,
     pillars,
     tips: tips.slice(0, 2),
+    metrics: {
+      savingsRatePct,
+      emergencyCoverageMonths,
+      debtToIncomeRatioPct,
+      totalLiquid,
+      openDebtsTotal,
+      pendingReimburseTotal,
+      monthIncome,
+      netMonthExpense: monthExpense,
+    },
   };
 }

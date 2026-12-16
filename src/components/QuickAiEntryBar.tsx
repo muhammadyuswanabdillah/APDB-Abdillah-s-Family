@@ -1,4 +1,5 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   Check,
   Loader2,
@@ -88,6 +89,7 @@ export function QuickAiEntryBar({
   onOpenPrefilledTransaction,
   onQuickSaveTransaction,
 }: QuickAiEntryBarProps) {
+  const shouldReduceMotion = Boolean(useReducedMotion());
   const [text, setText] = useState('');
   const [parsing, setParsing] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -548,8 +550,29 @@ export function QuickAiEntryBar({
     fundingSources.find((s) => s.id === previewPrefill?.fundingSourceId)?.name || 'Kas Umum';
 
   return (
-    <section
-      className={`bg-surface border border-line rounded-xl ${
+    <motion.section
+      initial={shouldReduceMotion ? false : { opacity: 0, y: 12, scale: 0.99 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={
+        shouldReduceMotion
+          ? { duration: 0 }
+          : {
+              type: 'spring',
+              stiffness: 320,
+              damping: 28,
+              mass: 0.85,
+              delay: 0.18,
+            }
+      }
+      whileHover={
+        shouldReduceMotion
+          ? undefined
+          : {
+              y: -2,
+              transition: { type: 'spring', stiffness: 360, damping: 28 },
+            }
+      }
+      className={`bg-surface border border-line hover:border-brand/35 hover:shadow-[0_10px_28px_-12px_rgba(15,23,42,0.1)] dark:hover:shadow-[0_10px_28px_-12px_rgba(0,0,0,0.4)] transition-[border-color,box-shadow] duration-200 rounded-xl ${
         isCompact ? 'p-4' : 'p-4 sm:p-5'
       } space-y-3`}
       aria-label="Catat cepat AI dengan bahasa alami dan scan struk"
@@ -853,6 +876,6 @@ export function QuickAiEntryBar({
           </div>
         </div>
       )}
-    </section>
+    </motion.section>
   );
 }

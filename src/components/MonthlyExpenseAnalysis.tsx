@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
 import {
   ArrowDownRight,
   ArrowRight,
@@ -20,6 +20,11 @@ import {
   formatShortDate,
   shiftMonthKey,
 } from '../lib/constants';
+import {
+  STAT_STRIP_VIEWPORT,
+  staggerListVariants,
+} from '../lib/motionPresets';
+import { OverviewStatCardShell, OverviewStatTile } from './OverviewStatMotion';
 import {
   ActiveTab,
   CategoryBudget,
@@ -137,6 +142,7 @@ export function MonthlyExpenseAnalysis({
   onOpenNewTransaction,
   onEditTransaction,
 }: MonthlyExpenseAnalysisProps) {
+  const shouldReduceMotion = Boolean(useReducedMotion());
   const [activeView, setActiveView] = useState<AnalysisTab>('groups');
   const [donutGroupFilter, setDonutGroupFilter] = useState<GroupFilterId>('all');
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
@@ -565,12 +571,10 @@ export function MonthlyExpenseAnalysis({
   }, [analysis.expenseToIncomePct, analysis.savingRatePct]);
 
   return (
-    <motion.section
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24, delay: 0.05, ease: EASE_OUT }}
-      className={`bg-surface border border-line rounded-xl ${cardPadding} space-y-5`}
-      aria-labelledby="monthly-expense-analysis-title"
+    <OverviewStatCardShell
+      tone="brand"
+      ariaLabelledBy="monthly-expense-analysis-title"
+      contentClassName={`${cardPadding} space-y-5`}
     >
       {/* Header + Segmented View Switcher */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-line-subtle pb-4">
@@ -678,83 +682,121 @@ export function MonthlyExpenseAnalysis({
       ) : (
         <>
           {/* 3-Column Executive Percentage Summary Strip */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-0 md:divide-x divide-line-subtle pb-4 border-b border-line-subtle">
-            <div className="space-y-1 md:pr-6">
-              <p className="text-xs font-medium text-ink-subtle">
-                Rasio Pengeluaran / Pemasukan
-              </p>
-              <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-ink">
-                {analysis.expenseToIncomePct !== null ? (
-                  <AnimatedPercent value={analysis.expenseToIncomePct} decimals={1} />
-                ) : (
-                  '—'
-                )}
-              </p>
-              <p className={`text-xs font-medium ${ratioStatus.tone}`}>{ratioStatus.label}</p>
-            </div>
-
-            <div className="space-y-1 md:px-6 pt-3 md:pt-0 border-t md:border-t-0 border-line-subtle">
-              <p className="text-xs font-medium text-ink-subtle">
-                Perubahan vs {formatMonthLabel(prevMonthKey)}
-              </p>
-              <div className="flex items-baseline gap-2">
-                <span
-                  className={`inline-flex items-center gap-1 text-xl sm:text-2xl font-bold font-mono tabular-nums ${
-                    analysis.momChangePct === null
-                      ? 'text-ink'
-                      : analysis.momChangePct > 0
-                        ? 'text-red-600 dark:text-red-400'
-                        : analysis.momChangePct < 0
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-ink'
-                  }`}
-                >
-                  {analysis.momChangePct !== null ? (
-                    <>
-                      {analysis.momChangePct > 0 ? (
-                        <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      ) : analysis.momChangePct < 0 ? (
-                        <ArrowDownRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      ) : (
-                        <Minus className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      )}
-                      {formatSignedPercent(analysis.momChangePct)}
-                    </>
-                  ) : (
-                    'Baru'
-                  )}
-                </span>
-              </div>
-              <p className="text-xs text-ink-subtle tabular-nums">
-                {analysis.prevMonthExpenseTotal > 0
-                  ? `Bulan lalu ${formatRupiah(analysis.prevMonthExpenseTotal)} · Selisih ${analysis.momDiff >= 0 ? '+' : ''}${formatRupiah(analysis.momDiff)}`
-                  : 'Belum ada pengeluaran pada bulan sebelumnya'}
-              </p>
-            </div>
-
-            <div className="space-y-1 md:pl-6 pt-3 md:pt-0 border-t md:border-t-0 border-line-subtle">
-              <p className="text-xs font-medium text-ink-subtle">
-                Pos Pengeluaran Terbesar
-              </p>
-              <div className="flex items-baseline justify-between gap-3">
-                <p className="text-base sm:text-lg font-bold text-ink truncate">
-                  {analysis.topCategory ? analysis.topCategory.category : '—'}
+          <motion.div
+            variants={shouldReduceMotion ? undefined : staggerListVariants}
+            initial={shouldReduceMotion ? false : 'hidden'}
+            whileInView="visible"
+            viewport={STAT_STRIP_VIEWPORT}
+            className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-0 md:divide-x divide-line-subtle pb-4 border-b border-line-subtle"
+          >
+            <OverviewStatTile
+              tone={
+                analysis.expenseToIncomePct === null
+                  ? 'neutral'
+                  : analysis.expenseToIncomePct <= 75
+                    ? 'emerald'
+                    : analysis.expenseToIncomePct <= 100
+                      ? 'amber'
+                      : 'red'
+              }
+              className="md:pr-4"
+              innerClassName="p-2.5 -m-1.5"
+            >
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-ink-subtle">
+                  Rasio Pengeluaran / Pemasukan
                 </p>
-                {analysis.topCategory && (
-                  <AnimatedPercent
-                    value={analysis.topCategory.shareOfExpense}
-                    decimals={1}
-                    className="text-lg sm:text-xl font-bold font-mono text-brand-ink shrink-0"
-                  />
-                )}
+                <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-ink">
+                  {analysis.expenseToIncomePct !== null ? (
+                    <AnimatedPercent value={analysis.expenseToIncomePct} decimals={1} />
+                  ) : (
+                    '—'
+                  )}
+                </p>
+                <p className={`text-xs font-medium ${ratioStatus.tone}`}>{ratioStatus.label}</p>
               </div>
-              <p className="text-xs text-ink-subtle tabular-nums">
-                {analysis.topCategory
-                  ? `${formatRupiah(analysis.topCategory.spent)} · ${analysis.topCategory.count} transaksi bulan ini`
-                  : 'Belum ada pos dominan'}
-              </p>
-            </div>
-          </div>
+            </OverviewStatTile>
+
+            <OverviewStatTile
+              tone={
+                analysis.momChangePct === null
+                  ? 'neutral'
+                  : analysis.momChangePct > 0
+                    ? 'red'
+                    : 'emerald'
+              }
+              className="md:px-4 pt-3 md:pt-0 border-t md:border-t-0 border-line-subtle"
+              innerClassName="p-2.5 -m-1.5"
+            >
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-ink-subtle">
+                  Perubahan vs {formatMonthLabel(prevMonthKey)}
+                </p>
+                <div className="flex items-baseline gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1 text-xl sm:text-2xl font-bold font-mono tabular-nums ${
+                      analysis.momChangePct === null
+                        ? 'text-ink'
+                        : analysis.momChangePct > 0
+                          ? 'text-red-600 dark:text-red-400'
+                          : analysis.momChangePct < 0
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-ink'
+                    }`}
+                  >
+                    {analysis.momChangePct !== null ? (
+                      <>
+                        {analysis.momChangePct > 0 ? (
+                          <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        ) : analysis.momChangePct < 0 ? (
+                          <ArrowDownRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Minus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        )}
+                        {formatSignedPercent(analysis.momChangePct)}
+                      </>
+                    ) : (
+                      'Baru'
+                    )}
+                  </span>
+                </div>
+                <p className="text-xs text-ink-subtle tabular-nums">
+                  {analysis.prevMonthExpenseTotal > 0
+                    ? `Bulan lalu ${formatRupiah(analysis.prevMonthExpenseTotal)} · Selisih ${analysis.momDiff >= 0 ? '+' : ''}${formatRupiah(analysis.momDiff)}`
+                    : 'Belum ada pengeluaran pada bulan sebelumnya'}
+                </p>
+              </div>
+            </OverviewStatTile>
+
+            <OverviewStatTile
+              tone="brand"
+              className="md:pl-4 pt-3 md:pt-0 border-t md:border-t-0 border-line-subtle"
+              innerClassName="p-2.5 -m-1.5"
+            >
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-ink-subtle">
+                  Pos Pengeluaran Terbesar
+                </p>
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="text-base sm:text-lg font-bold text-ink truncate">
+                    {analysis.topCategory ? analysis.topCategory.category : '—'}
+                  </p>
+                  {analysis.topCategory && (
+                    <AnimatedPercent
+                      value={analysis.topCategory.shareOfExpense}
+                      decimals={1}
+                      className="text-lg sm:text-xl font-bold font-mono text-brand-ink shrink-0"
+                    />
+                  )}
+                </div>
+                <p className="text-xs text-ink-subtle tabular-nums">
+                  {analysis.topCategory
+                    ? `${formatRupiah(analysis.topCategory.spent)} · ${analysis.topCategory.count} transaksi bulan ini`
+                    : 'Belum ada pos dominan'}
+                </p>
+              </div>
+            </OverviewStatTile>
+          </motion.div>
 
           {/* 2-Column Interactive Filterable Donut + Filtered Sub-Category Breakdown */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-0 lg:divide-x divide-line-subtle items-start">
@@ -1614,6 +1656,6 @@ export function MonthlyExpenseAnalysis({
           </div>
         </>
       )}
-    </motion.section>
+    </OverviewStatCardShell>
   );
 }

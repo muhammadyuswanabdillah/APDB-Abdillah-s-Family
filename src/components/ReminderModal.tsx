@@ -9,6 +9,7 @@ interface ReminderModalProps {
   open: boolean;
   editingReminder: BillReminder | null;
   fundingSources: FundingSource[];
+  expenseCategories?: string[];
   onClose: () => void;
   onSave: (input: BillReminderInput) => Promise<void>;
 }
@@ -26,11 +27,14 @@ export function ReminderModal({
   open,
   editingReminder,
   fundingSources,
+  expenseCategories,
   onClose,
   onSave,
 }: ReminderModalProps) {
+  const effectiveCategories =
+    expenseCategories && expenseCategories.length > 0 ? expenseCategories : [...EXPENSE_CATEGORIES];
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[1]);
+  const [category, setCategory] = useState<string>(effectiveCategories[1] || effectiveCategories[0]);
   const [amountInput, setAmountInput] = useState('');
   const [dueDay, setDueDay] = useState('5');
   const [remindDaysBefore, setRemindDaysBefore] = useState('3');
@@ -39,8 +43,15 @@ export function ReminderModal({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const selectCategories =
+    category && !effectiveCategories.includes(category)
+      ? [category, ...effectiveCategories]
+      : effectiveCategories;
+
   useEffect(() => {
     if (!open) return;
+    const baseCats =
+      expenseCategories && expenseCategories.length > 0 ? expenseCategories : [...EXPENSE_CATEGORIES];
     if (editingReminder) {
       setTitle(editingReminder.title);
       setCategory(editingReminder.category);
@@ -52,7 +63,7 @@ export function ReminderModal({
       setIsActive(editingReminder.isActive);
     } else {
       setTitle('');
-      setCategory(EXPENSE_CATEGORIES[1]);
+      setCategory(baseCats[1] || baseCats[0]);
       setAmountInput('');
       setDueDay('5');
       setRemindDaysBefore('3');
@@ -60,7 +71,7 @@ export function ReminderModal({
       setIsActive(true);
     }
     setErrorMsg(null);
-  }, [open, editingReminder, fundingSources]);
+  }, [open, editingReminder, fundingSources, expenseCategories]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -171,7 +182,7 @@ export function ReminderModal({
                     onChange={(e) => setCategory(e.target.value)}
                     className="w-full px-3 py-2.5 min-h-[44px] text-sm text-ink border border-line rounded-lg bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
                   >
-                    {EXPENSE_CATEGORIES.map((cat) => (
+                    {selectCategories.map((cat) => (
                       <option key={cat} value={cat}>
                         {cat}
                       </option>

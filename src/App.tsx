@@ -133,6 +133,7 @@ import {
   saveCustomYouTubeItems,
 } from './lib/mediaData';
 import { AmbientSoundEngine } from './lib/mediaEngine';
+import { loadEqualizerSettings, saveEqualizerSettings } from './lib/audioEqualizer';
 import {
   buildLiveNotifications,
   getDismissedNotificationIds,
@@ -226,11 +227,27 @@ import {
   saveGithubSyncConfig,
 } from './lib/githubSync';
 import {
+  CustomCategoriesConfig,
+  getSavedCustomCategoriesConfig,
+  resolveEffectiveCategories,
+  saveCustomCategoriesConfig,
+} from './lib/customCategoriesStorage';
+import {
+  getSavedClosedMonths,
+  MonthlyBookCloseRecord,
+  reopenClosedMonth,
+  saveClosedMonths,
+  upsertClosedMonth,
+} from './lib/monthlyClosingStorage';
+import { markReimburseTagSettled } from './lib/txSpecialFlags';
+import {
   ActiveTab,
   AppBrandingConfig,
+  AudioEqualizerSettings,
   BannerSettings,
   BillReminder,
   CategoryBudget,
+  CloudSyncStatusInfo,
   DebtReceivableItem,
   FamilyAssetItem,
   FamilyChatRoom,
@@ -312,7 +329,7 @@ const NAV_ITEMS: NavItemConfig[] = [
   { id: 'documents', label: 'Arsip Dokumen', mobileLabel: 'Dokumen', group: 'finance', icon: FolderLock },
   { id: 'collab', label: 'Keluarga & Akun', mobileLabel: 'Keluarga', group: 'utility', icon: Users },
   { id: 'chat', label: 'Obrolan Akun', mobileLabel: 'Chat', group: 'utility', icon: MessageCircle },
-  { id: 'media', label: 'Musik, Radio & YT', mobileLabel: 'Media', group: 'utility', icon: Music },
+  { id: 'media', label: 'Musik, Video & Media', mobileLabel: 'Media', group: 'utility', icon: Music },
   { id: 'guide', label: 'Panduan', mobileLabel: 'Panduan', group: 'utility', icon: BookOpenCheck },
   { id: 'changelog', label: 'Log Update', mobileLabel: 'Update', group: 'utility', icon: History },
 ];
@@ -439,6 +456,15 @@ function FinanceWorkspace() {
 
   const ambientEngineRef = useRef<AmbientSoundEngine | null>(null);
   const htmlAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [eqSettings, setEqSettings] = useState<AudioEqualizerSettings>(() =>
+    loadEqualizerSettings(),
+  );
+  const [sleepTimerEndAt, setSleepTimerEndAt] = useState<number | null>(null);
+  const [sleepTimerDurationMin, setSleepTimerDurationMin] = useState<number | null>(null);
+  const [sleepTimerRemainingSec, setSleepTimerRemainingSec] = useState(0);
+  const [sleepTimerFinishedNotice, setSleepTimerFinishedNotice] = useState(false);
+  const [sleepStopSignal, setSleepStopSignal] = useState(0);
+  const stopAudioRef = useRef<() => void>(() => {});
 
   // Modals
   const [txModalOpen, setTxModalOpen] = useState(false);
@@ -485,7 +511,24 @@ function FinanceWorkspace() {
   const [collabSettings, setCollabSettings] = useState<FamilyCollabSettings>(() =>
     getSavedCollabSettings('default'),
   );
+  const [customCategoriesConfig, setCustomCategoriesConfig] = useState<CustomCategoriesConfig>({
+    customCategories: [],
+    hiddenBuiltins: [],
+  });
+  const [closedMonths, setClosedMonths] = useState<MonthlyBookCloseRecord[]>([]);
   const [cloudSyncNeedsRulesDeploy, setCloudSyncNeedsRulesDeploy] = useState(false);
+  const [isNetworkOnline, setIsNetworkOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+  const [cloudSyncMeta, setCloudSyncMeta] = useState<{
+    lastSyncedAt: number | null;
+    pendingWrites: boolean;
+    fromCache: boolean;
+  }>({
+    lastSyncedAt: null,
+    pendingWrites: false,
+    fromCache: false,
+  });
   const knownCloudIdsRef = useRef<Record<string, Set<string>>>({});
   const latestPrefsRef = useRef<{
     goldPricePerGram: number;
@@ -580,6 +623,38 @@ function FinanceWorkspace() {
     }
   }, [audioState.volume, audioState.muted]);
 
+  // Persist equalizer preferences & apply immediately to AmbientSoundEngine
+  useEffect(() => {
+    saveEqualizerSettings(eqSettings);
+    ambientEngineRef.current?.setEqualizer(eqSettings);
+  }, [eqSettings]);
+
+  // Global Sleep Timer countdown — stops Music, Radio, and Device Player automatically on expiry
+  useEffect(() => {
+    if (!sleepTimerEndAt) {
+      setSleepTimerRemainingSec(0);
+      return;
+    }
+
+    const tick = () => {
+      const diffSec = Math.ceil((sleepTimerEndAt - Date.now()) / 1000);
+      if (diffSec <= 0) {
+        setSleepTimerEndAt(null);
+        setSleepTimerDurationMin(null);
+        setSleepTimerRemainingSec(0);
+        setSleepTimerFinishedNotice(true);
+        setSleepStopSignal((n) => n + 1);
+        stopAudioRef.current();
+      } else {
+        setSleepTimerRemainingSec(diffSec);
+      }
+    };
+
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [sleepTimerEndAt]);
+
   if (runtimeError) {
     throw runtimeError;
   }
@@ -633,6 +708,8 @@ function FinanceWorkspace() {
       autoPostedSessionRef.current.clear();
       setGoldPricePerGram(1_550_000);
       setCollabSettings(getSavedCollabSettings('default'));
+      setCustomCategoriesConfig({ customCategories: [], hiddenBuiltins: [] });
+      setClosedMonths([]);
       setPrivacyMasked(false);
       setPrivacyMaskEnabled(false);
       setHasPinConfigured(false);
@@ -658,6 +735,8 @@ function FinanceWorkspace() {
     setRecurringRules(getSavedRecurringRules(uid));
     setGoldPricePerGram(getSavedGoldPricePerGram(uid));
     setCollabSettings(getSavedCollabSettings(uid));
+    setCustomCategoriesConfig(getSavedCustomCategoriesConfig(uid));
+    setClosedMonths(getSavedClosedMonths(uid));
 
     const masked = getSavedPrivacyMasked(uid);
     setPrivacyMasked(masked);
@@ -687,7 +766,6 @@ function FinanceWorkspace() {
         sinceSha: cfg.syncedSha || undefined,
       });
       setGithubStatus(status);
-      // Establish baseline SHA on initial connection if none was set yet
       if (!cfg.syncedSha && status.headSha) {
         const seeded: GithubSyncConfig = {
           ...cfg,
@@ -774,15 +852,99 @@ function FinanceWorkspace() {
     : 0;
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setIsNetworkOnline(true);
+    const handleOffline = () => setIsNetworkOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const cloudSyncStatus = useMemo<CloudSyncStatusInfo>(() => {
+    if (!isNetworkOnline) {
+      return {
+        state: 'offline',
+        lastSyncedAt: cloudSyncMeta.lastSyncedAt,
+        pendingWrites: cloudSyncMeta.pendingWrites,
+        fromCache: cloudSyncMeta.fromCache,
+      };
+    }
+    if (cloudSyncNeedsRulesDeploy) {
+      return {
+        state: 'attention',
+        lastSyncedAt: cloudSyncMeta.lastSyncedAt,
+        pendingWrites: cloudSyncMeta.pendingWrites,
+        fromCache: cloudSyncMeta.fromCache,
+      };
+    }
+    if (dataLoading || cloudSyncMeta.pendingWrites) {
+      return {
+        state: 'syncing',
+        lastSyncedAt: cloudSyncMeta.lastSyncedAt,
+        pendingWrites: cloudSyncMeta.pendingWrites,
+        fromCache: cloudSyncMeta.fromCache,
+      };
+    }
+    if (cloudSyncMeta.fromCache) {
+      return {
+        state: 'cache',
+        lastSyncedAt: cloudSyncMeta.lastSyncedAt,
+        pendingWrites: cloudSyncMeta.pendingWrites,
+        fromCache: cloudSyncMeta.fromCache,
+      };
+    }
+    return {
+      state: 'synced',
+      lastSyncedAt: cloudSyncMeta.lastSyncedAt,
+      pendingWrites: false,
+      fromCache: false,
+    };
+  }, [cloudSyncMeta, cloudSyncNeedsRulesDeploy, dataLoading, isNetworkOnline]);
+
+  useEffect(() => {
     if (!authReady || !uid) return;
     setDataLoading(true);
 
     const loadedFlags = { tx: false, src: false, bdg: false, rem: false };
-    const markLoaded = (key: 'tx' | 'src' | 'bdg' | 'rem') => {
+    const syncFlags = {
+      tx: { pending: false, cache: false },
+      src: { pending: false, cache: false },
+      bdg: { pending: false, cache: false },
+      rem: { pending: false, cache: false },
+    };
+
+    const markLoaded = (
+      key: 'tx' | 'src' | 'bdg' | 'rem',
+      meta: { hasPendingWrites: boolean; fromCache: boolean },
+    ) => {
       loadedFlags[key] = true;
-      if (loadedFlags.tx && loadedFlags.src && loadedFlags.bdg && loadedFlags.rem) {
+      syncFlags[key] = {
+        pending: meta.hasPendingWrites,
+        cache: meta.fromCache,
+      };
+      const allReady = loadedFlags.tx && loadedFlags.src && loadedFlags.bdg && loadedFlags.rem;
+      if (allReady) {
         setDataLoading(false);
       }
+      const pendingWrites =
+        syncFlags.tx.pending ||
+        syncFlags.src.pending ||
+        syncFlags.bdg.pending ||
+        syncFlags.rem.pending;
+      const fromCache =
+        syncFlags.tx.cache ||
+        syncFlags.src.cache ||
+        syncFlags.bdg.cache ||
+        syncFlags.rem.cache;
+      setCloudSyncMeta((prev) => ({
+        lastSyncedAt:
+          allReady && !pendingWrites && !fromCache ? Date.now() : prev.lastSyncedAt,
+        pendingWrites,
+        fromCache,
+      }));
     };
 
     const unsubProfile = onSnapshot(
@@ -808,13 +970,14 @@ function FinanceWorkspace() {
     );
     const unsubTx = onSnapshot(
       txQuery,
+      { includeMetadataChanges: true },
       (snap) => {
         const items: TransactionItem[] = snap.docs.map((d) => ({
           id: d.id,
           ...(d.data() as Omit<TransactionItem, 'id'>),
         }));
         setTransactions(items);
-        markLoaded('tx');
+        markLoaded('tx', snap.metadata);
       },
       (error) => {
         try {
@@ -832,13 +995,14 @@ function FinanceWorkspace() {
     );
     const unsubSrc = onSnapshot(
       srcQuery,
+      { includeMetadataChanges: true },
       (snap) => {
         const items: FundingSource[] = snap.docs.map((d) => ({
           id: d.id,
           ...(d.data() as Omit<FundingSource, 'id'>),
         }));
         setFundingSources(items);
-        markLoaded('src');
+        markLoaded('src', snap.metadata);
       },
       (error) => {
         try {
@@ -856,13 +1020,14 @@ function FinanceWorkspace() {
     );
     const unsubBdg = onSnapshot(
       bdgQuery,
+      { includeMetadataChanges: true },
       (snap) => {
         const items: CategoryBudget[] = snap.docs.map((d) => ({
           id: d.id,
           ...(d.data() as Omit<CategoryBudget, 'id'>),
         }));
         setBudgets(items);
-        markLoaded('bdg');
+        markLoaded('bdg', snap.metadata);
       },
       (error) => {
         try {
@@ -880,13 +1045,14 @@ function FinanceWorkspace() {
     );
     const unsubRem = onSnapshot(
       remQuery,
+      { includeMetadataChanges: true },
       (snap) => {
         const items: BillReminder[] = snap.docs.map((d) => ({
           id: d.id,
           ...(d.data() as Omit<BillReminder, 'id'>),
         }));
         setReminders(items);
-        markLoaded('rem');
+        markLoaded('rem', snap.metadata);
       },
       (error) => {
         try {
@@ -1275,6 +1441,16 @@ function FinanceWorkspace() {
     return srcSum + unlinkedSum;
   }, [fundingSources, transactions, transfers]);
 
+  const effectiveCategories = useMemo(
+    () => resolveEffectiveCategories(customCategoriesConfig, transactions, budgets),
+    [customCategoriesConfig, transactions, budgets],
+  );
+
+  const currentClosedMonthRecord = useMemo(
+    () => closedMonths.find((c) => c.monthKey === monthKey) ?? null,
+    [closedMonths, monthKey],
+  );
+
   useEffect(() => {
     if (!uid || !browserNotifEnabled || dataLoading) return;
     const firstUnnotified = activeNotifications.find(
@@ -1480,6 +1656,7 @@ function FinanceWorkspace() {
       ambientEngineRef.current = new AmbientSoundEngine();
     }
     ambientEngineRef.current.setVolume(audioState.volume, audioState.muted);
+    ambientEngineRef.current.setEqualizer(eqSettings);
     return ambientEngineRef.current;
   }
 
@@ -1620,6 +1797,33 @@ function FinanceWorkspace() {
       error: null,
       elapsedSec: 0,
     }));
+  }
+
+  stopAudioRef.current = handleStopAudio;
+
+  function handleStartSleepTimer(minutes: number) {
+    const safeMinutes = Math.max(1, Math.min(360, Math.round(minutes)));
+    setSleepTimerFinishedNotice(false);
+    setSleepTimerDurationMin(safeMinutes);
+    setSleepTimerRemainingSec(safeMinutes * 60);
+    setSleepTimerEndAt(Date.now() + safeMinutes * 60 * 1000);
+  }
+
+  function handleExtendSleepTimer(extraMinutes: number) {
+    setSleepTimerFinishedNotice(false);
+    setSleepTimerEndAt((prev) => {
+      const base = prev && prev > Date.now() ? prev : Date.now();
+      const nextEnd = base + extraMinutes * 60 * 1000;
+      setSleepTimerRemainingSec(Math.ceil((nextEnd - Date.now()) / 1000));
+      setSleepTimerDurationMin((d) => (d ? d + extraMinutes : extraMinutes));
+      return nextEnd;
+    });
+  }
+
+  function handleCancelSleepTimer() {
+    setSleepTimerEndAt(null);
+    setSleepTimerDurationMin(null);
+    setSleepTimerRemainingSec(0);
   }
 
   function handleNextTrack() {
@@ -1967,6 +2171,65 @@ function FinanceWorkspace() {
   async function handleBatchUpdateCategory(ids: string[], category: string) {
     if (!uid || ids.length === 0) return;
     await batchUpdateTransactionsCategory(ids, category);
+  }
+
+  function handleUpdateCustomCategoriesConfig(next: CustomCategoriesConfig) {
+    setCustomCategoriesConfig(next);
+    if (uid) saveCustomCategoriesConfig(uid, next);
+  }
+
+  function handleAddCustomCategory(name: string, type: TransactionType, color: string) {
+    const clean = name.trim().slice(0, 60);
+    if (!clean) return;
+    setCustomCategoriesConfig((prev) => {
+      const exists = prev.customCategories.some(
+        (c) => c.type === type && c.name.toLowerCase() === clean.toLowerCase(),
+      );
+      const next: CustomCategoriesConfig = {
+        hiddenBuiltins: prev.hiddenBuiltins.filter((b) => b !== clean),
+        customCategories: exists
+          ? prev.customCategories
+          : [
+              ...prev.customCategories,
+              {
+                id: `cat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                name: clean,
+                type,
+                color,
+              },
+            ],
+      };
+      if (uid) saveCustomCategoriesConfig(uid, next);
+      return next;
+    });
+  }
+
+  function handleCloseMonth(record: MonthlyBookCloseRecord) {
+    if (!uid) return;
+    const next = upsertClosedMonth(uid, record);
+    setClosedMonths(next);
+  }
+
+  function handleReopenMonth(targetMonthKey: string) {
+    if (!uid) return;
+    const next = reopenClosedMonth(uid, targetMonthKey);
+    setClosedMonths(next);
+  }
+
+  async function handleMarkReimburseSettled(tx: TransactionItem) {
+    if (!uid) return;
+    await updateTransaction(tx.id, {
+      type: tx.type,
+      category: tx.category,
+      subCategory: tx.subCategory || '',
+      tags: markReimburseTagSettled(tx.tags),
+      amount: tx.amount,
+      fundingSourceId: tx.fundingSourceId,
+      fundingSourceName: tx.fundingSourceName,
+      description: tx.description,
+      transactionDate: tx.transactionDate,
+      memberName: tx.memberName,
+    });
   }
 
   async function handleConfirmDeleteBatchTxs() {
@@ -2971,6 +3234,8 @@ function FinanceWorkspace() {
     saveStaplePrices(uid, []);
     setRecurringRules([]);
     saveRecurringRules(uid, []);
+    setClosedMonths([]);
+    saveClosedMonths(uid, []);
 
     knownCloudIdsRef.current = {};
     autoPostedSessionRef.current.clear();
@@ -3279,24 +3544,23 @@ function FinanceWorkspace() {
                 type="button"
                 onClick={() => openAppearance('appearance')}
                 className={`hidden ${
-                  showDesktopSidebar ? 'md:inline-flex lg:hidden' : 'md:inline-flex'
-                } items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-2.5 lg:px-3 text-xs font-medium text-ink-muted bg-surface border border-line hover:text-ink hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap shrink-0`}
+                  showDesktopSidebar ? '' : 'lg:inline-flex'
+                } items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-3 text-xs font-medium text-ink-muted bg-surface border border-line hover:text-ink hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap shrink-0`}
                 aria-label="Pengaturan header, tema dan banner"
                 title="Header, Tema & Banner"
               >
                 <Palette className="w-4 h-4 text-brand shrink-0" />
-                <span className="hidden lg:inline">Tampilan</span>
+                <span>Tampilan</span>
               </button>
 
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.97 }}
                 onClick={() => openNewTransaction('expense')}
-                className="hidden md:inline-flex items-center justify-center gap-1.5 px-3 lg:px-4 min-h-[40px] text-xs lg:text-sm font-medium text-white bg-brand rounded-lg hover:bg-brand-hover transition-colors whitespace-nowrap shrink-0 shadow-xs"
+                className="hidden lg:inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] text-sm font-medium text-white bg-brand rounded-lg hover:bg-brand-hover transition-colors whitespace-nowrap shrink-0 shadow-xs"
               >
                 <Plus className="w-4 h-4 shrink-0" />
-                <span className="lg:hidden">Catat</span>
-                <span className="hidden lg:inline">Catat Transaksi</span>
+                <span>Catat Transaksi</span>
               </motion.button>
 
               <button
@@ -3435,6 +3699,7 @@ function FinanceWorkspace() {
                             i.id === 'assets' ||
                             i.id === 'zakat' ||
                             i.id === 'sheets' ||
+                            i.id === 'documents' ||
                             i.id === 'collab',
                         )
                         .map((item) => {
@@ -3619,8 +3884,12 @@ function FinanceWorkspace() {
                   goals={goals}
                   debts={debts}
                   sinkingFunds={sinkingFunds}
+                  expenseCategories={effectiveCategories.expenseCategories}
+                  categoryColorMap={effectiveCategories.categoryColorMap}
+                  closedMonthRecord={currentClosedMonthRecord}
                   seeding={seeding}
                   bannerSettings={bannerSettings}
+                  cloudSyncStatus={cloudSyncStatus}
                   activeNotifCount={activeNotifCount}
                   onSeedSample={handleSeedSample}
                   onOpenNewTransaction={openNewTransaction}
@@ -3653,6 +3922,9 @@ function FinanceWorkspace() {
                   transactions={transactions}
                   fundingSources={fundingSources}
                   memberOptions={memberOptions}
+                  expenseCategories={effectiveCategories.expenseCategories}
+                  incomeCategories={effectiveCategories.incomeCategories}
+                  closedMonthRecord={currentClosedMonthRecord}
                   initialCategoryFilter={ledgerCategoryFilter}
                   onClearInitialCategory={() => setLedgerCategoryFilter('all')}
                   onOpenNewTransaction={openNewTransaction}
@@ -3662,6 +3934,7 @@ function FinanceWorkspace() {
                   onEditTransaction={openEditTransaction}
                   onDuplicateTransaction={handleDuplicateTransaction}
                   onDeleteTransaction={setDeletingTx}
+                  onMarkReimburseSettled={handleMarkReimburseSettled}
                   onBatchUpdateCategory={handleBatchUpdateCategory}
                   onBatchDeleteTransactions={(txs) => setDeletingBatchTxs(txs)}
                   onOpenMonthlyPdfReport={openMonthlyPdfReport}
@@ -3739,6 +4012,10 @@ function FinanceWorkspace() {
                   monthTransactions={monthTransactions}
                   allTransactions={transactions}
                   budgets={budgets}
+                  expenseCategories={effectiveCategories.expenseCategories}
+                  categoryColorMap={effectiveCategories.categoryColorMap}
+                  customCategoriesConfig={customCategoriesConfig}
+                  onUpdateCustomCategoriesConfig={handleUpdateCustomCategoriesConfig}
                   defaultSourceId={fundingSources[0]?.id || ''}
                   memberOptions={memberOptions}
                   allowances={allowances}
@@ -3809,6 +4086,7 @@ function FinanceWorkspace() {
                 <ReportsView
                   appName={branding.appName}
                   familyName={profile?.familyName || 'Keluarga Saya'}
+                  displayName={profile?.displayName || user.displayName || undefined}
                   monthKey={monthKey}
                   transactions={transactions}
                   fundingSources={fundingSources}
@@ -3816,6 +4094,13 @@ function FinanceWorkspace() {
                   goals={goals}
                   transfers={transfers}
                   reminders={reminders}
+                  debts={debts}
+                  sinkingFunds={sinkingFunds}
+                  expenseCategories={effectiveCategories.expenseCategories}
+                  categoryColorMap={effectiveCategories.categoryColorMap}
+                  closedMonths={closedMonths}
+                  onCloseMonth={handleCloseMonth}
+                  onReopenMonth={handleReopenMonth}
                   onNavigateTab={navigateToTab}
                   onOpenMonthlyPdfReport={openMonthlyPdfReport}
                   onApplyBudgetSuggestion={handleSaveBudget}
@@ -3904,6 +4189,22 @@ function FinanceWorkspace() {
                   radioStations={allRadioStations}
                   youtubeItems={allYoutubeItems}
                   activeYoutubeId={activeYoutubeId}
+                  eqSettings={eqSettings}
+                  onChangeEqSettings={setEqSettings}
+                  getAmbientFrequencyData={(target) =>
+                    ambientEngineRef.current?.getFrequencyData(target) ?? false
+                  }
+                  sleepTimer={{
+                    activeDurationMin: sleepTimerDurationMin,
+                    remainingSec: sleepTimerRemainingSec,
+                    isActive: sleepTimerEndAt !== null,
+                    finishedNotice: sleepTimerFinishedNotice,
+                    stopSignal: sleepStopSignal,
+                  }}
+                  onStartSleepTimer={handleStartSleepTimer}
+                  onExtendSleepTimer={handleExtendSleepTimer}
+                  onCancelSleepTimer={handleCancelSleepTimer}
+                  onDismissSleepFinished={() => setSleepTimerFinishedNotice(false)}
                   onPlayTrack={handlePlayTrack}
                   onPlayStation={handlePlayStation}
                   onTogglePlayPause={handleTogglePlayPause}
@@ -3972,12 +4273,15 @@ function FinanceWorkspace() {
                 <span className="block text-xs font-semibold text-ink truncate">
                   {miniPlayerTitle || 'Audio Aktif'}
                 </span>
-                <span className="block text-[11px] text-ink-subtle truncate">
+                <span className="block text-[11px] text-ink-subtle truncate tabular-nums">
                   {audioState.buffering
                     ? 'Menghubungkan...'
                     : audioState.isPlaying
-                      ? 'Sedang diputar · Ketuk buka Media'
-                      : 'Dijeda · Ketuk buka Media'}
+                      ? 'Sedang diputar'
+                      : 'Dijeda'}
+                  {sleepTimerEndAt !== null && sleepTimerRemainingSec > 0
+                    ? ` · Tidur ${String(Math.floor(sleepTimerRemainingSec / 60)).padStart(2, '0')}:${String(sleepTimerRemainingSec % 60).padStart(2, '0')}`
+                    : ' · Ketuk buka Media'}
                 </span>
               </span>
             </button>
@@ -4170,6 +4474,9 @@ function FinanceWorkspace() {
         defaultType={txDefaultType}
         fundingSources={fundingSources}
         memberOptions={memberOptions}
+        expenseCategories={effectiveCategories.expenseCategories}
+        incomeCategories={effectiveCategories.incomeCategories}
+        onAddCustomCategory={handleAddCustomCategory}
         onClose={() => {
           setTxModalOpen(false);
           setTxPrefill(null);
@@ -4210,6 +4517,7 @@ function FinanceWorkspace() {
         open={reminderModalOpen}
         editingReminder={editingReminder}
         fundingSources={fundingSources}
+        expenseCategories={effectiveCategories.expenseCategories}
         onClose={() => setReminderModalOpen(false)}
         onSave={handleSaveReminder}
       />

@@ -1,5 +1,7 @@
 import { FormEvent, useMemo, useState } from 'react';
 import {
+  Activity,
+  ArrowLeftRight,
   ArrowRight,
   BarChart3,
   Check,
@@ -7,11 +9,13 @@ import {
   Download,
   FileText,
   Loader2,
+  Lock,
   MessageCircle,
   Printer,
   Send,
   Sparkles,
   TrendingUp,
+  Unlock,
 } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import {
@@ -19,15 +23,20 @@ import {
   EXPENSE_CATEGORY_COLORS,
   formatMonthLabel,
   formatRupiah,
+  formatShortDate,
   shiftMonthKey,
 } from '../lib/constants';
+import { calculateFinancialHealth } from '../lib/financialHealth';
+import { MonthlyBookCloseRecord } from '../lib/monthlyClosingStorage';
 import { computeFundingSourceStats } from '../lib/transfersStorage';
 import {
   ActiveTab,
   BillReminder,
   CategoryBudget,
+  DebtReceivableItem,
   FundingSource,
   SavingsGoal,
+  SinkingFundEnvelope,
   TransactionItem,
   TransferRecord,
 } from '../types/finance';
@@ -60,6 +69,7 @@ function formatCompactRupiahAxis(val: number): string {
 interface ReportsViewProps {
   appName: string;
   familyName: string;
+  displayName?: string;
   monthKey: string;
   transactions: TransactionItem[];
   fundingSources: FundingSource[];
@@ -67,6 +77,13 @@ interface ReportsViewProps {
   goals?: SavingsGoal[];
   transfers?: TransferRecord[];
   reminders?: BillReminder[];
+  debts?: DebtReceivableItem[];
+  sinkingFunds?: SinkingFundEnvelope[];
+  expenseCategories?: string[];
+  categoryColorMap?: Record<string, string>;
+  closedMonths?: MonthlyBookCloseRecord[];
+  onCloseMonth?: (record: MonthlyBookCloseRecord) => void;
+  onReopenMonth?: (monthKey: string) => void;
   onNavigateTab?: (tab: ActiveTab) => void;
   onOpenMonthlyPdfReport?: () => void;
   onApplyBudgetSuggestion?: (
@@ -86,6 +103,7 @@ interface AiInsightResult {
 export function ReportsView({
   appName,
   familyName,
+  displayName,
   monthKey,
   transactions,
   fundingSources,
@@ -93,12 +111,23 @@ export function ReportsView({
   goals = [],
   transfers = [],
   reminders = [],
+  debts = [],
+  sinkingFunds = [],
+  expenseCategories,
+  categoryColorMap,
+  closedMonths = [],
+  onCloseMonth,
+  onReopenMonth,
   onNavigateTab,
   onOpenMonthlyPdfReport,
   onApplyBudgetSuggestion,
 }: ReportsViewProps) {
   const [rangeMonths, setRangeMonths] = useState<6 | 12>(6);
   const [selectedYear, setSelectedYear] = useState<string>(() => monthKey.slice(0, 4));
+  const [compareYearInput, setCompareYearInput] = useState<string>(() =>
+    String(Number(monthKey.slice(0, 4)) - 1),
+  );
+  const [closingNotes, setClosingNotes] = useState('');
   const [questionInput, setQuestionInput] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState<AiInsightResult | null>(null);
@@ -106,10 +135,22 @@ export function ReportsView({
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [showWaPreview, setShowWaPreview] = useState(false);
   const [customTrendCats, setCustomTrendCats] = useState<string[] | null>(null);
+  const [cashflowCategoryFilter, setCashflowCategoryFilter] = useState<string>('');
   const [inspectedMonthIdx, setInspectedMonthIdx] = useState<number | null>(null);
 
+  const effectiveExpenseCategories = useMemo(
+    () =>
+      expenseCategories && expenseCategories.length > 0
+        ? expenseCategories
+        : [...EXPENSE_CATEGORIES],
+    [expenseCategories],
+  );
+
   const availableYears = useMemo(() => {
-    const yearSet = new Set<string>([monthKey.slice(0, 4)]);
+    const yearSet = new Set<string>([
+      monthKey.slice(0, 4),
+      String(Number(monthKey.slice(0, 4)) - 1),
+    ]);
     for (const t of transactions) {
       const y = t.transactionDate.slice(0, 4);
       if (/^\d{4}$/.test(y)) yearSet.add(y);
@@ -120,6 +161,22 @@ export function ReportsView({
   const activeYear = availableYears.includes(selectedYear)
     ? selectedYear
     : availableYears[0] || monthKey.slice(0, 4);
+
+  const effectiveCompareYear = useMemo(() => {
+    if (compareYearInput && compareYearInput !== activeYear) {
+      return compareYearInput;
+    }
+    const fallbackPrev = String(Number(activeYear) - 1);
+    return fallbackPrev !== activeYear
+      ? fallbackPrev
+      : availableYears.find((y) => y !== activeYear) || fallbackPrev;
+  }, [activeYear, availableYears, compareYearInput]);
+
+  const compareYearOptions = useMemo(() => {
+    const set = new Set<string>([...availableYears, String(Number(activeYear) - 1)]);
+    set.delete(activeYear);
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [activeYear, availableYears]);
 
   const monthSeries = useMemo(() => {
     const keys: string[] = [];
@@ -163,7 +220,7 @@ export function ReportsView({
     const rangeTx = transactions.filter(
       (t) => t.type === 'expense' && monthSet.has(t.transactionDate.slice(0, 7)),
     );
-    const catSet = new Set<string>([...EXPENSE_CATEGORIES]);
+    const catSet = new Set<string>([...effectiveExpenseCategories]);
     rangeTx.forEach((t) => {
       if (t.category) catSet.add(t.category);
     });
@@ -180,7 +237,7 @@ export function ReportsView({
       })
       .filter((c) => c.total > 0)
       .sort((a, b) => b.total - a.total);
-  }, [monthSeries, transactions, totalExpenseRange]);
+  }, [effectiveExpenseCategories, monthSeries, transactions, totalExpenseRange]);
 
   const categoryTrendSeries = useMemo(() => {
     const monthKeys = monthSeries.map((m) => m.monthKey);
@@ -208,6 +265,7 @@ export function ReportsView({
       return {
         category: catItem.category,
         color:
+          categoryColorMap?.[catItem.category] ||
           EXPENSE_CATEGORY_COLORS[catItem.category] ||
           FALLBACK_TREND_COLORS[idx % FALLBACK_TREND_COLORS.length],
         total: catItem.total,
@@ -220,7 +278,7 @@ export function ReportsView({
         momDeltaPct,
       };
     });
-  }, [monthSeries, topCategories, transactions]);
+  }, [categoryColorMap, monthSeries, topCategories, transactions]);
 
   const selectedTrendCats = useMemo(() => {
     const validNames = new Set(categoryTrendSeries.map((c) => c.category));
@@ -300,16 +358,21 @@ export function ReportsView({
     const savingsRatePct = totalIncome > 0 ? (totalNet / totalIncome) * 100 : 0;
     const activeMonthCount = months.filter((m) => m.income > 0 || m.expense > 0).length;
 
-    const topCats = EXPENSE_CATEGORIES.map((cat) => {
-      const total = yearTxs
-        .filter((t) => t.type === 'expense' && t.category === cat)
-        .reduce((s, t) => s + t.amount, 0);
-      return {
-        category: cat,
-        total,
-        share: totalExpense > 0 ? (total / totalExpense) * 100 : 0,
-      };
-    })
+    const catSet = new Set<string>(effectiveExpenseCategories);
+    yearTxs.forEach((t) => {
+      if (t.type === 'expense' && t.category) catSet.add(t.category);
+    });
+    const topCats = Array.from(catSet)
+      .map((cat) => {
+        const total = yearTxs
+          .filter((t) => t.type === 'expense' && t.category === cat)
+          .reduce((s, t) => s + t.amount, 0);
+        return {
+          category: cat,
+          total,
+          share: totalExpense > 0 ? (total / totalExpense) * 100 : 0,
+        };
+      })
       .filter((c) => c.total > 0)
       .sort((a, b) => b.total - a.total)
       .slice(0, 5);
@@ -324,7 +387,61 @@ export function ReportsView({
       activeMonthCount,
       topCats,
     };
-  }, [activeYear, transactions]);
+  }, [activeYear, effectiveExpenseCategories, transactions]);
+
+  const compareYearSummary = useMemo(() => {
+    const yearTxs = transactions.filter((t) =>
+      t.transactionDate.startsWith(`${effectiveCompareYear}-`),
+    );
+    const months = Array.from({ length: 12 }, (_, idx) => {
+      const mk = `${effectiveCompareYear}-${String(idx + 1).padStart(2, '0')}`;
+      const mTxs = yearTxs.filter((t) => t.transactionDate.startsWith(mk));
+      const income = mTxs.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+      const expense = mTxs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+      return {
+        monthKey: mk,
+        income,
+        expense,
+        net: income - expense,
+        count: mTxs.length,
+      };
+    });
+
+    const totalIncome = months.reduce((s, m) => s + m.income, 0);
+    const totalExpense = months.reduce((s, m) => s + m.expense, 0);
+    const totalNet = totalIncome - totalExpense;
+    const savingsRatePct = totalIncome > 0 ? (totalNet / totalIncome) * 100 : 0;
+
+    return {
+      months,
+      totalIncome,
+      totalExpense,
+      totalNet,
+      savingsRatePct,
+      txCount: yearTxs.length,
+    };
+  }, [effectiveCompareYear, transactions]);
+
+  const yoyRows = useMemo(() => {
+    const rows = yearlySummary.months.map((m, idx) => {
+      const prev = compareYearSummary.months[idx];
+      return {
+        label: m.label,
+        currIncome: m.income,
+        currExpense: m.expense,
+        currNet: m.net,
+        prevIncome: prev?.income ?? 0,
+        prevExpense: prev?.expense ?? 0,
+        prevNet: prev?.net ?? 0,
+        expenseDelta: m.expense - (prev?.expense ?? 0),
+      };
+    });
+    const maxScale = Math.max(
+      ...rows.flatMap((r) => [r.currExpense, r.prevExpense, r.currIncome, r.prevIncome]),
+      1,
+    );
+    return { rows, maxScale };
+  }, [compareYearSummary, yearlySummary]);
 
   function escapeCsvCell(value: string | number): string {
     const str = String(value ?? '');
@@ -413,24 +530,66 @@ export function ReportsView({
     [monthKey, transactions],
   );
 
+  const healthSummary = useMemo(
+    () =>
+      calculateFinancialHealth({
+        monthKey,
+        transactions,
+        monthTransactions,
+        fundingSources,
+        transfers,
+        budgets,
+        reminders,
+        goals,
+        debts,
+        sinkingFunds,
+      }),
+    [
+      budgets,
+      debts,
+      fundingSources,
+      goals,
+      monthKey,
+      monthTransactions,
+      reminders,
+      sinkingFunds,
+      transactions,
+      transfers,
+    ],
+  );
+
   const currentMonthReport = useMemo(() => {
     const txs = transactions.filter((t) => t.transactionDate.startsWith(monthKey));
     const income = txs.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
     const expense = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
     const net = income - expense;
     const rate = income > 0 ? (net / income) * 100 : 0;
-    const topCats = EXPENSE_CATEGORIES.map((cat) => ({
-      category: cat,
-      total: txs
-        .filter((t) => t.type === 'expense' && t.category === cat)
-        .reduce((s, t) => s + t.amount, 0),
-    }))
+    const catSet = new Set<string>(effectiveExpenseCategories);
+    txs.forEach((t) => {
+      if (t.type === 'expense' && t.category) catSet.add(t.category);
+    });
+    const topCats = Array.from(catSet)
+      .map((cat) => ({
+        category: cat,
+        total: txs
+          .filter((t) => t.type === 'expense' && t.category === cat)
+          .reduce((s, t) => s + t.amount, 0),
+      }))
       .filter((c) => c.total > 0)
       .sort((a, b) => b.total - a.total)
       .slice(0, 3);
 
     return { income, expense, net, rate, count: txs.length, topCats };
-  }, [monthKey, transactions]);
+  }, [effectiveExpenseCategories, monthKey, transactions]);
+
+  const activeClosedRecord = useMemo(
+    () => closedMonths.find((c) => c.monthKey === monthKey) ?? null,
+    [closedMonths, monthKey],
+  );
+  const prevClosedRecord = useMemo(() => {
+    const prevKey = shiftMonthKey(monthKey, -1);
+    return closedMonths.find((c) => c.monthKey === prevKey) ?? null;
+  }, [closedMonths, monthKey]);
 
   const waSummaryText = useMemo(() => {
     const lines: string[] = [
@@ -491,12 +650,18 @@ export function ReportsView({
       .filter((t) => t.type === 'expense')
       .reduce((s, t) => s + t.amount, 0);
 
-    const monthCategoryBreakdown = EXPENSE_CATEGORIES.map((cat) => ({
-      category: cat,
-      spent: currentMonthTxs
-        .filter((t) => t.type === 'expense' && t.category === cat)
-        .reduce((s, t) => s + t.amount, 0),
-    })).filter((c) => c.spent > 0);
+    const catSet = new Set<string>(effectiveExpenseCategories);
+    currentMonthTxs.forEach((t) => {
+      if (t.type === 'expense' && t.category) catSet.add(t.category);
+    });
+    const monthCategoryBreakdown = Array.from(catSet)
+      .map((cat) => ({
+        category: cat,
+        spent: currentMonthTxs
+          .filter((t) => t.type === 'expense' && t.category === cat)
+          .reduce((s, t) => s + t.amount, 0),
+      }))
+      .filter((c) => c.spent > 0);
 
     setAiLoading(true);
     setAiError(null);
@@ -826,6 +991,263 @@ export function ReportsView({
         </div>
       </section>
 
+      {/* Financial Health Score & Cash Ratios Summary */}
+      <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line-subtle pb-4">
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-11 h-11 rounded-xl flex flex-col items-center justify-center shrink-0 font-mono tabular-nums border ${
+                healthSummary.totalScore >= 80
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400'
+                  : healthSummary.totalScore >= 65
+                    ? 'bg-brand-soft border-brand/25 text-brand-ink'
+                    : healthSummary.totalScore >= 45
+                      ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-400'
+                      : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400'
+              }`}
+            >
+              <span className="text-base font-bold leading-none">{healthSummary.totalScore}</span>
+              <span className="text-[9px] opacity-75">/100</span>
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base font-semibold text-ink">
+                  Ringkasan Kesehatan Keuangan &amp; Rasio Kas
+                </h3>
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-ink">
+                  <Activity className="w-3.5 h-3.5" />
+                  <span>{healthSummary.gradeLabel}</span>
+                </span>
+              </div>
+              <p className="text-xs text-ink-subtle mt-0.5">
+                Evaluasi rasio tabungan, ketahanan dana darurat, dan rasio beban hutang bulan {formatMonthLabel(monthKey)}
+                {healthSummary.metrics.pendingReimburseTotal > 0 &&
+                  ` · Talangan reimburse ${formatRupiah(healthSummary.metrics.pendingReimburseTotal)} dikecualikan dari beban bersih`}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="p-3.5 rounded-lg bg-surface-hover border border-line-subtle space-y-1">
+            <p className="text-[11px] text-ink-subtle">Rasio Tabungan Bulan Ini</p>
+            <p
+              className={`text-base font-bold font-mono tabular-nums ${
+                healthSummary.metrics.savingsRatePct === null
+                  ? 'text-ink-subtle'
+                  : healthSummary.metrics.savingsRatePct >= 20
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : healthSummary.metrics.savingsRatePct >= 0
+                      ? 'text-ink'
+                      : 'text-red-600 dark:text-red-400'
+              }`}
+            >
+              {healthSummary.metrics.savingsRatePct === null
+                ? '—'
+                : `${healthSummary.metrics.savingsRatePct.toFixed(1)}%`}
+            </p>
+            <p className="text-[11px] text-ink-subtle tabular-nums">
+              Surplus bersih {formatRupiah(healthSummary.metrics.monthIncome - healthSummary.metrics.netMonthExpense)}
+            </p>
+          </div>
+          <div className="p-3.5 rounded-lg bg-surface-hover border border-line-subtle space-y-1">
+            <p className="text-[11px] text-ink-subtle">Ketahanan Dana Darurat</p>
+            <p className="text-base font-bold font-mono tabular-nums text-ink">
+              {healthSummary.metrics.emergencyCoverageMonths === null
+                ? '—'
+                : healthSummary.metrics.emergencyCoverageMonths >= 99
+                  ? '12+ bln'
+                  : `${healthSummary.metrics.emergencyCoverageMonths.toFixed(1)} bln`}
+            </p>
+            <p className="text-[11px] text-ink-subtle tabular-nums">
+              Likuid: {formatRupiah(healthSummary.metrics.totalLiquid)}
+            </p>
+          </div>
+          <div className="p-3.5 rounded-lg bg-surface-hover border border-line-subtle space-y-1">
+            <p className="text-[11px] text-ink-subtle">Beban Hutang / Pemasukan Bln</p>
+            <p className="text-base font-bold font-mono tabular-nums text-ink">
+              {healthSummary.metrics.debtToIncomeRatioPct === null
+                ? '—'
+                : `${healthSummary.metrics.debtToIncomeRatioPct.toFixed(0)}%`}
+            </p>
+            <p className="text-[11px] text-ink-subtle tabular-nums">
+              Total sisa hutang: {formatRupiah(healthSummary.metrics.openDebtsTotal)}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          {healthSummary.pillars.map((p) => (
+            <div key={p.id} className="text-xs border-t border-line-subtle pt-2 space-y-0.5">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-medium text-ink truncate">{p.label}</span>
+                <span className="font-mono font-semibold tabular-nums text-brand-ink">
+                  {p.score}/{p.maxScore}
+                </span>
+              </div>
+              <p className="text-[11px] text-ink-subtle truncate">{p.statusText}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Monthly Book Closing & Carry-Over */}
+      {onCloseMonth && (
+        <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line-subtle pb-4">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {activeClosedRecord ? (
+                  <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                ) : (
+                  <Unlock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                )}
+                <h3 className="text-base font-semibold text-ink">
+                  Tutup Buku Bulanan &amp; Saldo Carry-Over · {formatMonthLabel(monthKey)}
+                </h3>
+                <span
+                  className={`text-xs font-semibold ${
+                    activeClosedRecord
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  {activeClosedRecord ? 'Sudah Ditutup' : 'Terbuka'}
+                </span>
+              </div>
+              <p className="text-xs text-ink-subtle">
+                {prevClosedRecord
+                  ? `Saldo carry-over dari tutup buku ${formatMonthLabel(prevClosedRecord.monthKey)}: ${formatRupiah(prevClosedRecord.endingBalance)}`
+                  : `Saldo total rekening saat ini: ${formatRupiah(totalBalanceNow)} (belum ada tutup buku bulan sebelumnya)`}
+              </p>
+            </div>
+
+            {activeClosedRecord && onReopenMonth && (
+              <button
+                type="button"
+                onClick={() => onReopenMonth(monthKey)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap print:hidden"
+              >
+                <Unlock className="w-3.5 h-3.5" />
+                <span>Buka Kembali Bulan Ini</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="p-3 rounded-lg bg-surface-hover border border-line-subtle">
+              <p className="text-ink-subtle">Pemasukan {formatMonthLabel(monthKey)}</p>
+              <p className="text-sm font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
+                {formatRupiah(currentMonthReport.income)}
+              </p>
+            </div>
+            <div className="p-3 rounded-lg bg-surface-hover border border-line-subtle">
+              <p className="text-ink-subtle">Pengeluaran {formatMonthLabel(monthKey)}</p>
+              <p className="text-sm font-bold font-mono tabular-nums text-red-600 dark:text-red-400 mt-0.5">
+                {formatRupiah(currentMonthReport.expense)}
+              </p>
+            </div>
+            <div className="p-3 rounded-lg bg-surface-hover border border-line-subtle">
+              <p className="text-ink-subtle">Surplus / Defisit Bulan</p>
+              <p
+                className={`text-sm font-bold font-mono tabular-nums mt-0.5 ${
+                  currentMonthReport.net >= 0 ? 'text-ink' : 'text-red-600 dark:text-red-400'
+                }`}
+              >
+                {formatRupiah(currentMonthReport.net)}
+              </p>
+            </div>
+            <div className="p-3 rounded-lg bg-surface-hover border border-line-subtle">
+              <p className="text-ink-subtle">
+                {activeClosedRecord ? 'Saldo Akhir Terkunci' : 'Saldo Carry-Over Saat Ini'}
+              </p>
+              <p className="text-sm font-bold font-mono tabular-nums text-brand-ink mt-0.5">
+                {formatRupiah(activeClosedRecord ? activeClosedRecord.endingBalance : totalBalanceNow)}
+              </p>
+            </div>
+          </div>
+
+          {activeClosedRecord ? (
+            <p className="text-xs text-ink-muted">
+              Ditutup pada{' '}
+              <span className="font-mono">
+                {formatShortDate(activeClosedRecord.closedAt.slice(0, 10))}
+              </span>{' '}
+              oleh <strong>{activeClosedRecord.closedBy}</strong> ({activeClosedRecord.transactionCount} transaksi).
+              {activeClosedRecord.notes ? ` Catatan: "${activeClosedRecord.notes}"` : ''}
+            </p>
+          ) : (
+            <div className="flex flex-col sm:flex-row gap-2.5 print:hidden">
+              <input
+                type="text"
+                value={closingNotes}
+                onChange={(e) => setClosingNotes(e.target.value)}
+                maxLength={140}
+                placeholder="Catatan tutup buku (opsional, mis. Rekonsiliasi BCA & tunai cocok)"
+                className="flex-1 px-3.5 py-2 min-h-[40px] text-xs sm:text-sm text-ink bg-surface border border-line rounded-lg"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  onCloseMonth({
+                    monthKey,
+                    closedAt: new Date().toISOString(),
+                    closedBy: displayName || familyName,
+                    incomeTotal: currentMonthReport.income,
+                    expenseTotal: currentMonthReport.expense,
+                    netCashflow: currentMonthReport.net,
+                    endingBalance: totalBalanceNow,
+                    transactionCount: currentMonthReport.count,
+                    notes: closingNotes.trim(),
+                  });
+                  setClosingNotes('');
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Tutup Buku {formatMonthLabel(monthKey)}</span>
+              </button>
+            </div>
+          )}
+
+          {closedMonths.length > 0 && (
+            <div className="border-t border-line-subtle pt-3 space-y-2">
+              <p className="text-xs font-semibold text-ink">
+                Arsip Tutup Buku ({closedMonths.length} bulan)
+              </p>
+              <div className="divide-y divide-line-subtle text-xs">
+                {closedMonths.slice(0, 6).map((rec) => (
+                  <div
+                    key={rec.monthKey}
+                    className="py-2 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-semibold text-ink">
+                        {formatMonthLabel(rec.monthKey)}
+                      </span>
+                      <span className="text-ink-subtle font-mono ml-2">
+                        ({rec.transactionCount} trx)
+                      </span>
+                      {rec.notes && (
+                        <span className="text-ink-subtle ml-2 truncate">· {rec.notes}</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-4 font-mono tabular-nums">
+                      <span className="text-ink-subtle">
+                        Surplus: <strong className="text-ink">{formatRupiah(rec.netCashflow)}</strong>
+                      </span>
+                      <span className="text-brand-ink">
+                        Saldo Akhir: <strong>{formatRupiah(rec.endingBalance)}</strong>
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Interactive 12-Month What-If Cashflow Runway Simulator */}
       <CashflowRunwaySimulator
         monthKey={monthKey}
@@ -851,9 +1273,10 @@ export function ReportsView({
           <div>
             <h3 className="text-base font-semibold text-ink">
               Perbandingan Arus Kas Bulanan ({rangeMonths} Bulan)
+              {cashflowCategoryFilter ? ` · ${cashflowCategoryFilter}` : ''}
             </h3>
             <p className="text-xs text-ink-subtle mt-0.5">
-              Saldo total saat ini: {formatRupiah(totalBalanceNow)} · Ketuk batang bulan untuk rincian pemasukan &amp; pengeluaran
+              Saldo total saat ini: {formatRupiah(totalBalanceNow)} · Filter kategori pengeluaran atau ketuk batang bulan untuk rincian
             </p>
           </div>
           <div className="flex items-center gap-4 text-xs text-ink-subtle shrink-0">
@@ -866,10 +1289,26 @@ export function ReportsView({
             </span>
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <span
-                className="w-2.5 h-2.5 rounded-xs bg-red-500 dark:bg-red-400 shrink-0"
+                className={`w-2.5 h-2.5 rounded-xs shrink-0 ${
+                  cashflowCategoryFilter ? '' : 'bg-red-500 dark:bg-red-400'
+                }`}
+                style={
+                  cashflowCategoryFilter
+                    ? {
+                        backgroundColor:
+                          categoryColorMap?.[cashflowCategoryFilter] ||
+                          EXPENSE_CATEGORY_COLORS[cashflowCategoryFilter] ||
+                          '#DC2626',
+                      }
+                    : undefined
+                }
                 aria-hidden="true"
               />
-              <span>Pengeluaran</span>
+              <span>
+                {cashflowCategoryFilter
+                  ? `Keluar (${cashflowCategoryFilter})`
+                  : 'Pengeluaran'}
+              </span>
             </span>
           </div>
         </div>
@@ -879,6 +1318,9 @@ export function ReportsView({
           monthKey={monthKey}
           transactions={transactions}
           rangeMonths={rangeMonths}
+          expenseCategories={effectiveExpenseCategories}
+          selectedCategory={cashflowCategoryFilter}
+          onSelectCategory={setCashflowCategoryFilter}
         />
 
         {/* Monthly Breakdown Table */}
@@ -888,31 +1330,57 @@ export function ReportsView({
               <tr className="border-b border-line bg-surface-hover text-xs font-medium text-ink-subtle">
                 <th className="py-2.5 px-3">Bulan</th>
                 <th className="py-2.5 px-3 text-right">Pemasukan</th>
-                <th className="py-2.5 px-3 text-right">Pengeluaran</th>
+                <th className="py-2.5 px-3 text-right">
+                  {cashflowCategoryFilter
+                    ? `Keluar (${cashflowCategoryFilter})`
+                    : 'Pengeluaran'}
+                </th>
+                {cashflowCategoryFilter && (
+                  <th className="py-2.5 px-3 text-right">Porsi dari Keluar</th>
+                )}
                 <th className="py-2.5 px-3 text-right">Selisih Bersih</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line-subtle">
-              {monthSeries.map((m) => (
-                <tr key={m.monthKey}>
-                  <td className="py-2.5 px-3 font-medium text-ink whitespace-nowrap">
-                    {m.label}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                    {formatRupiah(m.income)}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-red-600 dark:text-red-400 whitespace-nowrap">
-                    {formatRupiah(m.expense)}
-                  </td>
-                  <td
-                    className={`py-2.5 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
-                      m.net >= 0 ? 'text-ink' : 'text-red-600 dark:text-red-400'
-                    }`}
-                  >
-                    {formatRupiah(m.net)}
-                  </td>
-                </tr>
-              ))}
+              {monthSeries.map((m) => {
+                const catSpent = cashflowCategoryFilter
+                  ? transactions
+                      .filter(
+                        (t) =>
+                          t.type === 'expense' &&
+                          t.category === cashflowCategoryFilter &&
+                          t.transactionDate.startsWith(m.monthKey),
+                      )
+                      .reduce((s, t) => s + t.amount, 0)
+                  : m.expense;
+                const catShare = m.expense > 0 ? (catSpent / m.expense) * 100 : 0;
+
+                return (
+                  <tr key={m.monthKey}>
+                    <td className="py-2.5 px-3 font-medium text-ink whitespace-nowrap">
+                      {m.label}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                      {formatRupiah(m.income)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-red-600 dark:text-red-400 whitespace-nowrap">
+                      {formatRupiah(catSpent)}
+                    </td>
+                    {cashflowCategoryFilter && (
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink-muted whitespace-nowrap">
+                        {catShare.toFixed(1)}%
+                      </td>
+                    )}
+                    <td
+                      className={`py-2.5 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                        m.net >= 0 ? 'text-ink' : 'text-red-600 dark:text-red-400'
+                      }`}
+                    >
+                      {formatRupiah(m.net)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -951,30 +1419,98 @@ export function ReportsView({
           </p>
         ) : (
           <>
-            {/* Interactive Category Toggles (max 5 active) */}
-            <div className="flex flex-wrap gap-2 print:hidden">
-              {categoryTrendSeries.map((catSeries) => {
-                const active = selectedTrendCats.includes(catSeries.category);
-                return (
-                  <button
-                    key={catSeries.category}
-                    type="button"
-                    onClick={() => toggleTrendCategory(catSeries.category)}
-                    aria-pressed={active}
-                    className={`inline-flex items-center gap-2 px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-lg border transition-colors ${
-                      active
-                        ? 'border-brand/40 bg-brand-soft text-brand-ink'
-                        : 'border-line bg-surface text-ink-muted hover:text-ink hover:bg-surface-hover'
-                    }`}
+            {/* Interactive Category Filter Toolbar & Toggles (max 5 active) */}
+            <div className="space-y-3 print:hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 bg-surface-hover/60 border border-line-subtle rounded-lg p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Fokus satu kategori pada grafik tren"
+                    value={selectedTrendCats.length === 1 ? selectedTrendCats[0] : ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) {
+                        setCustomTrendCats(null);
+                      } else {
+                        setCustomTrendCats([val]);
+                      }
+                    }}
+                    className="px-3 py-1.5 min-h-[34px] text-xs font-medium text-ink bg-surface border border-line rounded-md focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
                   >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: catSeries.color }}
-                    />
-                    <span className="truncate max-w-[160px]">{catSeries.category}</span>
+                    <option value="">Bandingkan Multi-Kategori (Pilih)</option>
+                    {categoryTrendSeries.map((cat) => (
+                      <option key={cat.category} value={cat.category}>
+                        Fokus: {cat.category} ({formatRupiah(cat.total)})
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCustomTrendCats(
+                        categoryTrendSeries.slice(0, 3).map((c) => c.category),
+                      )
+                    }
+                    className="px-2.5 py-1.5 min-h-[32px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-md transition-colors whitespace-nowrap"
+                  >
+                    Top 3
                   </button>
-                );
-              })}
+
+                  <button
+                    type="button"
+                    onClick={() => setCustomTrendCats(null)}
+                    className="px-2.5 py-1.5 min-h-[32px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-md transition-colors whitespace-nowrap"
+                  >
+                    Top 4 Default
+                  </button>
+
+                  {categoryTrendSeries.length >= 5 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCustomTrendCats(
+                          categoryTrendSeries.slice(0, 5).map((c) => c.category),
+                        )
+                      }
+                      className="px-2.5 py-1.5 min-h-[32px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-md transition-colors whitespace-nowrap"
+                    >
+                      Top 5 Maks
+                    </button>
+                  )}
+                </div>
+
+                <span className="text-xs font-mono tabular-nums text-ink-subtle">
+                  {selectedTrendCats.length} dari {categoryTrendSeries.length} kategori aktif
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {categoryTrendSeries.map((catSeries) => {
+                  const active = selectedTrendCats.includes(catSeries.category);
+                  return (
+                    <button
+                      key={catSeries.category}
+                      type="button"
+                      onClick={() => toggleTrendCategory(catSeries.category)}
+                      aria-pressed={active}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-lg border transition-colors ${
+                        active
+                          ? 'border-brand/40 bg-brand-soft text-brand-ink'
+                          : 'border-line bg-surface text-ink-muted hover:text-ink hover:bg-surface-hover'
+                      }`}
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-xs shrink-0"
+                        style={{ backgroundColor: catSeries.color }}
+                      />
+                      <span className="truncate max-w-[160px]">{catSeries.category}</span>
+                      <span className="font-mono text-[11px] opacity-75 tabular-nums hidden sm:inline">
+                        {formatRupiah(catSeries.total)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Interactive SVG Line Chart */}
@@ -1394,6 +1930,165 @@ export function ReportsView({
               </div>
             )}
           </div>
+        </div>
+      </section>
+
+      {/* Year-on-Year Annual Comparison */}
+      <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line-subtle pb-4">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <ArrowLeftRight className="w-4 h-4 text-brand shrink-0" />
+              <h3 className="text-base font-semibold text-ink">
+                Perbandingan Tahunan (Year-on-Year): {activeYear} vs {effectiveCompareYear}
+              </h3>
+            </div>
+            <p className="text-xs text-ink-subtle">
+              Bandingkan pertumbuhan pemasukan, pengeluaran, dan surplus bersih antar tahun secara langsung.
+            </p>
+          </div>
+
+          <select
+            aria-label="Pilih tahun pembanding"
+            value={effectiveCompareYear}
+            onChange={(e) => setCompareYearInput(e.target.value)}
+            className="px-3 py-2 min-h-[40px] text-xs font-mono font-semibold text-ink bg-surface border border-line rounded-lg print:hidden"
+          >
+            {compareYearOptions.map((y) => (
+              <option key={y} value={y}>
+                Bandingkan dengan {y}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {(() => {
+          const incomeDelta = yearlySummary.totalIncome - compareYearSummary.totalIncome;
+          const expenseDelta = yearlySummary.totalExpense - compareYearSummary.totalExpense;
+          const netDelta = yearlySummary.totalNet - compareYearSummary.totalNet;
+          const savingsDeltaPct = yearlySummary.savingsRatePct - compareYearSummary.savingsRatePct;
+          return (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="p-3.5 rounded-lg bg-surface-hover border border-line-subtle space-y-1">
+                <p className="text-[11px] text-ink-subtle">
+                  Δ Pemasukan ({activeYear} − {effectiveCompareYear})
+                </p>
+                <p
+                  className={`text-sm sm:text-base font-bold font-mono tabular-nums ${
+                    incomeDelta >= 0
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-red-600 dark:text-red-400'
+                  }`}
+                >
+                  {incomeDelta >= 0 ? '+' : ''}
+                  {formatRupiah(incomeDelta)}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-lg bg-surface-hover border border-line-subtle space-y-1">
+                <p className="text-[11px] text-ink-subtle">
+                  Δ Pengeluaran ({activeYear} − {effectiveCompareYear})
+                </p>
+                <p
+                  className={`text-sm sm:text-base font-bold font-mono tabular-nums ${
+                    expenseDelta <= 0
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-red-600 dark:text-red-400'
+                  }`}
+                >
+                  {expenseDelta >= 0 ? '+' : ''}
+                  {formatRupiah(expenseDelta)}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-lg bg-surface-hover border border-line-subtle space-y-1">
+                <p className="text-[11px] text-ink-subtle">Δ Surplus Bersih</p>
+                <p
+                  className={`text-sm sm:text-base font-bold font-mono tabular-nums ${
+                    netDelta >= 0
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-red-600 dark:text-red-400'
+                  }`}
+                >
+                  {netDelta >= 0 ? '+' : ''}
+                  {formatRupiah(netDelta)}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-lg bg-surface-hover border border-line-subtle space-y-1">
+                <p className="text-[11px] text-ink-subtle">Δ Rasio Tabungan</p>
+                <p
+                  className={`text-sm sm:text-base font-bold font-mono tabular-nums ${
+                    savingsDeltaPct >= 0
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-red-600 dark:text-red-400'
+                  }`}
+                >
+                  {savingsDeltaPct >= 0 ? '+' : ''}
+                  {savingsDeltaPct.toFixed(1)} poin
+                </p>
+              </div>
+            </div>
+          );
+        })()}
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-line bg-surface-hover text-[11px] font-medium text-ink-subtle">
+                <th className="py-2 px-3">Bulan</th>
+                <th className="py-2 px-3 text-right">Keluar {activeYear}</th>
+                <th className="py-2 px-3 text-right">Keluar {effectiveCompareYear}</th>
+                <th className="py-2 px-3 w-40">Perbandingan Bar</th>
+                <th className="py-2 px-3 text-right">Selisih Keluar</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line-subtle">
+              {yoyRows.rows.map((row) => {
+                const currPct = Math.min(100, (row.currExpense / yoyRows.maxScale) * 100);
+                const prevPct = Math.min(100, (row.prevExpense / yoyRows.maxScale) * 100);
+                const emptyBoth = row.currExpense === 0 && row.prevExpense === 0;
+                return (
+                  <tr key={row.label} className={emptyBoth ? 'opacity-50' : ''}>
+                    <td className="py-2 px-3 font-medium text-ink whitespace-nowrap">
+                      {row.label}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums text-ink whitespace-nowrap">
+                      {formatRupiah(row.currExpense)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums text-ink-subtle whitespace-nowrap">
+                      {formatRupiah(row.prevExpense)}
+                    </td>
+                    <td className="py-2 px-3">
+                      <div className="space-y-1">
+                        <div className="h-1.5 w-full bg-surface-muted rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-brand rounded-full"
+                            style={{ width: `${row.currExpense > 0 ? Math.max(4, currPct) : 0}%` }}
+                          />
+                        </div>
+                        <div className="h-1.5 w-full bg-surface-muted rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-slate-400 dark:bg-slate-600 rounded-full"
+                            style={{ width: `${row.prevExpense > 0 ? Math.max(4, prevPct) : 0}%` }}
+                          />
+                        </div>
+                      </div>
+                    </td>
+                    <td
+                      className={`py-2 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                        row.expenseDelta > 0
+                          ? 'text-red-600 dark:text-red-400'
+                          : row.expenseDelta < 0
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-ink-subtle'
+                      }`}
+                    >
+                      {row.expenseDelta > 0 ? '+' : ''}
+                      {formatRupiah(row.expenseDelta)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       </section>
     </div>

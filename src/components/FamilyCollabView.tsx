@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
+import { GoogleOAuthGuideCard } from './GoogleOAuthGuideCard';
 import {
   EXPENSE_CATEGORIES,
   formatMonthLabel,
@@ -1593,6 +1594,8 @@ export function FamilyCollabView({
           </ol>
         </div>
       </section>
+
+      <GoogleOAuthGuideCard context="collab" defaultOpen />
 
       {(onResetSampleData || onResetAllData) && (
         <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-4">

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ChevronRight,
   Lock,
@@ -51,6 +51,7 @@ export function MarketplaceQuickGrid({
   onOpenImportMarketplace,
   onOpenAllMenus,
 }: MarketplaceQuickGridProps) {
+  const shouldReduceMotion = Boolean(useReducedMotion());
   const tabMap = useMemo(() => {
     const map = new Map<ActiveTab, MarketplaceTabMeta>();
     MARKETPLACE_TABS.forEach((item) => map.set(item.id, item));
@@ -175,8 +176,15 @@ export function MarketplaceQuickGrid({
   ];
 
   return (
-    <section
+    <motion.section
       aria-label="Menu cepat fitur keluarga"
+      initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={
+        shouldReduceMotion
+          ? { duration: 0 }
+          : { type: 'spring', stiffness: 320, damping: 28, mass: 0.85 }
+      }
       className="lg:hidden bg-surface border border-line rounded-2xl p-3.5 sm:p-4 md:p-5 space-y-3 sm:space-y-3.5"
     >
       <div className="flex items-center justify-between gap-2 px-0.5">
@@ -191,14 +199,44 @@ export function MarketplaceQuickGrid({
         </button>
       </div>
 
-      <div className="grid grid-cols-4 sm:grid-cols-6 gap-x-2 sm:gap-x-3 gap-y-3 sm:gap-y-3.5">
+      <motion.div
+        initial={shouldReduceMotion ? false : 'hidden'}
+        animate="visible"
+        variants={
+          shouldReduceMotion
+            ? undefined
+            : {
+                hidden: {},
+                visible: { transition: { staggerChildren: 0.03, delayChildren: 0.04 } },
+              }
+        }
+        className="grid grid-cols-4 sm:grid-cols-6 gap-x-2 sm:gap-x-3 gap-y-3 sm:gap-y-3.5"
+      >
         {tiles.map((tile) => {
           const Icon = tile.icon;
           return (
             <motion.button
               key={tile.key}
               type="button"
-              whileTap={{ scale: 0.94 }}
+              variants={
+                shouldReduceMotion
+                  ? undefined
+                  : {
+                      hidden: { opacity: 0, y: 8, scale: 0.96 },
+                      visible: {
+                        opacity: 1,
+                        y: 0,
+                        scale: 1,
+                        transition: { type: 'spring', stiffness: 340, damping: 26 },
+                      },
+                    }
+              }
+              whileHover={
+                shouldReduceMotion
+                  ? undefined
+                  : { y: -2, scale: 1.03, transition: { type: 'spring', stiffness: 400, damping: 26 } }
+              }
+              whileTap={shouldReduceMotion ? undefined : { scale: 0.94 }}
               onClick={tile.onClick}
               className={`${
                 tile.tabletExtra ? 'hidden sm:flex' : 'flex'
@@ -220,8 +258,8 @@ export function MarketplaceQuickGrid({
             </motion.button>
           );
         })}
-      </div>
-    </section>
+      </motion.div>
+    </motion.section>
   );
 }
 

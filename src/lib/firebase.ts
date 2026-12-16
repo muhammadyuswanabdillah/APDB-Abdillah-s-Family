@@ -77,39 +77,94 @@ export function clearCachedDriveAccessToken(): void {
   cachedDriveAccessToken = null;
 }
 
-export async function signInWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+let isAuthPopupInFlight = false;
+
+export function getFirebaseAuthErrorCode(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    return String((error as { code?: unknown }).code || '');
+  }
+  return '';
 }
 
-export async function signInWithGoogleSheets(): Promise<{
-  user: User;
-  accessToken: string | null;
-}> {
-  const result = await signInWithPopup(auth, sheetsGoogleProvider);
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  if (credential?.accessToken) {
-    cachedSheetsAccessToken = credential.accessToken;
-  }
-  return {
-    user: result.user,
-    accessToken: cachedSheetsAccessToken,
-  };
+export function isAuthPopupCancelledError(error: unknown): boolean {
+  const code = getFirebaseAuthErrorCode(error);
+  return code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request';
 }
 
-export async function signInWithGoogleDrive(): Promise<{
-  user: User;
-  accessToken: string | null;
-}> {
-  const result = await signInWithPopup(auth, driveGoogleProvider);
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  if (credential?.accessToken) {
-    cachedDriveAccessToken = credential.accessToken;
+async function runSingleFlightPopup<T>(
+  task: () => Promise<T>,
+  cancelledResult: T,
+): Promise<T> {
+  if (isAuthPopupInFlight) {
+    return cancelledResult;
   }
-  return {
-    user: result.user,
-    accessToken: cachedDriveAccessToken,
-  };
+
+  isAuthPopupInFlight = true;
+  try {
+    return await task();
+  } catch (error) {
+    if (isAuthPopupCancelledError(error)) {
+      return cancelledResult;
+    }
+    throw error;
+  } finally {
+    isAuthPopupInFlight = false;
+  }
+}
+
+export interface OAuthPopupResult {
+  user: User | null;
+  accessToken: string | null;
+  cancelled?: boolean;
+}
+
+export async function signInWithGoogle(): Promise<User | null> {
+  return runSingleFlightPopup<User | null>(async () => {
+    const result = await signInWithPopup(auth, googleProvider);
+    return result.user;
+  }, null);
+}
+
+export async function signInWithGoogleSheets(): Promise<OAuthPopupResult> {
+  return runSingleFlightPopup<OAuthPopupResult>(
+    async () => {
+      const result = await signInWithPopup(auth, sheetsGoogleProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        cachedSheetsAccessToken = credential.accessToken;
+      }
+      return {
+        user: result.user,
+        accessToken: cachedSheetsAccessToken,
+      };
+    },
+    {
+      user: auth.currentUser,
+      accessToken: null,
+      cancelled: true,
+    },
+  );
+}
+
+export async function signInWithGoogleDrive(): Promise<OAuthPopupResult> {
+  return runSingleFlightPopup<OAuthPopupResult>(
+    async () => {
+      const result = await signInWithPopup(auth, driveGoogleProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        cachedDriveAccessToken = credential.accessToken;
+      }
+      return {
+        user: result.user,
+        accessToken: cachedDriveAccessToken,
+      };
+    },
+    {
+      user: auth.currentUser,
+      accessToken: null,
+      cancelled: true,
+    },
+  );
 }
 
 export async function signOutFamilyAccount(): Promise<void> {

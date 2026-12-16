@@ -11,6 +11,11 @@ import {
 } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { formatMonthLabel, formatRupiah, shiftMonthKey } from '../lib/constants';
+import {
+  STAT_STRIP_VIEWPORT,
+  staggerListVariants,
+} from '../lib/motionPresets';
+import { OverviewStatCardShell, OverviewStatTile } from './OverviewStatMotion';
 import { CategoryBudget, TransactionItem, TransactionType } from '../types/finance';
 import { AnimatedRupiah } from './AnimatedRupiah';
 
@@ -341,12 +346,10 @@ export function SmartSavingsAdvisor({
   const cardPadding = isCompact ? 'p-4 sm:p-5' : 'p-5 sm:p-6';
 
   return (
-    <motion.section
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: shouldReduceMotion ? 0 : 0.24, delay: 0.06, ease: EASE_OUT }}
-      className={`bg-surface border border-line rounded-xl ${cardPadding} space-y-5`}
-      aria-labelledby="smart-savings-advisor-title"
+    <OverviewStatCardShell
+      tone="brand"
+      ariaLabelledBy="smart-savings-advisor-title"
+      contentClassName={`${cardPadding} space-y-5`}
     >
       {/* Header + Focus Selector + Primary Trigger */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-line-subtle pb-4">
@@ -437,84 +440,108 @@ export function SmartSavingsAdvisor({
       ) : (
         <>
           {/* Real-Time Spending Pattern Signals (Pre-AI Telemetry Strip) */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-0 md:divide-x divide-line-subtle pb-4 border-b border-line-subtle">
-            <div className="space-y-1 md:pr-5">
-              <p className="text-xs font-medium text-ink-subtle">
-                Pola Belanja Akhir Pekan
-              </p>
-              <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-ink">
-                {patternSummary.weekendVsWeekday.weekendSharePct.toFixed(1)}%
-                <span className="text-xs font-normal text-ink-subtle ml-1.5">
-                  ({formatRupiah(patternSummary.weekendVsWeekday.weekendSpent)})
-                </span>
-              </p>
-              <p className="text-xs text-ink-subtle tabular-nums">
-                {patternSummary.weekendVsWeekday.weekendCount} trx Sabtu–Minggu ·{' '}
-                {patternSummary.weekendVsWeekday.weekdayCount} trx hari kerja
-              </p>
-            </div>
+          <motion.div
+            variants={shouldReduceMotion ? undefined : staggerListVariants}
+            initial={shouldReduceMotion ? false : 'hidden'}
+            whileInView="visible"
+            viewport={STAT_STRIP_VIEWPORT}
+            className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-0 md:divide-x divide-line-subtle pb-4 border-b border-line-subtle"
+          >
+            <OverviewStatTile
+              tone="brand"
+              className="md:pr-4"
+              innerClassName="p-2.5 -m-1.5"
+            >
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-ink-subtle">
+                  Pola Belanja Akhir Pekan
+                </p>
+                <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-ink">
+                  {patternSummary.weekendVsWeekday.weekendSharePct.toFixed(1)}%
+                  <span className="text-xs font-normal text-ink-subtle ml-1.5">
+                    ({formatRupiah(patternSummary.weekendVsWeekday.weekendSpent)})
+                  </span>
+                </p>
+                <p className="text-xs text-ink-subtle tabular-nums">
+                  {patternSummary.weekendVsWeekday.weekendCount} trx Sabtu–Minggu ·{' '}
+                  {patternSummary.weekendVsWeekday.weekdayCount} trx hari kerja
+                </p>
+              </div>
+            </OverviewStatTile>
 
-            <div className="space-y-1 md:px-5 pt-3 md:pt-0 border-t md:border-t-0 border-line-subtle">
-              <p className="text-xs font-medium text-ink-subtle">
-                Kenaikan Tertinggi vs {formatMonthLabel(prevMonthKey)}
-              </p>
-              {patternSummary.biggestSurgeCategory ? (
-                <>
-                  <p className="text-sm sm:text-base font-bold text-ink truncate">
-                    {patternSummary.biggestSurgeCategory.category}
-                  </p>
-                  <p className="text-xs font-mono tabular-nums text-red-600 dark:text-red-400">
-                    +
-                    {formatRupiah(
-                      patternSummary.biggestSurgeCategory.spent -
-                        patternSummary.biggestSurgeCategory.prevSpent,
-                    )}{' '}
-                    ({patternSummary.biggestSurgeCategory.momDeltaPct !== null
-                      ? `+${patternSummary.biggestSurgeCategory.momDeltaPct}%`
-                      : 'naik'}
-                    )
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm sm:text-base font-bold text-emerald-700 dark:text-emerald-400">
-                    Tidak ada lonjakan
-                  </p>
-                  <p className="text-xs text-ink-subtle">
-                    Pengeluaran kategori terkendali dibanding bulan lalu
-                  </p>
-                </>
-              )}
-            </div>
+            <OverviewStatTile
+              tone={patternSummary.biggestSurgeCategory ? 'red' : 'emerald'}
+              className="md:px-4 pt-3 md:pt-0 border-t md:border-t-0 border-line-subtle"
+              innerClassName="p-2.5 -m-1.5"
+            >
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-ink-subtle">
+                  Kenaikan Tertinggi vs {formatMonthLabel(prevMonthKey)}
+                </p>
+                {patternSummary.biggestSurgeCategory ? (
+                  <>
+                    <p className="text-sm sm:text-base font-bold text-ink truncate">
+                      {patternSummary.biggestSurgeCategory.category}
+                    </p>
+                    <p className="text-xs font-mono tabular-nums text-red-600 dark:text-red-400">
+                      +
+                      {formatRupiah(
+                        patternSummary.biggestSurgeCategory.spent -
+                          patternSummary.biggestSurgeCategory.prevSpent,
+                      )}{' '}
+                      ({patternSummary.biggestSurgeCategory.momDeltaPct !== null
+                        ? `+${patternSummary.biggestSurgeCategory.momDeltaPct}%`
+                        : 'naik'}
+                      )
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm sm:text-base font-bold text-emerald-700 dark:text-emerald-400">
+                      Tidak ada lonjakan
+                    </p>
+                    <p className="text-xs text-ink-subtle">
+                      Pengeluaran kategori terkendali dibanding bulan lalu
+                    </p>
+                  </>
+                )}
+              </div>
+            </OverviewStatTile>
 
-            <div className="space-y-1 md:pl-5 pt-3 md:pt-0 border-t md:border-t-0 border-line-subtle">
-              <p className="text-xs font-medium text-ink-subtle">
-                Frekuensi Transaksi Terpadat
-              </p>
-              {patternSummary.highestFreqCategory ? (
-                <>
-                  <p className="text-sm sm:text-base font-bold text-ink truncate">
-                    {patternSummary.highestFreqCategory.category}
-                  </p>
-                  <p className="text-xs text-ink-subtle tabular-nums">
-                    {patternSummary.highestFreqCategory.count}x belanja · Rata-rata{' '}
-                    <span className="font-mono font-medium text-ink">
-                      {formatRupiah(patternSummary.highestFreqCategory.avgAmount)}
-                    </span>
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm sm:text-base font-bold text-ink">
-                    {patternSummary.monthExpenseCount} transaksi
-                  </p>
-                  <p className="text-xs text-ink-subtle">
-                    Klik Analisis AI untuk bedah rincian peluang hemat
-                  </p>
-                </>
-              )}
-            </div>
-          </div>
+            <OverviewStatTile
+              tone="amber"
+              className="md:pl-4 pt-3 md:pt-0 border-t md:border-t-0 border-line-subtle"
+              innerClassName="p-2.5 -m-1.5"
+            >
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-ink-subtle">
+                  Frekuensi Transaksi Terpadat
+                </p>
+                {patternSummary.highestFreqCategory ? (
+                  <>
+                    <p className="text-sm sm:text-base font-bold text-ink truncate">
+                      {patternSummary.highestFreqCategory.category}
+                    </p>
+                    <p className="text-xs text-ink-subtle tabular-nums">
+                      {patternSummary.highestFreqCategory.count}x belanja · Rata-rata{' '}
+                      <span className="font-mono font-medium text-ink">
+                        {formatRupiah(patternSummary.highestFreqCategory.avgAmount)}
+                      </span>
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm sm:text-base font-bold text-ink">
+                      {patternSummary.monthExpenseCount} transaksi
+                    </p>
+                    <p className="text-xs text-ink-subtle">
+                      Klik Analisis AI untuk bedah rincian peluang hemat
+                    </p>
+                  </>
+                )}
+              </div>
+            </OverviewStatTile>
+          </motion.div>
 
           {error && (
             <div
@@ -689,6 +716,6 @@ export function SmartSavingsAdvisor({
           )}
         </>
       )}
-    </motion.section>
+    </OverviewStatCardShell>
   );
 }

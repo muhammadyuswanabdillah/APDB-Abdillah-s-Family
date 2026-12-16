@@ -22,6 +22,7 @@ import {
   INCOME_CATEGORIES,
   SCHEMA_LIMITS,
 } from '../lib/constants';
+import { CATEGORY_COLOR_PALETTE } from '../lib/customCategoriesStorage';
 import {
   BUILTIN_QUICK_TEMPLATES,
   getSavedCustomTemplates,
@@ -38,6 +39,13 @@ import {
   normalizeTagLabel,
   registerUsedTags,
 } from '../lib/subCategoriesStorage';
+import {
+  applyTxSpecialFlagsToTags,
+  getTxSpecialFlags,
+  REIMBURSE_PENDING_TAG,
+  REIMBURSE_SETTLED_TAG,
+  SPLIT_PATUNGAN_TAG,
+} from '../lib/txSpecialFlags';
 import { FundingSource, TransactionItem, TransactionType } from '../types/finance';
 import { TransactionInput } from '../lib/firestoreService';
 
@@ -69,6 +77,9 @@ interface TransactionModalProps {
   defaultType?: TransactionType;
   fundingSources: FundingSource[];
   memberOptions?: string[];
+  expenseCategories?: string[];
+  incomeCategories?: string[];
+  onAddCustomCategory?: (name: string, type: TransactionType, color: string) => void;
   onClose: () => void;
   onSave: (input: TransactionInput) => Promise<void>;
 }
@@ -138,11 +149,33 @@ export function TransactionModal({
   defaultType = 'expense',
   fundingSources,
   memberOptions,
+  expenseCategories,
+  incomeCategories,
+  onAddCustomCategory,
   onClose,
   onSave,
 }: TransactionModalProps) {
+  const effectiveExpenseCategories = useMemo(
+    () =>
+      expenseCategories && expenseCategories.length > 0
+        ? expenseCategories
+        : [...EXPENSE_CATEGORIES],
+    [expenseCategories],
+  );
+  const effectiveIncomeCategories = useMemo(
+    () =>
+      incomeCategories && incomeCategories.length > 0
+        ? incomeCategories
+        : [...INCOME_CATEGORIES],
+    [incomeCategories],
+  );
+
   const [type, setType] = useState<TransactionType>('expense');
-  const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
+  const [category, setCategory] = useState<string>(effectiveExpenseCategories[0]);
+  const [showNewCategory, setShowNewCategory] = useState(false);
+  const [newCategoryInput, setNewCategoryInput] = useState('');
+  const [newCategoryColor, setNewCategoryColor] = useState<string>(CATEGORY_COLOR_PALETTE[0]);
+
   const [subCategory, setSubCategory] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
@@ -150,6 +183,10 @@ export function TransactionModal({
   const [newSubCatInput, setNewSubCatInput] = useState('');
   const [customSubCatMap, setCustomSubCatMap] = useState<CustomSubCategoryMap>({});
   const [savedCustomTags, setSavedCustomTags] = useState<string[]>([]);
+
+  // Split patungan quick calculator helper state
+  const [splitBillTotalInput, setSplitBillTotalInput] = useState('');
+  const [splitPeopleCount, setSplitPeopleCount] = useState('2');
 
   const [amountInput, setAmountInput] = useState('');
   const [fundingSourceId, setFundingSourceId] = useState('');
@@ -208,8 +245,17 @@ export function TransactionModal({
 
   const quickTagChoices = useMemo(() => {
     const merged = [...tags, ...savedCustomTags, ...BUILTIN_QUICK_TAGS];
-    return Array.from(new Set(merged.map(normalizeTagLabel).filter(Boolean))).slice(0, 16);
+    return Array.from(new Set(merged.map(normalizeTagLabel).filter(Boolean)))
+      .filter(
+        (t) =>
+          t !== REIMBURSE_PENDING_TAG &&
+          t !== REIMBURSE_SETTLED_TAG &&
+          t !== SPLIT_PATUNGAN_TAG,
+      )
+      .slice(0, 16);
   }, [tags, savedCustomTags]);
+
+  const specialFlags = useMemo(() => getTxSpecialFlags({ tags }), [tags]);
 
   function cleanupAudioCapture() {
     if (recordTimerRef.current !== null) {
@@ -277,7 +323,9 @@ export function TransactionModal({
     } else {
       const nextType = defaultType;
       setType(nextType);
-      setCategory(nextType === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0]);
+      setCategory(
+        nextType === 'income' ? effectiveIncomeCategories[0] : effectiveExpenseCategories[0],
+      );
       setSubCategory('');
       setTags([]);
       setAmountInput('');
@@ -292,6 +340,10 @@ export function TransactionModal({
     setTagInput('');
     setShowNewSubCat(false);
     setNewSubCatInput('');
+    setShowNewCategory(false);
+    setNewCategoryInput('');
+    setSplitBillTotalInput('');
+    setSplitPeopleCount('2');
     setReceiptPreviewUrl(prefillTransaction?.receiptPreviewUrl ?? null);
     setScannedItems(
       Array.isArray(prefillTransaction?.scannedItems)
@@ -301,7 +353,16 @@ export function TransactionModal({
     setQuickText('');
     setScanNotice(prefillTransaction?.noticeMessage ?? null);
     setErrorMsg(null);
-  }, [open, editingTransaction, prefillTransaction, defaultType, fundingSources, templateUid]);
+  }, [
+    open,
+    editingTransaction,
+    prefillTransaction,
+    defaultType,
+    fundingSources,
+    templateUid,
+    effectiveExpenseCategories,
+    effectiveIncomeCategories,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -351,15 +412,30 @@ export function TransactionModal({
     saveCustomTemplates(templateUid, next);
   }
 
-  const categories = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const baseCategories = type === 'income' ? effectiveIncomeCategories : effectiveExpenseCategories;
+  const categories = useMemo(() => {
+    if (category && !baseCategories.includes(category)) {
+      return [category, ...baseCategories];
+    }
+    return baseCategories;
+  }, [baseCategories, category]);
 
   function handleTypeSwitch(nextType: TransactionType) {
     setType(nextType);
-    const list = nextType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-    if (!list.includes(category as never)) {
+    const list = nextType === 'income' ? effectiveIncomeCategories : effectiveExpenseCategories;
+    if (!list.includes(category)) {
       setCategory(list[0]);
       setSubCategory('');
     }
+  }
+
+  function handleAddInlineCustomCategory() {
+    const clean = newCategoryInput.trim().slice(0, 60);
+    if (!clean) return;
+    onAddCustomCategory?.(clean, type, newCategoryColor);
+    setCategory(clean);
+    setNewCategoryInput('');
+    setShowNewCategory(false);
   }
 
   function handleCategoryChange(nextCategory: string) {
@@ -407,9 +483,10 @@ export function TransactionModal({
 
   function applyParsedPayload(payload: ScanReceiptResponse) {
     const detectedType: TransactionType = payload.type === 'income' ? 'income' : 'expense';
-    const allowedCats = detectedType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+    const allowedCats =
+      detectedType === 'income' ? effectiveIncomeCategories : effectiveExpenseCategories;
     const detectedCategory =
-      payload.category && allowedCats.includes(payload.category as never)
+      payload.category && allowedCats.includes(payload.category)
         ? payload.category
         : allowedCats[0];
 
@@ -761,8 +838,14 @@ export function TransactionModal({
     setSaving(true);
     setErrorMsg(null);
     try {
-      if (tags.length > 0) {
-        registerUsedTags(templateUid, tags);
+      const nonSpecialTags = tags.filter(
+        (t) =>
+          t !== REIMBURSE_PENDING_TAG &&
+          t !== REIMBURSE_SETTLED_TAG &&
+          t !== SPLIT_PATUNGAN_TAG,
+      );
+      if (nonSpecialTags.length > 0) {
+        registerUsedTags(templateUid, nonSpecialTags);
       }
       await onSave({
         type,
@@ -1090,21 +1173,79 @@ export function TransactionModal({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label htmlFor="tx-category" className="block text-xs font-medium text-ink-muted">
-                    {type === 'income' ? 'Kategori Pemasukan' : 'Kategori Pengeluaran'}
-                  </label>
-                  <select
-                    id="tx-category"
-                    value={category}
-                    onChange={(e) => handleCategoryChange(e.target.value)}
-                    className="w-full px-3 py-2.5 min-h-[44px] text-sm text-ink border border-line rounded-lg bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
-                  >
-                    {categories.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="tx-category" className="block text-xs font-medium text-ink-muted">
+                      {type === 'income' ? 'Kategori Pemasukan' : 'Kategori Pengeluaran'}
+                    </label>
+                    {onAddCustomCategory && (
+                      <button
+                        type="button"
+                        onClick={() => setShowNewCategory((prev) => !prev)}
+                        className="text-[11px] font-medium text-brand-ink hover:underline inline-flex items-center gap-0.5"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>{showNewCategory ? 'Batal' : 'Kategori'}</span>
+                      </button>
+                    )}
+                  </div>
+                  {showNewCategory && onAddCustomCategory ? (
+                    <div className="space-y-2 p-2.5 bg-surface-hover border border-brand/40 rounded-lg">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={newCategoryInput}
+                          onChange={(e) => setNewCategoryInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddInlineCustomCategory();
+                            }
+                          }}
+                          maxLength={60}
+                          placeholder="Nama kategori baru..."
+                          className="flex-1 min-w-0 px-2.5 py-1.5 min-h-[38px] text-xs text-ink bg-surface border border-line rounded-lg focus:outline-none focus:border-brand"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddInlineCustomCategory}
+                          disabled={!newCategoryInput.trim()}
+                          className="px-2.5 min-h-[38px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover disabled:opacity-50 rounded-lg shrink-0"
+                        >
+                          Tambah
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] text-ink-subtle">Warna:</span>
+                        {CATEGORY_COLOR_PALETTE.map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() => setNewCategoryColor(hex)}
+                            aria-label={`Pilih warna ${hex}`}
+                            className={`w-4 h-4 rounded-full transition-transform ${
+                              newCategoryColor === hex
+                                ? 'ring-2 ring-offset-1 ring-ink scale-110'
+                                : 'opacity-75 hover:opacity-100'
+                            }`}
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <select
+                      id="tx-category"
+                      value={category}
+                      onChange={(e) => handleCategoryChange(e.target.value)}
+                      className="w-full px-3 py-2.5 min-h-[44px] text-sm text-ink border border-line rounded-lg bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
+                    >
+                      {categories.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -1254,6 +1395,169 @@ export function TransactionModal({
                   }
                   className="w-full px-3 py-2.5 min-h-[44px] text-sm text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
                 />
+              </div>
+
+              {/* Penanda Khusus: Talangan (Reimburse) & Patungan (Split) */}
+              <div className="p-3.5 bg-surface-hover/60 border border-line rounded-xl space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-ink">
+                      Penanda Khusus (Talangan / Patungan)
+                    </p>
+                    <p className="text-[11px] text-ink-subtle">
+                      Pisahkan uang talangan kantor/keluarga atau transaksi patungan agar perhitungan belanja bersih tetap akurat.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTags((prev) =>
+                        applyTxSpecialFlagsToTags(prev, {
+                          reimburseMode: 'none',
+                          isSplitPatungan: false,
+                        }),
+                      )
+                    }
+                    aria-pressed={specialFlags.reimburseMode === 'none' && !specialFlags.isSplitPatungan}
+                    className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-lg border transition-colors ${
+                      specialFlags.reimburseMode === 'none' && !specialFlags.isSplitPatungan
+                        ? 'bg-surface border-brand text-brand-ink font-semibold shadow-xs'
+                        : 'bg-surface border-line text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    Transaksi Biasa
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTags((prev) =>
+                        applyTxSpecialFlagsToTags(prev, {
+                          reimburseMode:
+                            specialFlags.reimburseMode === 'none' ? 'pending' : 'none',
+                          isSplitPatungan: specialFlags.isSplitPatungan,
+                        }),
+                      )
+                    }
+                    aria-pressed={specialFlags.reimburseMode !== 'none'}
+                    className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-lg border transition-colors ${
+                      specialFlags.reimburseMode !== 'none'
+                        ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400 dark:border-amber-700 text-amber-800 dark:text-amber-200 font-semibold'
+                        : 'bg-surface border-line text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    Talangan / Reimburse
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextSplit = !specialFlags.isSplitPatungan;
+                      if (nextSplit && !splitBillTotalInput && amountInput) {
+                        setSplitBillTotalInput(amountInput.replace(/[^\d]/g, ''));
+                      }
+                      setTags((prev) =>
+                        applyTxSpecialFlagsToTags(prev, {
+                          reimburseMode: specialFlags.reimburseMode,
+                          isSplitPatungan: nextSplit,
+                        }),
+                      );
+                    }}
+                    aria-pressed={specialFlags.isSplitPatungan}
+                    className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-lg border transition-colors ${
+                      specialFlags.isSplitPatungan
+                        ? 'bg-brand-soft border-brand text-brand-ink font-semibold'
+                        : 'bg-surface border-line text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    Patungan / Split
+                  </button>
+                </div>
+
+                {specialFlags.reimburseMode !== 'none' && (
+                  <label className="flex items-center gap-2.5 pt-1 text-xs text-ink cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={specialFlags.reimburseMode === 'settled'}
+                      onChange={(e) =>
+                        setTags((prev) =>
+                          applyTxSpecialFlagsToTags(prev, {
+                            reimburseMode: e.target.checked ? 'settled' : 'pending',
+                            isSplitPatungan: specialFlags.isSplitPatungan,
+                          }),
+                        )
+                      }
+                      className="w-4 h-4 accent-brand rounded"
+                    />
+                    <span>
+                      Dana talangan ini <strong>sudah diganti / lunas</strong>
+                    </span>
+                  </label>
+                )}
+
+                {specialFlags.isSplitPatungan && (
+                  <div className="pt-2 border-t border-line-subtle grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                    <div className="sm:col-span-5 space-y-1">
+                      <label className="block text-[11px] font-medium text-ink-muted">
+                        Total Tagihan Penuh (Rp)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={
+                          splitBillTotalInput
+                            ? new Intl.NumberFormat('id-ID').format(
+                                Number(splitBillTotalInput.replace(/[^\d]/g, '') || '0'),
+                              )
+                            : ''
+                        }
+                        onChange={(e) => setSplitBillTotalInput(e.target.value.replace(/[^\d]/g, ''))}
+                        placeholder="Mis. 300.000"
+                        className="w-full px-2.5 py-1.5 min-h-[36px] font-mono text-xs text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
+                    <div className="sm:col-span-3 space-y-1">
+                      <label className="block text-[11px] font-medium text-ink-muted">
+                        Bagi Orang
+                      </label>
+                      <input
+                        type="number"
+                        min={2}
+                        max={20}
+                        value={splitPeopleCount}
+                        onChange={(e) => setSplitPeopleCount(e.target.value)}
+                        className="w-full px-2.5 py-1.5 min-h-[36px] font-mono text-xs text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
+                    <div className="sm:col-span-4">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const total = Number(splitBillTotalInput.replace(/[^\d]/g, '') || '0');
+                          const people = Math.max(2, Number(splitPeopleCount) || 2);
+                          if (total > 0) {
+                            const perPerson = Math.round(total / people);
+                            setAmountInput(String(perPerson));
+                            if (!description.trim()) {
+                              setDescription(`Patungan ${category} (1/${people})`);
+                            }
+                          }
+                        }}
+                        disabled={!splitBillTotalInput || Number(splitBillTotalInput) <= 0}
+                        className="w-full px-3 py-1.5 min-h-[36px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover disabled:opacity-50 rounded-lg whitespace-nowrap"
+                      >
+                        Pakai Porsi ({(() => {
+                          const t = Number(splitBillTotalInput.replace(/[^\d]/g, '') || '0');
+                          const n = Math.max(2, Number(splitPeopleCount) || 2);
+                          return t > 0 ? formatRupiah(Math.round(t / n)) : 'Rp 0';
+                        })()})
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* #Tag Multi-Tagging */}

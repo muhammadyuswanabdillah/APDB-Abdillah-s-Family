@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Activity, Plus } from 'lucide-react';
-import { useReducedMotion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   CartesianGrid,
   Line,
@@ -17,8 +17,13 @@ import {
   getCurrentMonthKey,
   isPrivacyMaskEnabled,
 } from '../lib/constants';
+import {
+  STAT_STRIP_VIEWPORT,
+  staggerListVariants,
+} from '../lib/motionPresets';
 import { TransactionItem, TransactionType } from '../types/finance';
 import { AnimatedRupiah } from './AnimatedRupiah';
+import { OverviewStatCardShell, OverviewStatTile } from './OverviewStatMotion';
 
 type SeriesFilter = 'all' | 'in_out' | 'net';
 
@@ -272,9 +277,10 @@ export function DailyCumulativeCashflowChart({
   const cardPadding = isCompact ? 'p-4 sm:p-5' : 'p-5 sm:p-6';
 
   return (
-    <section
-      className={`bg-surface border border-line rounded-xl ${cardPadding} space-y-5`}
-      aria-label="Grafik garis tren arus kas harian kumulatif"
+    <OverviewStatCardShell
+      tone="brand"
+      contentClassName={`${cardPadding} space-y-5`}
+      ariaLabel="Grafik garis tren arus kas harian kumulatif"
     >
       {/* Header & Series Filter Switcher */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-line-subtle pb-4">
@@ -334,8 +340,18 @@ export function DailyCumulativeCashflowChart({
       ) : (
         <>
           {/* 3-Column Cumulative Summary Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-0 sm:divide-x divide-line-subtle pb-4 border-b border-line-subtle">
-            <div className="space-y-0.5 sm:pr-5">
+          <motion.div
+            variants={shouldReduceMotion ? undefined : staggerListVariants}
+            initial={shouldReduceMotion ? false : 'hidden'}
+            whileInView="visible"
+            viewport={STAT_STRIP_VIEWPORT}
+            className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-0 sm:divide-x divide-line-subtle pb-4 border-b border-line-subtle"
+          >
+            <OverviewStatTile
+              tone="emerald"
+              className="sm:pr-5"
+              innerClassName="px-2 py-1.5 -mx-2 -my-1.5 space-y-0.5"
+            >
               <p className="text-xs text-ink-subtle">Pemasukan Kumulatif</p>
               <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                 <AnimatedRupiah value={latestCumIncome} />
@@ -343,9 +359,13 @@ export function DailyCumulativeCashflowChart({
               <p className="text-xs text-ink-subtle font-mono tabular-nums">
                 Rata-rata {formatRupiah(avgDailyIncome)} / hari ({activeElapsedDays} hr)
               </p>
-            </div>
+            </OverviewStatTile>
 
-            <div className="space-y-0.5 sm:px-5 pt-2 sm:pt-0 border-t sm:border-t-0 border-line-subtle">
+            <OverviewStatTile
+              tone="red"
+              className="sm:px-5 pt-2 sm:pt-0 border-t sm:border-t-0 border-line-subtle"
+              innerClassName="px-2 py-1.5 -mx-2 -my-1.5 space-y-0.5"
+            >
               <p className="text-xs text-ink-subtle">Pengeluaran Kumulatif</p>
               <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-red-600 dark:text-red-400">
                 <AnimatedRupiah value={latestCumExpense} />
@@ -355,9 +375,13 @@ export function DailyCumulativeCashflowChart({
                   ? `Puncak tgl ${peakExpenseDay.day}: ${formatRupiah(peakExpenseDay.amount)}`
                   : `Rata-rata ${formatRupiah(avgDailyExpense)} / hari`}
               </p>
-            </div>
+            </OverviewStatTile>
 
-            <div className="space-y-0.5 sm:pl-5 pt-2 sm:pt-0 border-t sm:border-t-0 border-line-subtle">
+            <OverviewStatTile
+              tone={latestCumNet >= 0 ? 'brand' : 'red'}
+              className="sm:pl-5 pt-2 sm:pt-0 border-t sm:border-t-0 border-line-subtle"
+              innerClassName="px-2 py-1.5 -mx-2 -my-1.5 space-y-0.5"
+            >
               <p className="text-xs text-ink-subtle">Arus Kas Bersih Kumulatif</p>
               <p
                 className={`text-base sm:text-lg font-bold font-mono tabular-nums ${
@@ -369,8 +393,8 @@ export function DailyCumulativeCashflowChart({
               <p className="text-xs text-ink-subtle">
                 {latestCumNet >= 0 ? 'Posisi kas surplus' : 'Pengeluaran melampaui pemasukan'}
               </p>
-            </div>
-          </div>
+            </OverviewStatTile>
+          </motion.div>
 
           {/* Chart Legend */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-subtle">
@@ -529,6 +553,6 @@ export function DailyCumulativeCashflowChart({
           </div>
         </>
       )}
-    </section>
+    </OverviewStatCardShell>
   );
 }

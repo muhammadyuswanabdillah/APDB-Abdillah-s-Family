@@ -10,6 +10,7 @@ import {
   CalendarDays,
   Download,
   FileSpreadsheet,
+  Flame,
   GraduationCap,
   Lock,
   Minus,
@@ -19,6 +20,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  UtensilsCrossed,
   Wallet,
 } from 'lucide-react';
 import {
@@ -64,6 +66,7 @@ import {
 import { AnimatedRupiah } from './AnimatedRupiah';
 import { BalanceSummaryCards } from './BalanceSummaryCards';
 import { CashflowBarTrendChart } from './CashflowBarTrendChart';
+import { CategoryComparisonPieChart } from './CategoryComparisonPieChart';
 import { CategoryExpenseBarChart } from './CategoryExpenseBarChart';
 import { DailyCashflowBarChart } from './DailyCashflowBarChart';
 import { DailyCumulativeCashflowChart } from './DailyCumulativeCashflowChart';
@@ -115,6 +118,7 @@ interface OverviewViewProps {
   onOpenImportMarketplace?: () => void;
   onOpenAllMenus?: () => void;
   onOpenMonthlyPdfReport?: () => void;
+  onOpenWrapped?: () => void;
   onApplyBudgetSuggestion?: (
     category: string,
     monthlyLimit: number,
@@ -160,6 +164,7 @@ export function OverviewView({
   onOpenImportMarketplace,
   onOpenAllMenus,
   onOpenMonthlyPdfReport,
+  onOpenWrapped,
   onApplyBudgetSuggestion,
 }: OverviewViewProps) {
   const shouldReduceMotion = Boolean(useReducedMotion());
@@ -947,6 +952,53 @@ export function OverviewView({
         />
       )}
 
+      {/* Daily Family Engagement Strip: Streak Hemat, Keuangan Wrapped & Meal Planner */}
+      {!loading && (
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <button
+            type="button"
+            onClick={() => onNavigateTab('streak')}
+            className="text-left p-4 bg-surface border border-line hover:border-brand/50 rounded-xl transition-colors flex items-start gap-3"
+          >
+            <Flame className="w-5 h-5 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-sm font-semibold text-ink">Streak Hemat & Celengan</p>
+              <p className="text-xs text-ink-muted leading-snug">
+                Pantau tantangan No-Spend Day & isi celengan impian visual.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => (onOpenWrapped ? onOpenWrapped() : onNavigateTab('reports'))}
+            className="text-left p-4 bg-surface border border-line hover:border-brand/50 rounded-xl transition-colors flex items-start gap-3"
+          >
+            <Sparkles className="w-5 h-5 text-brand shrink-0 mt-0.5" />
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-sm font-semibold text-ink">Keuangan Wrapped</p>
+              <p className="text-xs text-ink-muted leading-snug">
+                Slide kilas balik {formatMonthLabel(monthKey)} & perbandingan bulan lalu.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('mealplan')}
+            className="text-left p-4 bg-surface border border-line hover:border-brand/50 rounded-xl transition-colors flex items-start gap-3"
+          >
+            <UtensilsCrossed className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-sm font-semibold text-ink">Menu Makan & Dapur</p>
+              <p className="text-xs text-ink-muted leading-snug">
+                Susun menu harian, daftar belanja otomatis & putar radio pagi.
+              </p>
+            </div>
+          </button>
+        </section>
+      )}
+
       {/* Daily Safe-to-Spend & End-of-Month Cashflow Forecast */}
       {!isBrandNew && (
         <OverviewStatCardShell
@@ -1426,6 +1478,20 @@ export function OverviewView({
             ))}
           </motion.div>
         </motion.section>
+      )}
+
+      {/* Interactive Recharts Category Expense Comparison Pie Chart */}
+      {!isBrandNew && (
+        <CategoryComparisonPieChart
+          monthKey={monthKey}
+          prevMonthKey={prevMonthKey}
+          monthExpenseTx={monthExpenseTx}
+          prevMonthExpenseTx={prevMonthExpenseTx}
+          categoryColorMap={categoryColorMap}
+          isCompact={isCompact}
+          onNavigateLedgerCategory={onNavigateLedgerCategory}
+          onOpenNewTransaction={onOpenNewTransaction}
+        />
       )}
 
       {/* Top Categories vs Last Month Comparison Card */}

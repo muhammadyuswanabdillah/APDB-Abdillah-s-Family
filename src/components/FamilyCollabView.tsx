@@ -1,8 +1,10 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import {
+  BellRing,
   BookOpen,
   Check,
+  Clock,
   Copy,
   Download,
   Loader2,
@@ -10,14 +12,18 @@ import {
   MessageSquareShare,
   Pencil,
   Plus,
+  QrCode,
   RefreshCw,
   RotateCcw,
   ScanLine,
   Send,
   ShieldCheck,
+  Smartphone,
   Trash2,
+  Unplug,
   Upload,
   Users,
+  Wifi,
   X,
 } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
@@ -45,18 +51,27 @@ import {
 } from '../lib/firestoreService';
 import { FamilyExportPackage } from '../lib/familyCollab';
 import {
+  buildAutoBillRemindersWaText,
+  buildDailyExpenseWaText,
   buildMonthlyRecapWaText,
   buildWaShareHref,
+  connectWaWebSession,
+  disconnectWaWebSession,
   fetchMessagingStatus,
+  fetchWaWebStatus,
   getSavedMessagingPrefs,
+  getWaAutoDispatchLog,
   MessagingServerStatus,
   saveMessagingPrefs,
   sendTelegramMessage,
+  sendWaWebMessage,
   sendWhatsAppCloudMessage,
   syncTelegramCashDrafts,
   TelegramCashDraft,
+  WaWebSessionState,
 } from '../lib/messagingHelper';
 import {
+  AppNotification,
   BillReminder,
   CategoryBudget,
   DebtReceivableItem,
@@ -100,6 +115,7 @@ interface FamilyCollabViewProps {
   onOpenLiveChat?: () => void;
   onResetSampleData?: () => Promise<{ deletedCount: number }>;
   onResetAllData?: () => Promise<{ deletedCount: number }>;
+  liveNotifications?: AppNotification[];
   cloudSyncNeedsRulesDeploy?: boolean;
 }
 
@@ -130,6 +146,7 @@ export function FamilyCollabView({
   onOpenLiveChat,
   onResetSampleData,
   onResetAllData,
+  liveNotifications = [],
   cloudSyncNeedsRulesDeploy = false,
 }: FamilyCollabViewProps) {
   const [familyNameInput, setFamilyNameInput] = useState(familyName);
@@ -201,12 +218,26 @@ export function FamilyCollabView({
   const [showTokenGuide, setShowTokenGuide] = useState(false);
   const [copiedVarName, setCopiedVarName] = useState<string | null>(null);
 
+  // WhatsApp Web (Baileys QR) state
+  const [waWebState, setWaWebState] = useState<WaWebSessionState>({
+    status: 'disconnected',
+    qrDataUrl: null,
+    phone: null,
+    pushName: null,
+    lastError: null,
+    updatedAt: Date.now(),
+  });
+  const [waWebBusy, setWaWebBusy] = useState(false);
+  const [waSendingKind, setWaSendingKind] = useState<'daily' | 'bills' | 'recap' | null>(null);
+  const [waDispatchLog, setWaDispatchLog] = useState(() => getWaAutoDispatchLog(uid));
+
   useEffect(() => {
     setFamilyNameInput(familyName);
   }, [familyName]);
 
   useEffect(() => {
     setMsgPrefs(getSavedMessagingPrefs(uid));
+    setWaDispatchLog(getWaAutoDispatchLog(uid));
     let mounted = true;
     void fetchMessagingStatus()
       .then((s) => {
@@ -215,10 +246,35 @@ export function FamilyCollabView({
       .catch(() => {
         // ignore status error
       });
+    void fetchWaWebStatus()
+      .then((st) => {
+        if (mounted) setWaWebState(st);
+      })
+      .catch(() => {
+        // ignore status error
+      });
     return () => {
       mounted = false;
     };
   }, [uid]);
+
+  useEffect(() => {
+    if (waWebState.status !== 'connecting' && waWebState.status !== 'qr_ready') return;
+    let active = true;
+    const timer = window.setInterval(() => {
+      void fetchWaWebStatus()
+        .then((st) => {
+          if (active) setWaWebState(st);
+        })
+        .catch(() => {
+          // ignore transient poll errors
+        });
+    }, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [waWebState.status]);
 
   // Listen to shared ledger entries in active room
   useEffect(() => {
@@ -534,6 +590,107 @@ export function FamilyCollabView({
       setMsgError(err instanceof Error ? err.message : 'Gagal mengirim via WA Cloud API.');
     } finally {
       setSendingMsg(false);
+    }
+  }
+
+  function updateAndPersistMessagingPrefs(patch: Partial<typeof msgPrefs>, notice?: string) {
+    setMsgPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveMessagingPrefs(uid, next);
+      return next;
+    });
+    if (notice) {
+      setMsgError(null);
+      setMsgFeedback(notice);
+    }
+  }
+
+  async function handleConnectWaWeb() {
+    setWaWebBusy(true);
+    setMsgError(null);
+    setMsgFeedback(null);
+    try {
+      const st = await connectWaWebSession();
+      setWaWebState(st);
+      if (st.status === 'connected') {
+        setMsgFeedback('WhatsApp Web sudah terhubung dan siap mengirim laporan.');
+      }
+    } catch (err) {
+      setMsgError(err instanceof Error ? err.message : 'Gagal memulai login WhatsApp Web.');
+    } finally {
+      setWaWebBusy(false);
+    }
+  }
+
+  async function handleRefreshWaWeb() {
+    setWaWebBusy(true);
+    setMsgError(null);
+    try {
+      const st = await fetchWaWebStatus();
+      setWaWebState(st);
+    } catch (err) {
+      setMsgError(err instanceof Error ? err.message : 'Gagal memeriksa status WhatsApp Web.');
+    } finally {
+      setWaWebBusy(false);
+    }
+  }
+
+  async function handleDisconnectWaWeb() {
+    setWaWebBusy(true);
+    setMsgError(null);
+    setMsgFeedback(null);
+    try {
+      const st = await disconnectWaWebSession();
+      setWaWebState(st);
+      setMsgFeedback('Sesi WhatsApp Web berhasil diputuskan.');
+    } catch (err) {
+      setMsgError(err instanceof Error ? err.message : 'Gagal memutus sesi WhatsApp Web.');
+    } finally {
+      setWaWebBusy(false);
+    }
+  }
+
+  async function handleSendWaWebReport(kind: 'daily' | 'bills' | 'recap') {
+    setWaSendingKind(kind);
+    setMsgError(null);
+    setMsgFeedback(null);
+    const todayStr = getTodayDateString();
+    try {
+      let text = monthlyRecapText;
+      if (kind === 'daily') {
+        text = buildDailyExpenseWaText({
+          familyName,
+          dateStr: todayStr,
+          transactions,
+          budgets,
+        });
+      } else if (kind === 'bills') {
+        const resBills = buildAutoBillRemindersWaText({
+          familyName,
+          dateStr: todayStr,
+          notifications: liveNotifications,
+        });
+        text = resBills.text;
+      }
+
+      const result = await sendWaWebMessage({
+        phone: msgPrefs.defaultWaPhone,
+        useSelf: msgPrefs.waUseSelfChat,
+        text,
+      });
+
+      const label =
+        kind === 'daily'
+          ? 'Laporan pengeluaran harian'
+          : kind === 'bills'
+            ? 'Pengingat tagihan & dokumen'
+            : `Rekap ${formatMonthLabel(monthKey)}`;
+      setMsgFeedback(`${label} berhasil dikirim via WhatsApp Web ke +${result.to || 'nomor tujuan'}.`);
+      setWaDispatchLog(getWaAutoDispatchLog(uid));
+    } catch (err) {
+      setMsgError(err instanceof Error ? err.message : 'Gagal mengirim pesan via WhatsApp Web.');
+    } finally {
+      setWaSendingKind(null);
     }
   }
 
@@ -1252,6 +1409,286 @@ export function FamilyCollabView({
               <span>Kirim via WA Cloud API</span>
             </button>
           )}
+        </div>
+
+        {/* WhatsApp Web Multi-Device Login (QR) + Daily & Bill Automation */}
+        <div className="border border-line rounded-xl p-4 sm:p-5 bg-surface-hover/50 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line-subtle pb-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <QrCode className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <h3 className="text-sm font-semibold text-ink">
+                  WhatsApp Web Login (QR Scan) & Pengiriman Otomatis
+                </h3>
+              </div>
+              <p className="text-xs text-ink-muted leading-relaxed">
+                Tautkan akun WhatsApp pribadi lewat QR code untuk mengirim ringkasan pengeluaran harian dan pengingat tagihan jatuh tempo secara langsung & otomatis.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {waWebState.status === 'connected' ? (
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                  <Wifi className="w-3.5 h-3.5" />
+                  <span>
+                    Terhubung{waWebState.phone ? ` (+${waWebState.phone})` : ''}
+                    {waWebState.pushName ? ` · ${waWebState.pushName}` : ''}
+                  </span>
+                </span>
+              ) : waWebState.status === 'qr_ready' ? (
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>Menunggu Scan QR di HP</span>
+                </span>
+              ) : waWebState.status === 'connecting' ? (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Menghubungkan WhatsApp Web...</span>
+                </span>
+              ) : (
+                <span className="text-xs text-ink-subtle">Belum terhubung</span>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Left: QR Code & Session Actions */}
+            <div className="lg:col-span-5 space-y-3">
+              {waWebState.status === 'qr_ready' && waWebState.qrDataUrl ? (
+                <div className="p-3.5 bg-white border border-line rounded-xl flex flex-col items-center gap-2.5 text-center">
+                  <img
+                    src={waWebState.qrDataUrl}
+                    alt="QR Code Login WhatsApp Web"
+                    referrerPolicy="no-referrer"
+                    className="w-48 h-48 object-contain rounded-lg"
+                  />
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    Buka WhatsApp di HP → Menu <strong>Perangkat Tertaut</strong> →{' '}
+                    <strong>Tautkan Perangkat</strong> lalu arahkan kamera ke QR ini.
+                  </p>
+                </div>
+              ) : (
+                <div className="p-4 bg-surface border border-line rounded-xl space-y-2">
+                  <p className="text-xs font-semibold text-ink">
+                    {waWebState.status === 'connected'
+                      ? 'Sesi WhatsApp Web Aktif'
+                      : waWebState.status === 'connecting'
+                        ? 'Menyiapkan Kode QR...'
+                        : 'Tautkan WhatsApp Web Anda'}
+                  </p>
+                  <p className="text-xs text-ink-muted leading-relaxed">
+                    {waWebState.status === 'connected'
+                      ? 'Akun WhatsApp Anda tertaut aman khusus untuk profil akun ini. Anda bisa mengirim laporan kapan saja atau menyalakan jadwal otomatis di samping.'
+                      : 'Klik tombol di bawah untuk memunculkan kode QR resmi WhatsApp Web Multi-Device.'}
+                  </p>
+                </div>
+              )}
+
+              {waWebState.lastError && (
+                <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                  {waWebState.lastError}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                {waWebState.status !== 'connected' ? (
+                  <button
+                    type="button"
+                    disabled={waWebBusy}
+                    onClick={handleConnectWaWeb}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-50"
+                  >
+                    {waWebBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <QrCode className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {waWebState.status === 'qr_ready'
+                        ? 'Muat Ulang QR'
+                        : 'Login WA Web (Tampilkan QR)'}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={waWebBusy}
+                    onClick={handleDisconnectWaWeb}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 hover:opacity-90 rounded-lg disabled:opacity-50"
+                  >
+                    <Unplug className="w-3.5 h-3.5" />
+                    <span>Putuskan WA Web</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={waWebBusy}
+                  onClick={handleRefreshWaWeb}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${waWebBusy ? 'animate-spin' : ''}`} />
+                  <span>Cek Status</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Right: Instant Actions & Auto-Schedule Controls */}
+            <div className="lg:col-span-7 space-y-3.5">
+              <div className="p-4 bg-surface border border-line rounded-xl space-y-3">
+                <p className="text-xs font-semibold text-ink">
+                  Kirim Langsung via WhatsApp Web Sekarang
+                </p>
+
+                <label className="flex items-start gap-2.5 text-xs text-ink-muted cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={msgPrefs.waUseSelfChat}
+                    onChange={(e) =>
+                      updateAndPersistMessagingPrefs(
+                        { waUseSelfChat: e.target.checked },
+                        'Preferensi nomor tujuan WhatsApp Web diperbarui.',
+                      )
+                    }
+                    className="w-4 h-4 mt-0.5 accent-brand shrink-0"
+                  />
+                  <span>
+                    Kirim ke <strong className="text-ink">nomor WhatsApp saya sendiri</strong> jika kolom Nomor Tujuan di atas dikosongkan.
+                  </span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={waWebState.status !== 'connected' || waSendingKind !== null}
+                    onClick={() => handleSendWaWebReport('daily')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg disabled:opacity-50"
+                  >
+                    {waSendingKind === 'daily' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
+                    <span>Kirim Ringkasan Hari Ini</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={waWebState.status !== 'connected' || waSendingKind !== null}
+                    onClick={() => handleSendWaWebReport('bills')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-brand-ink bg-brand-soft hover:opacity-90 rounded-lg disabled:opacity-50"
+                  >
+                    {waSendingKind === 'bills' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <BellRing className="w-3.5 h-3.5" />
+                    )}
+                    <span>Kirim Pengingat Tagihan</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={waWebState.status !== 'connected' || waSendingKind !== null}
+                    onClick={() => handleSendWaWebReport('recap')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg disabled:opacity-50"
+                  >
+                    <MessageSquareShare className="w-3.5 h-3.5" />
+                    <span>Kirim Rekap {formatMonthLabel(monthKey)}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 bg-surface border border-line rounded-xl space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-ink">
+                    Otomatisasi Harian & Pengingat Tagihan
+                  </p>
+                  <span className="text-[11px] text-ink-subtle flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    <span>Aktif saat WA Web terhubung</span>
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-start gap-2.5 text-xs text-ink cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={msgPrefs.waAutoDailyExpense}
+                        onChange={(e) =>
+                          updateAndPersistMessagingPrefs(
+                            { waAutoDailyExpense: e.target.checked },
+                            e.target.checked
+                              ? 'Pengiriman otomatis ringkasan pengeluaran harian diaktifkan.'
+                              : 'Pengiriman otomatis laporan harian dimatikan.',
+                          )
+                        }
+                        className="w-4 h-4 mt-0.5 accent-brand shrink-0"
+                      />
+                      <span>
+                        <strong>Kirim Ringkasan Pengeluaran Harian Otomatis</strong>
+                        <span className="block text-[11px] text-ink-subtle">
+                          Dikirim maksimal 1x sehari sesuai jam pilihan saat aplikasi dibuka.
+                        </span>
+                      </span>
+                    </label>
+
+                    <select
+                      aria-label="Jam kirim ringkasan harian"
+                      value={msgPrefs.waDailyReportHour}
+                      onChange={(e) =>
+                        updateAndPersistMessagingPrefs({
+                          waDailyReportHour: Number(e.target.value),
+                        })
+                      }
+                      className="px-2.5 py-1.5 min-h-[36px] text-xs font-mono text-ink bg-surface border border-line rounded-lg"
+                    >
+                      <option value={-1}>Kapan saja (sehari 1x)</option>
+                      <option value={18}>Mulai pukul 18:00</option>
+                      <option value={19}>Mulai pukul 19:00</option>
+                      <option value={20}>Mulai pukul 20:00</option>
+                      <option value={21}>Mulai pukul 21:00</option>
+                    </select>
+                  </div>
+
+                  <label className="flex items-start gap-2.5 text-xs text-ink cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={msgPrefs.waAutoBillReminders}
+                      onChange={(e) =>
+                        updateAndPersistMessagingPrefs(
+                          { waAutoBillReminders: e.target.checked },
+                          e.target.checked
+                            ? 'Pengingat tagihan otomatis via WhatsApp Web diaktifkan.'
+                            : 'Pengingat tagihan otomatis via WhatsApp Web dimatikan.',
+                        )
+                      }
+                      className="w-4 h-4 mt-0.5 accent-brand shrink-0"
+                    />
+                    <span>
+                      <strong>Kirim Pengingat Tagihan & Dokumen Otomatis</strong>
+                      <span className="block text-[11px] text-ink-subtle">
+                        Otomatis mengirim daftar tagihan jatuh tempo / terlewat & dokumen &lt;30 hari maksimal 1x per hari.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+
+                {(waDispatchLog.lastDailyExpenseDate || waDispatchLog.lastBillReminderDate) && (
+                  <p className="text-[11px] text-ink-subtle pt-1 border-t border-line-subtle tabular-nums">
+                    Riwayat kirim otomatis:{' '}
+                    {waDispatchLog.lastDailyExpenseDate
+                      ? `Ringkasan harian (${formatShortDate(waDispatchLog.lastDailyExpenseDate)})`
+                      : 'Ringkasan belum pernah'}
+                    {' · '}
+                    {waDispatchLog.lastBillReminderDate
+                      ? `Pengingat tagihan (${formatShortDate(waDispatchLog.lastBillReminderDate)})`
+                      : 'Tagihan belum pernah'}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
 
         <div className="space-y-3 pt-1">

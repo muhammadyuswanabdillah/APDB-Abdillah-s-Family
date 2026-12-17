@@ -6,6 +6,11 @@ import {
   TransactionItem,
 } from '../types/finance';
 import { formatRupiah, getCurrentMonthKey } from './constants';
+import {
+  DocumentCategoryId,
+  getCategoryLabel,
+  getDocumentExpiryStatus,
+} from './googleDriveService';
 
 export type ReminderScheduleState =
   | 'paused'
@@ -98,11 +103,21 @@ export function evaluateReminderForToday(
   };
 }
 
+export interface CachedDocumentExpiryAlert {
+  id: string;
+  name: string;
+  category: DocumentCategoryId;
+  ownerMember: string;
+  expiryDate: string; // YYYY-MM-DD
+  isEmergencyPriority: boolean;
+}
+
 export function buildLiveNotifications(params: {
   reminders: BillReminder[];
   budgets: CategoryBudget[];
   transactions: TransactionItem[];
   fundingSources: FundingSource[];
+  expiringDocuments?: CachedDocumentExpiryAlert[];
   now?: Date;
 }): AppNotification[] {
   const now = params.now ?? new Date();
@@ -202,6 +217,30 @@ export function buildLiveNotifications(params: {
     }
   }
 
+  // 4. Documents expiring in < 30 days (or already expired)
+  if (params.expiringDocuments && params.expiringDocuments.length > 0) {
+    for (const docItem of params.expiringDocuments) {
+      const exp = getDocumentExpiryStatus(docItem.expiryDate, now);
+      if (!exp || exp.daysRemaining >= 30) continue;
+
+      const isUrgent = exp.tier === 'expired' || exp.tier === 'critical';
+      const ownerPart = docItem.ownerMember?.trim() || 'Keluarga';
+      const categoryPart = getCategoryLabel(docItem.category);
+      notifications.push({
+        id: `doc-${docItem.id}-${docItem.expiryDate}-${exp.tier}`,
+        severity: isUrgent ? 'urgent' : 'warning',
+        kind: exp.tier === 'expired' ? 'document_expired' : 'document_expiring',
+        title:
+          exp.tier === 'expired'
+            ? `Dokumen Kedaluwarsa: ${docItem.name}`
+            : `Masa Berlaku Dokumen (${exp.daysRemaining} hr): ${docItem.name}`,
+        message: `${exp.badgeLabel} (${exp.formattedDate}) · ${ownerPart} · ${categoryPart}`,
+        category: categoryPart,
+        documentId: docItem.id,
+      });
+    }
+  }
+
   const order: Record<AppNotification['severity'], number> = {
     urgent: 0,
     warning: 1,
@@ -268,12 +307,177 @@ export async function requestBrowserNotificationPermission(): Promise<
   }
 }
 
-export function sendBrowserNotification(title: string, body: string): void {
+export function sendBrowserNotification(
+  title: string,
+  body: string,
+  options?: { tag?: string },
+): void {
   if (!isBrowserNotificationSupported()) return;
   if (window.Notification.permission !== 'granted') return;
   try {
-    new window.Notification(title, { body });
+    new window.Notification(title, {
+      body,
+      tag: options?.tag,
+    });
   } catch {
     // ignore environments where direct Notification constructor is restricted
   }
+}
+
+const DOC_EXPIRY_CACHE_PREFIX = 'kas_keluarga_doc_expiry_alerts_v1_';
+const DOC_BROWSER_NOTIFIED_KEY = 'kas_keluarga_doc_browser_notified_v1';
+
+export function loadCachedDocumentExpiryAlerts(uid: string): CachedDocumentExpiryAlert[] {
+  if (!uid) return [];
+  try {
+    const raw = window.localStorage.getItem(`${DOC_EXPIRY_CACHE_PREFIX}${uid}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is CachedDocumentExpiryAlert =>
+        Boolean(item) &&
+        typeof item.id === 'string' &&
+        typeof item.name === 'string' &&
+        typeof item.expiryDate === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveCachedDocumentExpiryAlerts(
+  uid: string,
+  docs: CachedDocumentExpiryAlert[],
+): void {
+  if (!uid) return;
+  try {
+    const withExpiry = docs
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.expiryDate))
+      .slice(0, 120);
+    window.localStorage.setItem(`${DOC_EXPIRY_CACHE_PREFIX}${uid}`, JSON.stringify(withExpiry));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getLocalTodayIso(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function loadNotifiedDocStamps(): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(DOC_BROWSER_NOTIFIED_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveNotifiedDocStamps(stamps: Record<string, string>): void {
+  try {
+    const entries = Object.entries(stamps).slice(-120);
+    window.localStorage.setItem(DOC_BROWSER_NOTIFIED_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getExpiringDocumentsUnder30Days(
+  docs: CachedDocumentExpiryAlert[],
+  now: Date = new Date(),
+): Array<{
+  doc: CachedDocumentExpiryAlert;
+  status: NonNullable<ReturnType<typeof getDocumentExpiryStatus>>;
+}> {
+  return docs
+    .map((doc) => ({
+      doc,
+      status: getDocumentExpiryStatus(doc.expiryDate, now),
+    }))
+    .filter(
+      (
+        entry,
+      ): entry is {
+        doc: CachedDocumentExpiryAlert;
+        status: NonNullable<ReturnType<typeof getDocumentExpiryStatus>>;
+      } => Boolean(entry.status && entry.status.daysRemaining < 30),
+    )
+    .sort((a, b) => {
+      if (a.doc.isEmergencyPriority !== b.doc.isEmergencyPriority) {
+        return a.doc.isEmergencyPriority ? -1 : 1;
+      }
+      return a.status.daysRemaining - b.status.daysRemaining;
+    });
+}
+
+export function notifyExpiringDocumentsViaBrowser(
+  uid: string,
+  docs: CachedDocumentExpiryAlert[],
+  options?: { force?: boolean; now?: Date },
+): { sentCount: number; candidatesCount: number } {
+  const now = options?.now ?? new Date();
+  const candidates = getExpiringDocumentsUnder30Days(docs, now);
+  if (candidates.length === 0) {
+    return { sentCount: 0, candidatesCount: 0 };
+  }
+  if (
+    !isBrowserNotificationSupported() ||
+    window.Notification.permission !== 'granted' ||
+    (!options?.force && !isBrowserNotificationEnabled())
+  ) {
+    return { sentCount: 0, candidatesCount: candidates.length };
+  }
+
+  const todayIso = getLocalTodayIso(now);
+  const stamps = loadNotifiedDocStamps();
+  const pending = options?.force
+    ? candidates
+    : candidates.filter(({ doc }) => {
+        const key = `${uid || 'default'}::${doc.id}::${doc.expiryDate}`;
+        return stamps[key] !== todayIso;
+      });
+
+  if (pending.length === 0) {
+    return { sentCount: 0, candidatesCount: candidates.length };
+  }
+
+  if (pending.length <= 2) {
+    for (const { doc, status } of pending) {
+      const ownerPart = doc.ownerMember?.trim() || 'Keluarga';
+      const title =
+        status.tier === 'expired'
+          ? `Dokumen Kedaluwarsa: ${doc.name}`
+          : status.daysRemaining === 0
+            ? `Habis Hari Ini: ${doc.name}`
+            : `Masa Berlaku < 30 Hari: ${doc.name}`;
+      const body = `${status.badgeLabel} (${status.formattedDate}) · Milik ${ownerPart}. Segera periksa atau perpanjang di Arsip Dokumen.`;
+      sendBrowserNotification(title, body, {
+        tag: `kas-keluarga-doc-${doc.id}`,
+      });
+    }
+  } else {
+    const topNames = pending
+      .slice(0, 3)
+      .map((p) => `${p.doc.name} (${p.status.daysRemaining < 0 ? 'kedaluwarsa' : `${p.status.daysRemaining} hr`})`)
+      .join(', ');
+    sendBrowserNotification(
+      `${pending.length} Dokumen Penting Perlu Perhatian`,
+      `Masa berlaku < 30 hari / kedaluwarsa: ${topNames}${pending.length > 3 ? `, +${pending.length - 3} lainnya` : ''}.`,
+      { tag: `kas-keluarga-doc-summary-${todayIso}` },
+    );
+  }
+
+  for (const { doc } of pending) {
+    const key = `${uid || 'default'}::${doc.id}::${doc.expiryDate}`;
+    stamps[key] = todayIso;
+  }
+  saveNotifiedDocStamps(stamps);
+
+  return { sentCount: pending.length, candidatesCount: candidates.length };
 }

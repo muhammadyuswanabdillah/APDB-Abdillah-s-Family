@@ -58,7 +58,9 @@ export type ActiveTab =
   | 'reminders'
   | 'budgets'
   | 'goals'
+  | 'streak'
   | 'shopping'
+  | 'mealplan'
   | 'debts'
   | 'assets'
   | 'reports'
@@ -182,6 +184,8 @@ export interface YouTubeItem {
   channel: string;
   urlOrId: string;
   videoId: string;
+  playlistId?: string;
+  channelId?: string;
   category: string;
   isCustom?: boolean;
 }
@@ -257,7 +261,9 @@ export type NotificationKind =
   | 'reminder_due'
   | 'budget_over'
   | 'budget_warn'
-  | 'negative_balance';
+  | 'negative_balance'
+  | 'document_expired'
+  | 'document_expiring';
 
 export interface AppNotification {
   id: string;
@@ -268,6 +274,7 @@ export interface AppNotification {
   amount?: number;
   category?: string;
   reminderId?: string;
+  documentId?: string;
 }
 
 export interface TransferRecord {
@@ -481,6 +488,61 @@ export interface CloudSyncStatusInfo {
   pendingWrites: boolean;
   fromCache: boolean;
 }
+
+export interface NoSpendSettings {
+  dailyCapAmount: number; // 0 = murni No-Spend Day
+  excludedCategories: string[];
+  manualPledgedDates: string[]; // YYYY-MM-DD
+  selectedGoalId: string;
+}
+
+export type DayStreakStatus = 'no_spend' | 'under_cap' | 'over_cap' | 'future';
+
+export interface DayStreakEntry {
+  dateStr: string;
+  dayNumber: number;
+  dayLabel: string;
+  impulsiveSpent: number;
+  essentialSpent: number;
+  status: DayStreakStatus;
+  pledged: boolean;
+}
+
+export interface AchievementBadgeItem {
+  id: string;
+  title: string;
+  description: string;
+  tier: 'perunggu' | 'perak' | 'emas';
+  unlocked: boolean;
+  progressLabel: string;
+}
+
+export type MealDayKey =
+  | 'senin'
+  | 'selasa'
+  | 'rabu'
+  | 'kamis'
+  | 'jumat'
+  | 'sabtu'
+  | 'minggu';
+
+export type MealSlotKey = 'sarapan' | 'siang' | 'malam';
+
+export interface MealIngredientItem {
+  id: string;
+  name: string;
+  qtyLabel: string;
+  estimatedPrice: number;
+}
+
+export interface PlannedMealItem {
+  dishName: string;
+  notes: string;
+  ingredients: MealIngredientItem[];
+}
+
+export type WeeklyMealGrid = Record<MealDayKey, Record<MealSlotKey, PlannedMealItem | null>>;
+
 
 
 

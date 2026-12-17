@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { collection, doc, limit, onSnapshot, query, where } from 'firebase/firestore';
 import {
@@ -17,6 +17,7 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
+  Flame,
   FolderLock,
   GitBranch,
   HandCoins,
@@ -39,9 +40,12 @@ import {
   Scale,
   ShieldCheck,
   ShoppingBag,
+  SkipBack,
+  SkipForward,
   Square,
   Target,
   Users,
+  UtensilsCrossed,
   Wallet,
   X,
 } from 'lucide-react';
@@ -136,8 +140,11 @@ import { AmbientSoundEngine } from './lib/mediaEngine';
 import { loadEqualizerSettings, saveEqualizerSettings } from './lib/audioEqualizer';
 import {
   buildLiveNotifications,
+  CachedDocumentExpiryAlert,
   getDismissedNotificationIds,
   isBrowserNotificationEnabled,
+  loadCachedDocumentExpiryAlerts,
+  notifyExpiringDocumentsViaBrowser,
   saveDismissedNotificationIds,
   sendBrowserNotification,
   setBrowserNotificationEnabled,
@@ -241,6 +248,15 @@ import {
 } from './lib/monthlyClosingStorage';
 import { markReimburseTagSettled } from './lib/txSpecialFlags';
 import {
+  buildAutoBillRemindersWaText,
+  buildDailyExpenseWaText,
+  fetchWaWebStatus,
+  getSavedMessagingPrefs,
+  getWaAutoDispatchLog,
+  saveWaAutoDispatchLog,
+  sendWaWebMessage,
+} from './lib/messagingHelper';
+import {
   ActiveTab,
   AppBrandingConfig,
   AudioEqualizerSettings,
@@ -287,7 +303,12 @@ import { ShoppingWishlistView } from './components/ShoppingWishlistView';
 import { DebtsView } from './components/DebtsView';
 import { AssetsNetWorthView } from './components/AssetsNetWorthView';
 import { ZakatThrView } from './components/ZakatThrView';
-import { ActiveAudioState, MediaView } from './components/MediaView';
+import {
+  ActiveAudioState,
+  DeviceMediaBackgroundState,
+  DeviceMediaController,
+  MediaView,
+} from './components/MediaView';
 import { GuideView } from './components/GuideView';
 import { ChangelogView } from './components/ChangelogView';
 import { TransactionModal, TransactionPrefill } from './components/TransactionModal';
@@ -304,6 +325,15 @@ import {
   MonthlyPdfReportModal,
   MonthlyReportPrintSheet,
 } from './components/MonthlyPdfReportModal';
+import { StreakHematView } from './components/StreakHematView';
+import { MealPlannerView } from './components/MealPlannerView';
+import { FinanceWrappedModal } from './components/FinanceWrappedModal';
+import {
+  mainPageReducedMotionVariants,
+  mainPageTransitionVariants,
+  NAV_INDICATOR_SPRING,
+  PAGE_TRANSITION_SPRING,
+} from './lib/motionPresets';
 
 interface NavItemConfig {
   id: ActiveTab;
@@ -321,8 +351,10 @@ const NAV_ITEMS: NavItemConfig[] = [
   { id: 'reminders', label: 'Pengingat', mobileLabel: 'Tagihan', group: 'finance', icon: BellRing },
   { id: 'budgets', label: 'Anggaran', mobileLabel: 'Budget', group: 'finance', icon: PieChart },
   { id: 'shopping', label: 'Belanja & Wishlist', mobileLabel: 'Belanja', group: 'finance', icon: ShoppingBag },
+  { id: 'mealplan', label: 'Menu & Dapur', mobileLabel: 'Dapur', group: 'finance', icon: UtensilsCrossed },
   { id: 'debts', label: 'Hutang & Piutang', mobileLabel: 'Hutang', group: 'finance', icon: HandCoins },
   { id: 'assets', label: 'Aset & Kekayaan', mobileLabel: 'Aset', group: 'finance', icon: Scale },
+  { id: 'streak', label: 'Streak Hemat', mobileLabel: 'Streak', group: 'finance', icon: Flame },
   { id: 'reports', label: 'Tren & PDF', mobileLabel: 'Laporan', group: 'finance', icon: BarChart3 },
   { id: 'zakat', label: 'Zakat & THR', mobileLabel: 'Zakat', group: 'finance', icon: Calculator },
   { id: 'sheets', label: 'Google Sheets', mobileLabel: 'Sheets', group: 'finance', icon: FileSpreadsheet },
@@ -346,6 +378,8 @@ const TOPNAV_PRIMARY_TABS: ActiveTab[] = [
 ];
 const TOPNAV_MORE_TABS: ActiveTab[] = [
   'shopping',
+  'mealplan',
+  'streak',
   'debts',
   'assets',
   'zakat',
@@ -362,6 +396,7 @@ const TABS_WITHOUT_MONTH_FILTER: ActiveTab[] = [
   'goals',
   'reminders',
   'shopping',
+  'mealplan',
   'debts',
   'assets',
   'zakat',
@@ -389,7 +424,34 @@ function FinanceWorkspace() {
   const [appearanceInitialSection, setAppearanceInitialSection] =
     useState<AppearanceSectionTab>('appearance');
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const [{ tab: activeTab, direction: tabDirection }, setTabState] = useState<{
+    tab: ActiveTab;
+    direction: 1 | -1;
+  }>({ tab: 'overview', direction: 1 });
+  const activeTabRef = useRef<ActiveTab>('overview');
+  activeTabRef.current = activeTab;
+
+  const setActiveTab = useCallback(
+    (nextTab: ActiveTab) => {
+      setTabState((prev) => {
+        if (prev.tab === nextTab) return prev;
+        const prevIdx = NAV_ITEMS.findIndex((item) => item.id === prev.tab);
+        const nextIdx = NAV_ITEMS.findIndex((item) => item.id === nextTab);
+        const direction: 1 | -1 =
+          prevIdx === -1 || nextIdx === -1 || nextIdx >= prevIdx ? 1 : -1;
+        return { tab: nextTab, direction };
+      });
+      if (typeof window !== 'undefined' && window.scrollY > 40) {
+        window.scrollTo({
+          top: 0,
+          behavior: shouldReduceMotion ? 'auto' : 'smooth',
+        });
+      }
+    },
+    [shouldReduceMotion],
+  );
+  const [mediaVisible, setMediaVisible] = useState(false);
   const [reminderInitialSubTab, setReminderInitialSubTab] = useState<ReminderSubTab>('list');
   const [goalInitialViewMode, setGoalInitialViewMode] = useState<'goals' | 'sinking' | 'simulators'>('goals');
   const [goalInitialSimKind, setGoalInitialSimKind] = useState<'education' | 'emergency' | 'retirement' | 'loan'>('education');
@@ -416,6 +478,7 @@ function FinanceWorkspace() {
     isBrowserNotificationEnabled(),
   );
   const notifiedBrowserIdsRef = useRef<Set<string>>(new Set());
+  const [cachedDocAlerts, setCachedDocAlerts] = useState<CachedDocumentExpiryAlert[]>([]);
 
   // Persistent Media Player state (Music, Radio & YouTube)
   const [customTracks, setCustomTracks] = useState<MusicTrack[]>(() => getCustomMusicTracks());
@@ -465,6 +528,21 @@ function FinanceWorkspace() {
   const [sleepTimerFinishedNotice, setSleepTimerFinishedNotice] = useState(false);
   const [sleepStopSignal, setSleepStopSignal] = useState(0);
   const stopAudioRef = useRef<() => void>(() => {});
+  const [hasMountedMedia, setHasMountedMedia] = useState(() => activeTab === 'media');
+  const [deviceMediaState, setDeviceMediaState] = useState<DeviceMediaBackgroundState>({
+    isPlaying: false,
+    activeTitle: null,
+    activeKind: null,
+    count: 0,
+  });
+  const [deviceMediaHasSession, setDeviceMediaHasSession] = useState(false);
+  const deviceMediaCtrlRef = useRef<DeviceMediaController | null>(null);
+  const handleRegisterDeviceMediaController = useCallback(
+    (ctrl: DeviceMediaController | null) => {
+      deviceMediaCtrlRef.current = ctrl;
+    },
+    [],
+  );
 
   // Modals
   const [txModalOpen, setTxModalOpen] = useState(false);
@@ -502,6 +580,9 @@ function FinanceWorkspace() {
   const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
   const [autoPostNotice, setAutoPostNotice] = useState<{ count: number; titles: string[] } | null>(null);
   const autoPostedSessionRef = useRef<Set<string>>(new Set());
+  const [wrappedModalOpen, setWrappedModalOpen] = useState(false);
+  const [waAutoNotice, setWaAutoNotice] = useState<string | null>(null);
+  const waAutoDispatchBusyRef = useRef(false);
   const [goldPricePerGram, setGoldPricePerGram] = useState<number>(1_550_000);
   const [purchasingShoppingId, setPurchasingShoppingId] = useState<string | null>(null);
   const [pdfReportModalOpen, setPdfReportModalOpen] = useState(false);
@@ -628,6 +709,31 @@ function FinanceWorkspace() {
     saveEqualizerSettings(eqSettings);
     ambientEngineRef.current?.setEqualizer(eqSettings);
   }, [eqSettings]);
+
+  useEffect(() => {
+    if (activeTab === 'media') {
+      setHasMountedMedia(true);
+      const timer = window.setTimeout(
+        () => {
+          if (activeTabRef.current === 'media') {
+            setMediaVisible(true);
+          }
+        },
+        shouldReduceMotion ? 0 : 170,
+      );
+      return () => window.clearTimeout(timer);
+    }
+    setMediaVisible(false);
+    return undefined;
+  }, [activeTab, shouldReduceMotion]);
+
+  useEffect(() => {
+    if (deviceMediaState.isPlaying) {
+      setDeviceMediaHasSession(true);
+    } else if (deviceMediaState.count === 0) {
+      setDeviceMediaHasSession(false);
+    }
+  }, [deviceMediaState.isPlaying, deviceMediaState.count]);
 
   // Global Sleep Timer countdown — stops Music, Radio, and Device Player automatically on expiry
   useEffect(() => {
@@ -1399,6 +1505,14 @@ function FinanceWorkspace() {
     };
   }, [authReady, uid]);
 
+  useEffect(() => {
+    if (!uid) {
+      setCachedDocAlerts([]);
+      return;
+    }
+    setCachedDocAlerts(loadCachedDocumentExpiryAlerts(uid));
+  }, [uid]);
+
   const monthTransactions = useMemo(
     () => transactions.filter((t) => t.transactionDate.startsWith(monthKey)),
     [transactions, monthKey],
@@ -1411,8 +1525,9 @@ function FinanceWorkspace() {
         budgets,
         transactions,
         fundingSources,
+        expiringDocuments: cachedDocAlerts,
       }),
-    [reminders, budgets, transactions, fundingSources],
+    [reminders, budgets, transactions, fundingSources, cachedDocAlerts],
   );
 
   const activeNotifications = useMemo(
@@ -1454,13 +1569,20 @@ function FinanceWorkspace() {
   useEffect(() => {
     if (!uid || !browserNotifEnabled || dataLoading) return;
     const firstUnnotified = activeNotifications.find(
-      (n) => n.severity === 'urgent' && !notifiedBrowserIdsRef.current.has(n.id),
+      (n) =>
+        n.severity === 'urgent' &&
+        n.kind !== 'document_expired' &&
+        n.kind !== 'document_expiring' &&
+        !notifiedBrowserIdsRef.current.has(n.id),
     );
     if (firstUnnotified) {
       notifiedBrowserIdsRef.current.add(firstUnnotified.id);
       sendBrowserNotification(firstUnnotified.title, firstUnnotified.message);
     }
-  }, [uid, browserNotifEnabled, dataLoading, activeNotifications]);
+    if (cachedDocAlerts.length > 0) {
+      notifyExpiringDocumentsViaBrowser(uid, cachedDocAlerts);
+    }
+  }, [uid, browserNotifEnabled, dataLoading, activeNotifications, cachedDocAlerts]);
 
   // Idle Auto-Lock Timer when PIN is active
   useEffect(() => {
@@ -1585,6 +1707,108 @@ function FinanceWorkspace() {
         setRecurringRules(previousRules);
       });
   }, [authReady, uid, dataLoading, isAppLocked, recurringRules, fundingSources]);
+
+  // Background WhatsApp Web Auto-Dispatch Scheduler (Daily Expense Summary & Due Bill/Document Alerts)
+  useEffect(() => {
+    if (!authReady || !uid || dataLoading || isAppLocked) return;
+
+    const runScheduler = async () => {
+      if (waAutoDispatchBusyRef.current) return;
+      const prefs = getSavedMessagingPrefs(uid);
+      const needsDaily = Boolean(prefs.waAutoDailyExpense);
+      const needsBills = Boolean(prefs.waAutoBillReminders);
+      if (!needsDaily && !needsBills) return;
+      if (!prefs.waUseSelfChat && !prefs.defaultWaPhone.trim()) return;
+
+      const todayStr = getTodayDateString();
+      const nowHour = new Date().getHours();
+      const dispatchLog = getWaAutoDispatchLog(uid);
+
+      const shouldSendDaily =
+        needsDaily &&
+        dispatchLog.lastDailyExpenseDate !== todayStr &&
+        (prefs.waDailyReportHour < 0 || nowHour >= prefs.waDailyReportHour);
+
+      const billPayload = buildAutoBillRemindersWaText({
+        familyName: profile?.familyName || branding.appName,
+        dateStr: todayStr,
+        notifications: liveNotifications,
+      });
+
+      const shouldSendBills =
+        needsBills &&
+        billPayload.actionableCount > 0 &&
+        (dispatchLog.lastBillReminderDate !== todayStr ||
+          dispatchLog.lastBillReminderSignature !== billPayload.signature);
+
+      if (!shouldSendDaily && !shouldSendBills) return;
+
+      waAutoDispatchBusyRef.current = true;
+      try {
+        const status = await fetchWaWebStatus();
+        if (status.status !== 'connected') return;
+
+        const nextLog = { ...dispatchLog };
+        const sentLabels: string[] = [];
+
+        if (shouldSendDaily) {
+          const dailyText = buildDailyExpenseWaText({
+            familyName: profile?.familyName || branding.appName,
+            dateStr: todayStr,
+            transactions,
+            budgets,
+          });
+          await sendWaWebMessage({
+            phone: prefs.defaultWaPhone,
+            useSelf: prefs.waUseSelfChat,
+            text: dailyText,
+          });
+          nextLog.lastDailyExpenseDate = todayStr;
+          nextLog.lastDailyExpenseSentAt = Date.now();
+          sentLabels.push('Ringkasan Pengeluaran Harian');
+        }
+
+        if (shouldSendBills) {
+          await sendWaWebMessage({
+            phone: prefs.defaultWaPhone,
+            useSelf: prefs.waUseSelfChat,
+            text: billPayload.text,
+          });
+          nextLog.lastBillReminderDate = todayStr;
+          nextLog.lastBillReminderSignature = billPayload.signature;
+          nextLog.lastBillReminderSentAt = Date.now();
+          sentLabels.push('Pengingat Tagihan & Dokumen');
+        }
+
+        if (sentLabels.length > 0) {
+          saveWaAutoDispatchLog(uid, nextLog);
+          setWaAutoNotice(
+            `Laporan WhatsApp Web otomatis terkirim: ${sentLabels.join(' & ')}.`,
+          );
+        }
+      } catch {
+        // Silent retry on next interval so transient network hiccups do not disrupt workflow
+      } finally {
+        waAutoDispatchBusyRef.current = false;
+      }
+    };
+
+    void runScheduler();
+    const timer = window.setInterval(() => {
+      void runScheduler();
+    }, 300_000);
+    return () => window.clearInterval(timer);
+  }, [
+    authReady,
+    uid,
+    dataLoading,
+    isAppLocked,
+    profile?.familyName,
+    branding.appName,
+    transactions,
+    budgets,
+    liveNotifications,
+  ]);
 
   if (!authReady) {
     return (
@@ -1870,15 +2094,20 @@ function FinanceWorkspace() {
   }
 
   function handleAddYoutubeItem(item: YouTubeItem) {
-    const next = [item, ...customYoutubeItems];
-    setCustomYoutubeItems(next);
-    saveCustomYouTubeItems(next);
+    setCustomYoutubeItems((prev) => {
+      const deduped = prev.filter((y) => y.videoId !== item.videoId);
+      const next = [item, ...deduped];
+      saveCustomYouTubeItems(next);
+      return next;
+    });
   }
 
   function handleDeleteYoutubeItem(id: string) {
-    const next = customYoutubeItems.filter((y) => y.id !== id);
-    setCustomYoutubeItems(next);
-    saveCustomYouTubeItems(next);
+    setCustomYoutubeItems((prev) => {
+      const next = prev.filter((y) => y.id !== id);
+      saveCustomYouTubeItems(next);
+      return next;
+    });
   }
 
   function openAppearance(section: AppearanceSectionTab = 'appearance') {
@@ -3263,12 +3492,21 @@ function FinanceWorkspace() {
   const mobilePrimaryNavItems = NAV_ITEMS.filter((i) => MOBILE_PRIMARY_TABS.includes(i.id));
   const isMobileMoreTabActive = !MOBILE_PRIMARY_TABS.includes(activeTab);
 
+  const anyMediaPlaying = audioState.isPlaying || deviceMediaState.isPlaying;
+  const isStreamMiniMode = Boolean(audioState.sourceKind);
+  const isDeviceMiniMode =
+    !isStreamMiniMode &&
+    (deviceMediaState.isPlaying || (deviceMediaHasSession && Boolean(deviceMediaState.activeTitle)));
   const showFloatingMiniPlayer =
-    Boolean(audioState.sourceKind) && activeTab !== 'media';
-  const miniPlayerTitle =
-    audioState.sourceKind === 'music'
+    activeTab !== 'media' && (isStreamMiniMode || isDeviceMiniMode);
+  const miniPlayerTitle = isStreamMiniMode
+    ? audioState.sourceKind === 'music'
       ? audioState.track?.title
-      : audioState.station?.name;
+      : audioState.station?.name
+    : deviceMediaState.activeTitle;
+  const miniPlayerIsPlaying = isStreamMiniMode
+    ? audioState.isPlaying
+    : deviceMediaState.isPlaying;
 
   return (
     <div className="min-h-screen bg-canvas text-ink flex">
@@ -3309,7 +3547,7 @@ function FinanceWorkspace() {
                     {active && (
                       <motion.span
                         layoutId="desktopNavIndicator"
-                        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                        transition={NAV_INDICATOR_SPRING}
                         className="absolute inset-0 bg-brand-soft rounded-lg -z-10"
                       />
                     )}
@@ -3348,7 +3586,7 @@ function FinanceWorkspace() {
                     {active && (
                       <motion.span
                         layoutId="desktopNavIndicator"
-                        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                        transition={NAV_INDICATOR_SPRING}
                         className="absolute inset-0 bg-brand-soft rounded-lg -z-10"
                       />
                     )}
@@ -3358,7 +3596,7 @@ function FinanceWorkspace() {
                       />
                       <span>{item.label}</span>
                     </span>
-                    {item.id === 'media' && audioState.isPlaying && (
+                    {item.id === 'media' && anyMediaPlaying && (
                       <span className="text-[11px] font-medium text-brand-ink">Aktif</span>
                     )}
                     {item.id === 'changelog' && hasPendingGithubUpdate && (
@@ -3630,7 +3868,7 @@ function FinanceWorkspace() {
                       {active && (
                         <motion.span
                           layoutId="horizontalNavIndicator"
-                          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                          transition={NAV_INDICATOR_SPRING}
                           className="absolute bottom-0 inset-x-2 h-0.5 bg-brand rounded-full"
                         />
                       )}
@@ -3672,7 +3910,7 @@ function FinanceWorkspace() {
                   {activeTopNavMoreItem && (
                     <motion.span
                       layoutId="horizontalNavIndicator"
-                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                      transition={NAV_INDICATOR_SPRING}
                       className="absolute bottom-0 inset-x-2 h-0.5 bg-brand rounded-full"
                     />
                   )}
@@ -3695,6 +3933,8 @@ function FinanceWorkspace() {
                         .filter(
                           (i) =>
                             i.id === 'shopping' ||
+                            i.id === 'mealplan' ||
+                            i.id === 'streak' ||
                             i.id === 'debts' ||
                             i.id === 'assets' ||
                             i.id === 'zakat' ||
@@ -3753,7 +3993,7 @@ function FinanceWorkspace() {
                                 <span>{item.label}</span>
                               </span>
                               <span className="flex items-center gap-1.5">
-                                {item.id === 'media' && audioState.isPlaying && (
+                                {item.id === 'media' && anyMediaPlaying && (
                                   <span className="text-[11px] font-medium text-brand-ink">Aktif</span>
                                 )}
                                 {item.id === 'changelog' && hasPendingGithubUpdate && (
@@ -3798,7 +4038,7 @@ function FinanceWorkspace() {
         </nav>
 
         <main
-          className={`flex-1 max-w-7xl w-full mx-auto px-3 sm:px-8 pb-24 md:pb-8 ${
+          className={`flex-1 max-w-7xl w-full mx-auto px-3 sm:px-8 pb-24 md:pb-8 overflow-x-clip ${
             layout === 'compact' ? 'py-4 sm:py-5' : 'py-4 sm:py-8'
           }`}
         >
@@ -3836,6 +4076,34 @@ function FinanceWorkspace() {
               </div>
             </div>
           )}
+          {waAutoNotice && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/60 rounded-xl px-4 py-3 text-xs print:hidden">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <MessageCircle className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                <p className="text-teal-950 dark:text-teal-100 font-medium">{waAutoNotice}</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigateToTab('collab');
+                    setWaAutoNotice(null);
+                  }}
+                  className="px-2.5 py-1.5 font-semibold text-teal-800 dark:text-teal-200 hover:underline"
+                >
+                  Pengaturan WA
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWaAutoNotice(null)}
+                  className="p-1 text-teal-700 dark:text-teal-300 hover:opacity-75"
+                  aria-label="Tutup pemberitahuan WhatsApp otomatis"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
           {!TABS_WITHOUT_MONTH_FILTER.includes(activeTab) && (
             <div className="sm:hidden mb-4 flex items-center justify-between bg-surface border border-line rounded-xl p-1 print:hidden">
               <button
@@ -3860,14 +4128,27 @@ function FinanceWorkspace() {
             </div>
           )}
 
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={`${activeTab}-${layout}`}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            >
+          <AnimatePresence
+            mode="wait"
+            initial={false}
+            custom={tabDirection}
+            onExitComplete={() => {
+              if (activeTabRef.current === 'media') {
+                setMediaVisible(true);
+              }
+            }}
+          >
+            {activeTab !== 'media' && (
+              <motion.div
+                key={activeTab}
+                custom={tabDirection}
+                variants={
+                  shouldReduceMotion ? mainPageReducedMotionVariants : mainPageTransitionVariants
+                }
+                initial="enter"
+                animate="center"
+                exit="exit"
+              >
               {activeTab === 'overview' && (
                 <OverviewView
                   layout={layout}
@@ -3910,6 +4191,7 @@ function FinanceWorkspace() {
                   onOpenImportMarketplace={() => handleOpenImportModal('marketplace')}
                   onOpenAllMenus={() => setMobileMoreOpen(true)}
                   onOpenMonthlyPdfReport={openMonthlyPdfReport}
+                  onOpenWrapped={() => setWrappedModalOpen(true)}
                   onApplyBudgetSuggestion={handleSaveBudget}
                 />
               )}
@@ -4046,6 +4328,37 @@ function FinanceWorkspace() {
                   onSaveStaplePrice={handleSaveStaplePrice}
                   onDeleteStaplePrice={handleDeleteStaplePrice}
                   onOpenMarketplaceImport={() => handleOpenImportModal('marketplace')}
+                  onOpenMealPlanner={() => navigateToTab('mealplan')}
+                />
+              )}
+
+              {activeTab === 'mealplan' && uid && (
+                <MealPlannerView
+                  uid={uid}
+                  monthKey={monthKey}
+                  budgets={budgets}
+                  monthTransactions={monthTransactions}
+                  shoppingItems={shoppingItems}
+                  onSaveShoppingItem={handleSaveShoppingItem}
+                  onNavigateTab={navigateToTab}
+                  audioState={audioState}
+                  musicTracks={allMusicTracks}
+                  radioStations={allRadioStations}
+                  onToggleTrack={(track) => {
+                    if (audioState.sourceKind === 'music' && audioState.track?.id === track.id) {
+                      handleTogglePlayPause();
+                    } else {
+                      handlePlayTrack(track);
+                    }
+                  }}
+                  onToggleStation={(station) => {
+                    if (audioState.sourceKind === 'radio' && audioState.station?.id === station.id) {
+                      handleTogglePlayPause();
+                    } else {
+                      handlePlayStation(station);
+                    }
+                  }}
+                  onStopAudio={handleStopAudio}
                 />
               )}
 
@@ -4103,7 +4416,23 @@ function FinanceWorkspace() {
                   onReopenMonth={handleReopenMonth}
                   onNavigateTab={navigateToTab}
                   onOpenMonthlyPdfReport={openMonthlyPdfReport}
+                  onOpenWrapped={() => setWrappedModalOpen(true)}
                   onApplyBudgetSuggestion={handleSaveBudget}
+                />
+              )}
+
+              {activeTab === 'streak' && uid && (
+                <StreakHematView
+                  uid={uid}
+                  monthKey={monthKey}
+                  familyName={profile?.familyName || branding.appName}
+                  transactions={transactions}
+                  goals={goals}
+                  reminders={reminders}
+                  expenseCategories={effectiveCategories.expenseCategories}
+                  onRecordGoalContribution={handleRecordGoalContribution}
+                  onNavigateTab={navigateToTab}
+                  onOpenWrapped={() => setWrappedModalOpen(true)}
                 />
               )}
 
@@ -4131,9 +4460,13 @@ function FinanceWorkspace() {
 
               {activeTab === 'documents' && user && (
                 <DocumentVaultView
+                  uid={uid || undefined}
                   displayName={profile?.displayName || user.displayName || 'Anggota Keluarga'}
                   familyMembers={collabSettings.members.map((m) => m.name)}
                   privacyMasked={privacyMasked}
+                  browserNotifEnabled={browserNotifEnabled}
+                  onToggleBrowserNotif={handleToggleBrowserNotif}
+                  onDocumentAlertsSynced={setCachedDocAlerts}
                 />
               )}
 
@@ -4157,6 +4490,7 @@ function FinanceWorkspace() {
                   chatRooms={chatRooms}
                   selectedChatRoomId={selectedChatRoomId}
                   onSelectChatRoom={setSelectedChatRoomId}
+                  liveNotifications={liveNotifications}
                   cloudSyncNeedsRulesDeploy={cloudSyncNeedsRulesDeploy}
                   onUpdateCollabSettings={handleUpdateCollabSettings}
                   onUpdateFamilyName={handleUpdateFamilyName}
@@ -4182,51 +4516,6 @@ function FinanceWorkspace() {
                 />
               )}
 
-              {activeTab === 'media' && (
-                <MediaView
-                  audioState={audioState}
-                  musicTracks={allMusicTracks}
-                  radioStations={allRadioStations}
-                  youtubeItems={allYoutubeItems}
-                  activeYoutubeId={activeYoutubeId}
-                  eqSettings={eqSettings}
-                  onChangeEqSettings={setEqSettings}
-                  getAmbientFrequencyData={(target) =>
-                    ambientEngineRef.current?.getFrequencyData(target) ?? false
-                  }
-                  sleepTimer={{
-                    activeDurationMin: sleepTimerDurationMin,
-                    remainingSec: sleepTimerRemainingSec,
-                    isActive: sleepTimerEndAt !== null,
-                    finishedNotice: sleepTimerFinishedNotice,
-                    stopSignal: sleepStopSignal,
-                  }}
-                  onStartSleepTimer={handleStartSleepTimer}
-                  onExtendSleepTimer={handleExtendSleepTimer}
-                  onCancelSleepTimer={handleCancelSleepTimer}
-                  onDismissSleepFinished={() => setSleepTimerFinishedNotice(false)}
-                  onPlayTrack={handlePlayTrack}
-                  onPlayStation={handlePlayStation}
-                  onTogglePlayPause={handleTogglePlayPause}
-                  onStopAudio={handleStopAudio}
-                  onNextTrack={handleNextTrack}
-                  onPrevTrack={handlePrevTrack}
-                  onChangeVolume={(vol) =>
-                    setAudioState((prev) => ({ ...prev, volume: vol, muted: vol === 0 }))
-                  }
-                  onToggleMute={() =>
-                    setAudioState((prev) => ({ ...prev, muted: !prev.muted }))
-                  }
-                  onAddMusicTrack={handleAddMusicTrack}
-                  onDeleteMusicTrack={handleDeleteMusicTrack}
-                  onAddRadioStation={handleAddRadioStation}
-                  onDeleteRadioStation={handleDeleteRadioStation}
-                  onSelectYoutube={setActiveYoutubeId}
-                  onAddYoutubeItem={handleAddYoutubeItem}
-                  onDeleteYoutubeItem={handleDeleteYoutubeItem}
-                />
-              )}
-
               {activeTab === 'guide' && (
                 <GuideView onNavigateTab={navigateToTab} />
               )}
@@ -4242,12 +4531,79 @@ function FinanceWorkspace() {
                   onMarkGithubSynced={handleMarkGithubSynced}
                 />
               )}
-            </motion.div>
+              </motion.div>
+            )}
           </AnimatePresence>
+
+          {/* Keep MediaView persistently mounted once opened so songs & device playlists keep playing across menu switches */}
+          {hasMountedMedia && (
+            <motion.div
+              initial={false}
+              animate={
+                mediaVisible && activeTab === 'media'
+                  ? { opacity: 1, x: 0, y: 0, scale: 1 }
+                  : shouldReduceMotion
+                    ? { opacity: 0, x: 0, y: 0, scale: 1 }
+                    : { opacity: 0, x: tabDirection * 20, y: 6, scale: 0.994 }
+              }
+              transition={shouldReduceMotion ? { duration: 0.1 } : PAGE_TRANSITION_SPRING}
+              className={
+                mediaVisible && activeTab === 'media'
+                  ? 'block'
+                  : 'h-0 overflow-hidden pointer-events-none select-none'
+              }
+              aria-hidden={!(mediaVisible && activeTab === 'media')}
+            >
+              <MediaView
+                audioState={audioState}
+                musicTracks={allMusicTracks}
+                radioStations={allRadioStations}
+                youtubeItems={allYoutubeItems}
+                activeYoutubeId={activeYoutubeId}
+                eqSettings={eqSettings}
+                onChangeEqSettings={setEqSettings}
+                getAmbientFrequencyData={(target) =>
+                  ambientEngineRef.current?.getFrequencyData(target) ?? false
+                }
+                sleepTimer={{
+                  activeDurationMin: sleepTimerDurationMin,
+                  remainingSec: sleepTimerRemainingSec,
+                  isActive: sleepTimerEndAt !== null,
+                  finishedNotice: sleepTimerFinishedNotice,
+                  stopSignal: sleepStopSignal,
+                }}
+                onStartSleepTimer={handleStartSleepTimer}
+                onExtendSleepTimer={handleExtendSleepTimer}
+                onCancelSleepTimer={handleCancelSleepTimer}
+                onDismissSleepFinished={() => setSleepTimerFinishedNotice(false)}
+                onPlayTrack={handlePlayTrack}
+                onPlayStation={handlePlayStation}
+                onTogglePlayPause={handleTogglePlayPause}
+                onStopAudio={handleStopAudio}
+                onNextTrack={handleNextTrack}
+                onPrevTrack={handlePrevTrack}
+                onChangeVolume={(vol) =>
+                  setAudioState((prev) => ({ ...prev, volume: vol, muted: vol === 0 }))
+                }
+                onToggleMute={() =>
+                  setAudioState((prev) => ({ ...prev, muted: !prev.muted }))
+                }
+                onAddMusicTrack={handleAddMusicTrack}
+                onDeleteMusicTrack={handleDeleteMusicTrack}
+                onAddRadioStation={handleAddRadioStation}
+                onDeleteRadioStation={handleDeleteRadioStation}
+                onSelectYoutube={setActiveYoutubeId}
+                onAddYoutubeItem={handleAddYoutubeItem}
+                onDeleteYoutubeItem={handleDeleteYoutubeItem}
+                onDeviceMediaStateChange={setDeviceMediaState}
+                onRegisterDeviceMediaController={handleRegisterDeviceMediaController}
+              />
+            </motion.div>
+          )}
         </main>
       </div>
 
-      {/* Persistent Compact Mini-Player when Musik/Radio is playing outside Media tab */}
+      {/* Persistent Compact Mini-Player when Musik/Radio/Perangkat is playing outside Media tab */}
       <AnimatePresence>
         {showFloatingMiniPlayer && (
           <motion.div
@@ -4255,7 +4611,7 @@ function FinanceWorkspace() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 12 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed bottom-18 md:bottom-5 right-3 left-3 md:left-auto md:w-80 z-30 bg-surface border border-line rounded-xl px-3.5 py-2.5 shadow-lg flex items-center justify-between gap-2.5 print:hidden"
+            className="fixed bottom-18 md:bottom-5 right-3 left-3 md:left-auto md:w-96 z-30 bg-surface border border-line rounded-xl px-3.5 py-2.5 shadow-lg flex items-center justify-between gap-2.5 print:hidden"
           >
             <button
               type="button"
@@ -4263,10 +4619,10 @@ function FinanceWorkspace() {
               className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
             >
               <span className="w-8 h-8 rounded-lg bg-brand-soft text-brand flex items-center justify-center shrink-0">
-                {audioState.sourceKind === 'radio' ? (
+                {isStreamMiniMode && audioState.sourceKind === 'radio' ? (
                   <Radio className="w-4 h-4" />
                 ) : (
-                  <Disc3 className={`w-4 h-4 ${audioState.isPlaying ? 'animate-spin' : ''}`} />
+                  <Disc3 className={`w-4 h-4 ${miniPlayerIsPlaying ? 'animate-spin' : ''}`} />
                 )}
               </span>
               <span className="min-w-0">
@@ -4274,10 +4630,12 @@ function FinanceWorkspace() {
                   {miniPlayerTitle || 'Audio Aktif'}
                 </span>
                 <span className="block text-[11px] text-ink-subtle truncate tabular-nums">
-                  {audioState.buffering
+                  {isStreamMiniMode && audioState.buffering
                     ? 'Menghubungkan...'
-                    : audioState.isPlaying
-                      ? 'Sedang diputar'
+                    : miniPlayerIsPlaying
+                      ? isDeviceMiniMode
+                        ? 'Sedang diputar (Perangkat)'
+                        : 'Sedang diputar'
                       : 'Dijeda'}
                   {sleepTimerEndAt !== null && sleepTimerRemainingSec > 0
                     ? ` · Tidur ${String(Math.floor(sleepTimerRemainingSec / 60)).padStart(2, '0')}:${String(sleepTimerRemainingSec % 60).padStart(2, '0')}`
@@ -4287,22 +4645,57 @@ function FinanceWorkspace() {
             </button>
 
             <div className="flex items-center gap-1 shrink-0">
+              {(isDeviceMiniMode || audioState.sourceKind === 'music') && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    isDeviceMiniMode ? deviceMediaCtrlRef.current?.prev() : handlePrevTrack()
+                  }
+                  className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-surface-hover transition-colors"
+                  aria-label="Lagu sebelumnya"
+                >
+                  <SkipBack className="w-3.5 h-3.5" />
+                </button>
+              )}
               <button
                 type="button"
-                onClick={handleTogglePlayPause}
+                onClick={() =>
+                  isDeviceMiniMode
+                    ? deviceMediaCtrlRef.current?.togglePlayPause()
+                    : handleTogglePlayPause()
+                }
                 className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg bg-brand text-white hover:bg-brand-hover transition-colors"
-                aria-label={audioState.isPlaying ? 'Jeda audio' : 'Putar audio'}
+                aria-label={miniPlayerIsPlaying ? 'Jeda audio' : 'Putar audio'}
               >
-                {audioState.isPlaying ? (
+                {miniPlayerIsPlaying ? (
                   <Pause className="w-3.5 h-3.5" />
                 ) : (
                   <Play className="w-3.5 h-3.5" />
                 )}
               </button>
+              {(isDeviceMiniMode || audioState.sourceKind === 'music') && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    isDeviceMiniMode ? deviceMediaCtrlRef.current?.next() : handleNextTrack()
+                  }
+                  className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-surface-hover transition-colors"
+                  aria-label="Lagu berikutnya"
+                >
+                  <SkipForward className="w-3.5 h-3.5" />
+                </button>
+              )}
               <button
                 type="button"
-                onClick={handleStopAudio}
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-ink-subtle hover:text-red-600 dark:hover:text-red-400 transition-colors"
+                onClick={() => {
+                  if (isDeviceMiniMode) {
+                    deviceMediaCtrlRef.current?.stop();
+                    setDeviceMediaHasSession(false);
+                  } else {
+                    handleStopAudio();
+                  }
+                }}
+                className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-ink-subtle hover:text-red-600 dark:hover:text-red-400 transition-colors"
                 aria-label="Hentikan pemutaran"
               >
                 <Square className="w-3.5 h-3.5" />
@@ -4332,7 +4725,7 @@ function FinanceWorkspace() {
               {active && (
                 <motion.span
                   layoutId="mobileNavIndicator"
-                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                  transition={NAV_INDICATOR_SPRING}
                   className="absolute top-0 inset-x-3 h-0.5 bg-brand rounded-full"
                 />
               )}
@@ -4373,7 +4766,7 @@ function FinanceWorkspace() {
               {active && (
                 <motion.span
                   layoutId="mobileNavIndicator"
-                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                  transition={NAV_INDICATOR_SPRING}
                   className="absolute top-0 inset-x-3 h-0.5 bg-brand rounded-full"
                 />
               )}
@@ -4403,7 +4796,7 @@ function FinanceWorkspace() {
           {isMobileMoreTabActive && (
             <motion.span
               layoutId="mobileNavIndicator"
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              transition={NAV_INDICATOR_SPRING}
               className="absolute top-0 inset-x-3 h-0.5 bg-brand rounded-full"
             />
           )}
@@ -4420,7 +4813,7 @@ function FinanceWorkspace() {
         userEmail={user.email || ''}
         activeNotifCount={activeNotifCount}
         hasPinConfigured={hasPinConfigured}
-        audioPlaying={audioState.isPlaying}
+        audioPlaying={anyMediaPlaying}
         hasTransfers={fundingSources.length >= 2}
         onClose={() => setMobileMoreOpen(false)}
         onNavigateTab={navigateToTab}
@@ -4626,6 +5019,17 @@ function FinanceWorkspace() {
           />
         </div>
       )}
+
+      <FinanceWrappedModal
+        open={wrappedModalOpen}
+        uid={uid || 'default'}
+        monthKey={monthKey}
+        familyName={profile?.familyName || branding.appName}
+        transactions={transactions}
+        goals={goals}
+        sinkingFunds={sinkingFunds}
+        onClose={() => setWrappedModalOpen(false)}
+      />
 
       <OfflineIndicator />
     </div>

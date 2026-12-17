@@ -15,6 +15,7 @@ import {
   Tooltip,
 } from 'recharts';
 import { EXPENSE_CATEGORY_COLORS, formatRupiah } from '../lib/constants';
+import { SUBTLE_HOVER_SPRING } from '../lib/motionPresets';
 import { AnimatedRupiah } from './AnimatedRupiah';
 import { AnimatedPercent, formatPercentId } from './DonutPrimitives';
 
@@ -49,6 +50,7 @@ interface TooltipPayloadItem {
 interface PieShapeProps {
   cx?: number;
   cy?: number;
+  midAngle?: number;
   innerRadius?: number;
   outerRadius?: number;
   startAngle?: number;
@@ -445,27 +447,69 @@ export function ExpenseDonutChart({
                       const isDimmed =
                         activeCategoryName !== null && activeCategoryName !== category;
                       const baseOuter = rawProps.outerRadius ?? 94;
+                      const cx = rawProps.cx ?? 0;
+                      const cy = rawProps.cy ?? 0;
+                      const midAngle = rawProps.midAngle ?? 0;
+                      const radialPull = isActive && !shouldReduceMotion ? 5.5 : 0;
+                      const offsetX = radialPull * Math.cos(-midAngle * RADIAN);
+                      const offsetY = radialPull * Math.sin(-midAngle * RADIAN);
 
                       return (
-                        <Sector
-                          cx={rawProps.cx}
-                          cy={rawProps.cy}
-                          innerRadius={rawProps.innerRadius}
-                          outerRadius={isActive ? baseOuter + 7 : baseOuter}
-                          startAngle={rawProps.startAngle}
-                          endAngle={rawProps.endAngle}
-                          cornerRadius={rawProps.cornerRadius}
-                          fill={rawProps.fill}
-                          fillOpacity={isDimmed ? 0.34 : 1}
-                          stroke="var(--theme-surface)"
-                          strokeWidth={isActive ? 2.5 : 1.5}
-                          style={{
-                            cursor: 'pointer',
-                            transition: shouldReduceMotion
-                              ? 'none'
-                              : 'fill-opacity 180ms ease-out, stroke-width 180ms ease-out',
+                        <motion.g
+                          initial={false}
+                          animate={{
+                            x: offsetX,
+                            y: offsetY,
+                            scale: isActive && !shouldReduceMotion ? 1.04 : 1,
+                            opacity: isDimmed ? 0.34 : 1,
                           }}
-                        />
+                          whileHover={
+                            shouldReduceMotion
+                              ? undefined
+                              : {
+                                  scale: 1.048,
+                                  transition: SUBTLE_HOVER_SPRING,
+                                }
+                          }
+                          whileTap={
+                            shouldReduceMotion
+                              ? undefined
+                              : {
+                                  scale: 0.985,
+                                  transition: { duration: 0.1 },
+                                }
+                          }
+                          transition={
+                            shouldReduceMotion
+                              ? { duration: 0 }
+                              : {
+                                  x: SUBTLE_HOVER_SPRING,
+                                  y: SUBTLE_HOVER_SPRING,
+                                  scale: SUBTLE_HOVER_SPRING,
+                                  opacity: { duration: 0.16, ease: EASE_OUT },
+                                }
+                          }
+                          style={{
+                            transformOrigin: `${cx}px ${cy}px`,
+                            cursor: 'pointer',
+                            filter: isActive
+                              ? 'drop-shadow(0 6px 14px rgba(15, 23, 42, 0.16))'
+                              : 'none',
+                          }}
+                        >
+                          <Sector
+                            cx={cx}
+                            cy={cy}
+                            innerRadius={rawProps.innerRadius}
+                            outerRadius={baseOuter}
+                            startAngle={rawProps.startAngle}
+                            endAngle={rawProps.endAngle}
+                            cornerRadius={rawProps.cornerRadius}
+                            fill={rawProps.fill}
+                            stroke="var(--theme-surface)"
+                            strokeWidth={isActive ? 2.5 : 1.5}
+                          />
+                        </motion.g>
                       );
                     }}
                     onMouseEnter={(_data, index) => {

@@ -7,6 +7,14 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { GoogleGenAI, Type } from '@google/genai';
 import { WebSocket, WebSocketServer } from 'ws';
+import makeWASocket, {
+  Browsers,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  useMultiFileAuthState,
+  type WASocket,
+} from '@whiskeysockets/baileys';
+import QRCode from 'qrcode';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2041,6 +2049,468 @@ async function startServer() {
     }
   });
 
+  // =========================================================================
+  // WhatsApp Web Multi-Device (Baileys) Per-UID Session Manager & Routes
+  // =========================================================================
+  type WaWebConnStatus = 'disconnected' | 'connecting' | 'qr_ready' | 'connected' | 'error';
+
+  interface WaWebUserSession {
+    uid: string;
+    status: WaWebConnStatus;
+    sock: WASocket | null;
+    qrDataUrl: string | null;
+    phone: string | null;
+    pushName: string | null;
+    lastError: string | null;
+    updatedAt: number;
+    reconnectAttempts: number;
+    reconnectTimer: ReturnType<typeof setTimeout> | null;
+    manualDisconnect: boolean;
+    connectingPromise: Promise<void> | null;
+  }
+
+  const WA_SESSIONS_ROOT = path.resolve(__dirname, '.wa-sessions');
+  const SAFE_WA_UID_REGEX = /^[a-zA-Z0-9_-]{6,128}$/;
+  const waUserSessions = new Map<string, WaWebUserSession>();
+
+  const waSilentLogger = {
+    level: 'silent',
+    child() {
+      return waSilentLogger;
+    },
+    trace() {},
+    debug() {},
+    info() {},
+    warn() {},
+    error() {},
+  };
+
+  function resolveWaSessionDir(uid: string): string {
+    if (!SAFE_WA_UID_REGEX.test(uid)) {
+      throw new Error('Identitas sesi pengguna tidak valid.');
+    }
+    const resolved = path.resolve(WA_SESSIONS_ROOT, uid);
+    if (!resolved.startsWith(WA_SESSIONS_ROOT + path.sep)) {
+      throw new Error('Path sesi WhatsApp tidak valid.');
+    }
+    return resolved;
+  }
+
+  function hasSavedWaCreds(uid: string): boolean {
+    try {
+      const dir = resolveWaSessionDir(uid);
+      return fs.existsSync(path.join(dir, 'creds.json'));
+    } catch {
+      return false;
+    }
+  }
+
+  function clearSavedWaCreds(uid: string): void {
+    try {
+      const dir = resolveWaSessionDir(uid);
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    } catch {
+      // ignore cleanup error
+    }
+  }
+
+  function getOrCreateWaSession(uid: string): WaWebUserSession {
+    const existing = waUserSessions.get(uid);
+    if (existing) return existing;
+    const created: WaWebUserSession = {
+      uid,
+      status: 'disconnected',
+      sock: null,
+      qrDataUrl: null,
+      phone: null,
+      pushName: null,
+      lastError: null,
+      updatedAt: Date.now(),
+      reconnectAttempts: 0,
+      reconnectTimer: null,
+      manualDisconnect: false,
+      connectingPromise: null,
+    };
+    waUserSessions.set(uid, created);
+    return created;
+  }
+
+  function serializeWaSession(uid: string) {
+    const session = waUserSessions.get(uid);
+    const hasSavedSession = hasSavedWaCreds(uid);
+    if (!session) {
+      return {
+        status: 'disconnected' as WaWebConnStatus,
+        qrDataUrl: null,
+        phone: null,
+        pushName: null,
+        lastError: null,
+        updatedAt: Date.now(),
+        hasSavedSession,
+      };
+    }
+    return {
+      status: session.status,
+      qrDataUrl: session.qrDataUrl,
+      phone: session.phone,
+      pushName: session.pushName,
+      lastError: session.lastError,
+      updatedAt: session.updatedAt,
+      hasSavedSession,
+    };
+  }
+
+  async function connectWaSessionForUid(uid: string): Promise<void> {
+    const session = getOrCreateWaSession(uid);
+    if (session.status === 'connected' && session.sock) {
+      return;
+    }
+    if (session.connectingPromise) {
+      return session.connectingPromise;
+    }
+
+    const startTask = (async () => {
+      if (session.reconnectTimer) {
+        clearTimeout(session.reconnectTimer);
+        session.reconnectTimer = null;
+      }
+      if (session.sock) {
+        try {
+          await session.sock.end(undefined);
+        } catch {
+          // ignore
+        }
+        session.sock = null;
+      }
+
+      session.manualDisconnect = false;
+      session.status = 'connecting';
+      session.lastError = null;
+      session.updatedAt = Date.now();
+
+      const sessionDir = resolveWaSessionDir(uid);
+      fs.mkdirSync(sessionDir, { recursive: true });
+
+      const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
+      let version: [number, number, number] | undefined;
+      try {
+        const latest = await fetchLatestBaileysVersion();
+        version = latest.version;
+      } catch {
+        version = undefined;
+      }
+
+      const sock = makeWASocket({
+        auth: state,
+        ...(version ? { version } : {}),
+        browser: Browsers.macOS('Desktop'),
+        logger: waSilentLogger,
+        printQRInTerminal: false,
+        markOnlineOnConnect: false,
+        syncFullHistory: false,
+      });
+
+      session.sock = sock;
+
+      sock.ev.on('creds.update', () => {
+        void saveCreds().catch(() => {});
+      });
+
+      sock.ev.on('connection.update', (update) => {
+        if (session.sock !== sock) return;
+        const { connection, lastDisconnect, qr } = update;
+
+        if (qr) {
+          void QRCode.toDataURL(qr, { width: 280, margin: 2 })
+            .then((dataUrl) => {
+              if (session.sock !== sock) return;
+              session.qrDataUrl = dataUrl;
+              session.status = 'qr_ready';
+              session.lastError = null;
+              session.updatedAt = Date.now();
+            })
+            .catch(() => {
+              if (session.sock !== sock) return;
+              session.lastError = 'Gagal membuat gambar QR WhatsApp Web.';
+              session.updatedAt = Date.now();
+            });
+        }
+
+        if (connection === 'open') {
+          const rawId = sock.user?.id || '';
+          const digits = rawId.split(':')[0]?.split('@')[0]?.replace(/[^\d]/g, '') || null;
+          session.status = 'connected';
+          session.qrDataUrl = null;
+          session.phone = digits;
+          session.pushName = sock.user?.name || null;
+          session.lastError = null;
+          session.reconnectAttempts = 0;
+          session.updatedAt = Date.now();
+        } else if (connection === 'close') {
+          session.sock = null;
+          if (session.manualDisconnect) {
+            session.status = 'disconnected';
+            session.qrDataUrl = null;
+            session.phone = null;
+            session.pushName = null;
+            session.updatedAt = Date.now();
+            return;
+          }
+
+          const statusCode = (
+            lastDisconnect?.error as { output?: { statusCode?: number } } | undefined
+          )?.output?.statusCode;
+
+          if (statusCode === DisconnectReason.loggedOut) {
+            clearSavedWaCreds(uid);
+            session.status = 'disconnected';
+            session.qrDataUrl = null;
+            session.phone = null;
+            session.pushName = null;
+            session.reconnectAttempts = 0;
+            session.lastError =
+              'Sesi WhatsApp Web dikeluarkan dari perangkat. Silakan scan ulang kode QR.';
+            session.updatedAt = Date.now();
+            return;
+          }
+
+          if (statusCode === DisconnectReason.connectionReplaced) {
+            session.status = 'disconnected';
+            session.qrDataUrl = null;
+            session.lastError = 'Sesi WhatsApp Web digantikan oleh koneksi perangkat lain.';
+            session.updatedAt = Date.now();
+            return;
+          }
+
+          const canAutoRetry =
+            statusCode === DisconnectReason.restartRequired || session.reconnectAttempts < 3;
+
+          if (canAutoRetry) {
+            session.reconnectAttempts += 1;
+            session.status = 'connecting';
+            session.updatedAt = Date.now();
+            const delayMs = statusCode === DisconnectReason.restartRequired ? 900 : 2000;
+            session.reconnectTimer = setTimeout(() => {
+              session.reconnectTimer = null;
+              if (!session.manualDisconnect) {
+                void connectWaSessionForUid(uid).catch(() => {});
+              }
+            }, delayMs);
+          } else {
+            session.status = 'error';
+            session.qrDataUrl = null;
+            session.lastError =
+              'Koneksi WhatsApp Web terputus. Klik Mulai Login / Scan QR untuk menyambung ulang.';
+            session.updatedAt = Date.now();
+          }
+        }
+      });
+    })()
+      .catch((err) => {
+        session.status = 'error';
+        session.qrDataUrl = null;
+        session.lastError =
+          err instanceof Error
+            ? err.message.slice(0, 140)
+            : 'Gagal menginisialisasi sesi WhatsApp Web.';
+        session.updatedAt = Date.now();
+      })
+      .finally(() => {
+        session.connectingPromise = null;
+      });
+
+    session.connectingPromise = startTask;
+    return startTask;
+  }
+
+  async function disconnectWaSessionForUid(uid: string): Promise<void> {
+    const session = waUserSessions.get(uid);
+    if (session) {
+      session.manualDisconnect = true;
+      if (session.reconnectTimer) {
+        clearTimeout(session.reconnectTimer);
+        session.reconnectTimer = null;
+      }
+      const activeSock = session.sock;
+      session.sock = null;
+      if (activeSock) {
+        try {
+          if (session.status === 'connected') {
+            await activeSock.logout().catch(() => {});
+          }
+          await activeSock.end(undefined).catch(() => {});
+        } catch {
+          // ignore
+        }
+      }
+      session.status = 'disconnected';
+      session.qrDataUrl = null;
+      session.phone = null;
+      session.pushName = null;
+      session.lastError = null;
+      session.reconnectAttempts = 0;
+      session.updatedAt = Date.now();
+    }
+    clearSavedWaCreds(uid);
+  }
+
+  app.get('/api/whatsapp-web/status', async (req, res) => {
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({ error: 'Sesi login tidak valid.' });
+      return;
+    }
+    const userLimit = checkRateLimit(`wa_web_status:${authUser.uid}`, 45, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu banyak pengecekan status WA Web. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+
+    try {
+      const existing = waUserSessions.get(authUser.uid);
+      if (!existing && hasSavedWaCreds(authUser.uid)) {
+        void connectWaSessionForUid(authUser.uid);
+      }
+      res.json(serializeWaSession(authUser.uid));
+    } catch {
+      res.status(500).json({ error: 'Gagal memeriksa status sesi WhatsApp Web.' });
+    }
+  });
+
+  app.post('/api/whatsapp-web/connect', async (req, res) => {
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({ error: 'Sesi login tidak valid.' });
+      return;
+    }
+    const userLimit = checkRateLimit(`wa_web_conn:${authUser.uid}`, 10, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu sering memulai login WA Web. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+
+    try {
+      const session = getOrCreateWaSession(authUser.uid);
+      if (session.status === 'error') {
+        session.reconnectAttempts = 0;
+      }
+      await connectWaSessionForUid(authUser.uid);
+      res.json(serializeWaSession(authUser.uid));
+    } catch {
+      res.status(500).json({ error: 'Gagal memulai sesi login WhatsApp Web.' });
+    }
+  });
+
+  app.post('/api/whatsapp-web/disconnect', async (req, res) => {
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({ error: 'Sesi login tidak valid.' });
+      return;
+    }
+    const userLimit = checkRateLimit(`wa_web_disc:${authUser.uid}`, 10, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu banyak permintaan putus sesi. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+
+    try {
+      await disconnectWaSessionForUid(authUser.uid);
+      res.json({ ok: true, ...serializeWaSession(authUser.uid) });
+    } catch {
+      res.status(500).json({ error: 'Gagal memutus sesi WhatsApp Web.' });
+    }
+  });
+
+  app.post('/api/whatsapp-web/send', async (req, res) => {
+    if (!req.is('application/json')) {
+      res.status(415).json({ error: 'Format permintaan harus berupa JSON.' });
+      return;
+    }
+
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({ error: 'Sesi login tidak valid.' });
+      return;
+    }
+
+    const userLimit = checkRateLimit(`wa_web_send:${authUser.uid}`, 20, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu banyak pesan dikirim via WA Web. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+
+    const session = waUserSessions.get(authUser.uid);
+    if (!session || session.status !== 'connected' || !session.sock) {
+      res.status(409).json({
+        error: 'WhatsApp Web belum terhubung. Silakan scan QR di menu Keluarga & Bot WA.',
+      });
+      return;
+    }
+
+    const body = req.body as { phone?: unknown; useSelf?: unknown; text?: unknown };
+    const useSelf = Boolean(body?.useSelf);
+    const text = typeof body?.text === 'string' ? body.text.trim() : '';
+    const rawPhoneInput = typeof body?.phone === 'string' ? body.phone.replace(/[^\d]/g, '') : '';
+    const normalizedInput = rawPhoneInput.startsWith('0')
+      ? `62${rawPhoneInput.slice(1)}`
+      : rawPhoneInput;
+
+    const targetDigits = normalizedInput || (useSelf && session.phone ? session.phone : '');
+
+    if (!/^\d{9,16}$/.test(targetDigits)) {
+      res.status(400).json({
+        error: 'Nomor WhatsApp tujuan tidak valid. Isi nomor (mis. 0812.../62812...) atau aktifkan kirim ke nomor sendiri.',
+      });
+      return;
+    }
+
+    if (!text || text.length > 4000) {
+      res.status(400).json({ error: 'Panjang pesan harus antara 1 hingga 4.000 karakter.' });
+      return;
+    }
+
+    try {
+      let targetJid = `${targetDigits}@s.whatsapp.net`;
+      try {
+        const lookup = await session.sock.onWhatsApp(targetDigits);
+        const match = Array.isArray(lookup) ? lookup.find((item) => item.exists && item.jid) : null;
+        if (match?.jid) {
+          targetJid = match.jid;
+        }
+      } catch {
+        // Fallback to standard JID if onWhatsApp lookup is temporarily unavailable
+      }
+
+      const sent = await session.sock.sendMessage(targetJid, { text });
+      res.json({
+        ok: true,
+        to: targetDigits,
+        messageId: sent?.key?.id || null,
+      });
+    } catch (err) {
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? `Gagal mengirim pesan WhatsApp Web: ${err.message.slice(0, 100)}`
+            : 'Gagal mengirim pesan melalui WhatsApp Web.',
+      });
+    }
+  });
+
   const GITHUB_OWNER_REGEX = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/;
   const GITHUB_REPO_REGEX = /^[a-zA-Z0-9._-]{1,100}$/;
   const GITHUB_BRANCH_REGEX = /^[a-zA-Z0-9._/-]{1,120}$/;
@@ -2540,6 +3010,23 @@ async function startServer() {
   server.listen(port, '0.0.0.0', () => {
     console.log(`Server running on http://0.0.0.0:${port}`);
   });
+
+  const cleanupWaSessions = () => {
+    for (const session of waUserSessions.values()) {
+      session.manualDisconnect = true;
+      if (session.reconnectTimer) {
+        clearTimeout(session.reconnectTimer);
+        session.reconnectTimer = null;
+      }
+      try {
+        void session.sock?.end(undefined);
+      } catch {
+        // ignore shutdown cleanup errors
+      }
+    }
+  };
+  process.once('SIGTERM', cleanupWaSessions);
+  process.once('SIGINT', cleanupWaSessions);
 }
 
 void startServer();

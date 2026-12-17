@@ -12,6 +12,7 @@ import {
   Trash2,
   TrendingDown,
   TrendingUp,
+  UtensilsCrossed,
 } from 'lucide-react';
 import { EXPENSE_CATEGORIES, formatRupiah, formatShortDate, getTodayDateString } from '../lib/constants';
 import { SHOPPING_PRIORITIES } from '../lib/shoppingStorage';
@@ -42,6 +43,7 @@ interface ShoppingWishlistViewProps {
   onSaveStaplePrice?: (record: StaplePriceRecord) => void;
   onDeleteStaplePrice?: (id: string) => void;
   onOpenMarketplaceImport?: () => void;
+  onOpenMealPlanner?: () => void;
 }
 
 export function ShoppingWishlistView({
@@ -59,6 +61,7 @@ export function ShoppingWishlistView({
   onSaveStaplePrice,
   onDeleteStaplePrice,
   onOpenMarketplaceImport,
+  onOpenMealPlanner,
 }: ShoppingWishlistViewProps) {
   const [subTab, setSubTab] = useState<'list' | 'prices'>('list');
   const [cartMode, setCartMode] = useState(false);
@@ -270,6 +273,16 @@ export function ShoppingWishlistView({
             </button>
           </div>
 
+          {onOpenMealPlanner && (
+            <button
+              type="button"
+              onClick={onOpenMealPlanner}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[42px] text-xs sm:text-sm font-medium text-ink bg-surface-hover border border-line hover:bg-brand-soft hover:text-brand-ink rounded-lg transition-colors whitespace-nowrap"
+            >
+              <UtensilsCrossed className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>Menu Dapur</span>
+            </button>
+          )}
           {onOpenMarketplaceImport && (
             <button
               type="button"

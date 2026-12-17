@@ -1,15 +1,49 @@
 import { auth } from './firebase';
-import { formatRupiah } from './constants';
-import { AppNotification, TransactionType } from '../types/finance';
+import { formatMonthLabel, formatRupiah, formatShortDate } from './constants';
+import {
+  AppNotification,
+  CategoryBudget,
+  TransactionItem,
+  TransactionType,
+} from '../types/finance';
 
 export interface MessagingPreferences {
   defaultWaPhone: string;
   telegramChatId: string;
+  waUseSelfChat: boolean;
+  waAutoDailyExpense: boolean;
+  waAutoBillReminders: boolean;
+  waDailyReportHour: number; // 0..23, default 20 (20:00), -1 = kapan saja saat app dibuka
 }
 
 export interface MessagingServerStatus {
   telegramConfigured: boolean;
   whatsappConfigured: boolean;
+}
+
+export type WaWebConnectionStatus =
+  | 'disconnected'
+  | 'connecting'
+  | 'qr_ready'
+  | 'connected'
+  | 'error';
+
+export interface WaWebSessionState {
+  status: WaWebConnectionStatus;
+  qrDataUrl: string | null;
+  phone: string | null;
+  pushName: string | null;
+  lastError: string | null;
+  updatedAt: number;
+  hasSavedSession?: boolean;
+}
+
+export interface WaAutoDispatchLog {
+  lastDailyExpenseDate: string;
+  lastDailyExpenseSentAt: number | null;
+  lastBillReminderDate: string;
+  lastBillReminderSignature: string;
+  lastBillReminderSentAt: number | null;
 }
 
 export interface TelegramCashDraft {
@@ -29,17 +63,44 @@ function getStorageKey(uid: string): string {
   return `kas_keluarga_messaging_${uid || 'default'}`;
 }
 
+function getDispatchLogKey(uid: string): string {
+  return `kas_keluarga_wa_dispatch_v1_${uid || 'default'}`;
+}
+
 export function getSavedMessagingPrefs(uid: string): MessagingPreferences {
   try {
     const raw = window.localStorage.getItem(getStorageKey(uid));
-    if (!raw) return { defaultWaPhone: '', telegramChatId: '' };
+    if (!raw) {
+      return {
+        defaultWaPhone: '',
+        telegramChatId: '',
+        waUseSelfChat: true,
+        waAutoDailyExpense: false,
+        waAutoBillReminders: false,
+        waDailyReportHour: 20,
+      };
+    }
     const parsed = JSON.parse(raw) as Partial<MessagingPreferences>;
+    const rawHour = Number(parsed.waDailyReportHour);
+    const validHour =
+      Number.isFinite(rawHour) && rawHour >= -1 && rawHour <= 23 ? Math.round(rawHour) : 20;
     return {
       defaultWaPhone: typeof parsed.defaultWaPhone === 'string' ? parsed.defaultWaPhone : '',
       telegramChatId: typeof parsed.telegramChatId === 'string' ? parsed.telegramChatId : '',
+      waUseSelfChat: parsed.waUseSelfChat !== undefined ? Boolean(parsed.waUseSelfChat) : true,
+      waAutoDailyExpense: Boolean(parsed.waAutoDailyExpense),
+      waAutoBillReminders: Boolean(parsed.waAutoBillReminders),
+      waDailyReportHour: validHour,
     };
   } catch {
-    return { defaultWaPhone: '', telegramChatId: '' };
+    return {
+      defaultWaPhone: '',
+      telegramChatId: '',
+      waUseSelfChat: true,
+      waAutoDailyExpense: false,
+      waAutoBillReminders: false,
+      waDailyReportHour: 20,
+    };
   }
 }
 
@@ -50,8 +111,58 @@ export function saveMessagingPrefs(uid: string, prefs: MessagingPreferences): vo
       JSON.stringify({
         defaultWaPhone: prefs.defaultWaPhone.trim().slice(0, 20),
         telegramChatId: prefs.telegramChatId.trim().slice(0, 32),
+        waUseSelfChat: Boolean(prefs.waUseSelfChat),
+        waAutoDailyExpense: Boolean(prefs.waAutoDailyExpense),
+        waAutoBillReminders: Boolean(prefs.waAutoBillReminders),
+        waDailyReportHour: Number.isFinite(prefs.waDailyReportHour) ? prefs.waDailyReportHour : 20,
       }),
     );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function getWaAutoDispatchLog(uid: string): WaAutoDispatchLog {
+  try {
+    const raw = window.localStorage.getItem(getDispatchLogKey(uid));
+    if (!raw) {
+      return {
+        lastDailyExpenseDate: '',
+        lastDailyExpenseSentAt: null,
+        lastBillReminderDate: '',
+        lastBillReminderSignature: '',
+        lastBillReminderSentAt: null,
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<WaAutoDispatchLog>;
+    return {
+      lastDailyExpenseDate:
+        typeof parsed.lastDailyExpenseDate === 'string' ? parsed.lastDailyExpenseDate : '',
+      lastDailyExpenseSentAt:
+        typeof parsed.lastDailyExpenseSentAt === 'number' ? parsed.lastDailyExpenseSentAt : null,
+      lastBillReminderDate:
+        typeof parsed.lastBillReminderDate === 'string' ? parsed.lastBillReminderDate : '',
+      lastBillReminderSignature:
+        typeof parsed.lastBillReminderSignature === 'string'
+          ? parsed.lastBillReminderSignature
+          : '',
+      lastBillReminderSentAt:
+        typeof parsed.lastBillReminderSentAt === 'number' ? parsed.lastBillReminderSentAt : null,
+    };
+  } catch {
+    return {
+      lastDailyExpenseDate: '',
+      lastDailyExpenseSentAt: null,
+      lastBillReminderDate: '',
+      lastBillReminderSignature: '',
+      lastBillReminderSentAt: null,
+    };
+  }
+}
+
+export function saveWaAutoDispatchLog(uid: string, log: WaAutoDispatchLog): void {
+  try {
+    window.localStorage.setItem(getDispatchLogKey(uid), JSON.stringify(log));
   } catch {
     // ignore storage quota errors
   }
@@ -91,6 +202,124 @@ export function buildNotificationsWaText(
     '',
     '_Dikirim dari Buku Kas Keluarga_',
   ].join('\n');
+}
+
+export function buildDailyExpenseWaText(params: {
+  familyName: string;
+  dateStr: string;
+  transactions: TransactionItem[];
+  budgets?: CategoryBudget[];
+}): string {
+  const monthKey = params.dateStr.slice(0, 7);
+  const todayTxs = params.transactions.filter((t) => t.transactionDate === params.dateStr);
+  const todayExpenses = todayTxs.filter((t) => t.type === 'expense');
+  const todayIncomes = todayTxs.filter((t) => t.type === 'income');
+
+  const todayExpenseTotal = todayExpenses.reduce((s, t) => s + t.amount, 0);
+  const todayIncomeTotal = todayIncomes.reduce((s, t) => s + t.amount, 0);
+
+  const monthExpenses = params.transactions.filter(
+    (t) => t.type === 'expense' && t.transactionDate.startsWith(monthKey),
+  );
+  const monthExpenseTotal = monthExpenses.reduce((s, t) => s + t.amount, 0);
+  const totalBudgetLimit = (params.budgets || []).reduce((s, b) => s + b.monthlyLimit, 0);
+
+  const byCat = new Map<string, number>();
+  for (const tx of todayExpenses) {
+    byCat.set(tx.category, (byCat.get(tx.category) || 0) + tx.amount);
+  }
+  const topCats = Array.from(byCat.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5);
+
+  const detailLines =
+    todayExpenses.length > 0
+      ? topCats.map(([cat, amt], i) => `${i + 1}. ${cat}: *${formatRupiah(amt)}*`)
+      : ['• Tidak ada pengeluaran hari ini (No-Spend Day!)'];
+
+  const itemPreviewLines = todayExpenses
+    .slice(0, 6)
+    .map(
+      (tx) =>
+        `  - ${tx.description || tx.category} (${tx.memberName}): ${formatRupiah(tx.amount)}`,
+    );
+
+  const lines: string[] = [
+    `*Laporan Pengeluaran Harian — ${params.familyName}*`,
+    `Tanggal: ${formatShortDate(params.dateStr)}`,
+    '',
+    `• Pengeluaran Hari Ini: *${formatRupiah(todayExpenseTotal)}* (${todayExpenses.length} transaksi)`,
+  ];
+
+  if (todayIncomeTotal > 0) {
+    lines.push(`• Pemasukan Hari Ini: ${formatRupiah(todayIncomeTotal)}`);
+  }
+
+  lines.push('', '*Ringkasan per Kategori Hari Ini:*', ...detailLines);
+
+  if (itemPreviewLines.length > 0) {
+    lines.push('', '*Catatan Transaksi:*', ...itemPreviewLines);
+    if (todayExpenses.length > 6) {
+      lines.push(`  _...dan ${todayExpenses.length - 6} transaksi lainnya_`);
+    }
+  }
+
+  lines.push('', `*Akumulasi ${formatMonthLabel(monthKey)}:* ${formatRupiah(monthExpenseTotal)}`);
+  if (totalBudgetLimit > 0) {
+    const remainingBudget = totalBudgetLimit - monthExpenseTotal;
+    lines.push(
+      remainingBudget >= 0
+        ? `Sisa Anggaran Bulan Ini: *${formatRupiah(remainingBudget)}*`
+        : `Melebihi Total Anggaran: *${formatRupiah(Math.abs(remainingBudget))}*`,
+    );
+  }
+
+  lines.push('', '_Dikirim otomatis dari Buku Kas Keluarga_');
+  return lines.join('\n');
+}
+
+export function buildAutoBillRemindersWaText(params: {
+  familyName: string;
+  dateStr: string;
+  notifications: AppNotification[];
+}): { text: string; signature: string; actionableCount: number } {
+  const actionable = params.notifications.filter(
+    (n) =>
+      n.kind === 'reminder_overdue' ||
+      n.kind === 'reminder_due' ||
+      n.kind === 'document_expired' ||
+      n.kind === 'document_expiring',
+  );
+
+  const signature = actionable
+    .map((n) => `${n.id}:${n.amount ?? 0}`)
+    .sort()
+    .join('|');
+
+  if (actionable.length === 0) {
+    return {
+      text: `*Pengingat Tagihan ${params.familyName}*\nPer ${formatShortDate(params.dateStr)}, tidak ada tagihan jatuh tempo atau dokumen mendesak.`,
+      signature: '',
+      actionableCount: 0,
+    };
+  }
+
+  const lines = actionable.slice(0, 12).map((item, idx) => {
+    const urgencyTag = item.severity === 'urgent' ? '[SEGERA]' : '[Pengingat]';
+    const amtText = typeof item.amount === 'number' ? ` — *${formatRupiah(item.amount)}*` : '';
+    return `${idx + 1}. ${urgencyTag} *${item.title}*${amtText}\n   ${item.message}`;
+  });
+
+  const text = [
+    `*Pengingat Tagihan & Dokumen — ${params.familyName}*`,
+    `Update ${formatShortDate(params.dateStr)} (${actionable.length} item perlu perhatian):`,
+    '',
+    ...lines,
+    '',
+    '_Pengingat otomatis dari Buku Kas Keluarga_',
+  ].join('\n');
+
+  return { text, signature, actionableCount: actionable.length };
 }
 
 export function buildMonthlyRecapWaText(params: {
@@ -226,4 +455,82 @@ export async function sendWhatsAppCloudMessage(
   if (!res.ok) {
     throw new Error(json.error || 'Gagal mengirim pesan via WhatsApp Cloud API.');
   }
+}
+
+export async function fetchWaWebStatus(): Promise<WaWebSessionState> {
+  const idToken = await auth.currentUser?.getIdToken();
+  if (!idToken) {
+    return {
+      status: 'disconnected',
+      qrDataUrl: null,
+      phone: null,
+      pushName: null,
+      lastError: null,
+      updatedAt: Date.now(),
+    };
+  }
+  const res = await fetch('/api/whatsapp-web/status', {
+    headers: { Authorization: `Bearer ${idToken}` },
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || 'Gagal memeriksa status WhatsApp Web.');
+  }
+  return (await res.json()) as WaWebSessionState;
+}
+
+export async function connectWaWebSession(): Promise<WaWebSessionState> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/whatsapp-web/connect', {
+    method: 'POST',
+    headers,
+  });
+  const json = (await res.json()) as WaWebSessionState & { error?: string };
+  if (!res.ok) {
+    throw new Error(json.error || 'Gagal memulai login WhatsApp Web.');
+  }
+  return json;
+}
+
+export async function disconnectWaWebSession(): Promise<WaWebSessionState> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/whatsapp-web/disconnect', {
+    method: 'POST',
+    headers,
+  });
+  const json = (await res.json()) as WaWebSessionState & { error?: string };
+  if (!res.ok) {
+    throw new Error(json.error || 'Gagal memutus sesi WhatsApp Web.');
+  }
+  return json;
+}
+
+export async function sendWaWebMessage(params: {
+  phone?: string;
+  useSelf?: boolean;
+  text: string;
+}): Promise<{ to: string; messageId: string | null }> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/whatsapp-web/send', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      phone: params.phone ? normalizeWaPhone(params.phone) : '',
+      useSelf: Boolean(params.useSelf),
+      text: params.text.slice(0, 4000),
+    }),
+  });
+  const json = (await res.json()) as {
+    ok?: boolean;
+    to?: string;
+    messageId?: string | null;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(json.error || 'Gagal mengirim pesan melalui WhatsApp Web.');
+  }
+  return {
+    to: json.to || '',
+    messageId: json.messageId ?? null,
+  };
 }

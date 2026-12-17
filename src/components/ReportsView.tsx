@@ -86,6 +86,7 @@ interface ReportsViewProps {
   onReopenMonth?: (monthKey: string) => void;
   onNavigateTab?: (tab: ActiveTab) => void;
   onOpenMonthlyPdfReport?: () => void;
+  onOpenWrapped?: () => void;
   onApplyBudgetSuggestion?: (
     category: string,
     monthlyLimit: number,
@@ -120,6 +121,7 @@ export function ReportsView({
   onReopenMonth,
   onNavigateTab,
   onOpenMonthlyPdfReport,
+  onOpenWrapped,
   onApplyBudgetSuggestion,
 }: ReportsViewProps) {
   const [rangeMonths, setRangeMonths] = useState<6 | 12>(6);
@@ -777,6 +779,17 @@ export function ReportsView({
           >
             {showWaPreview ? 'Tutup Struk WA' : 'Preview Kartu'}
           </button>
+
+          {onOpenWrapped && (
+            <button
+              type="button"
+              onClick={onOpenWrapped}
+              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs font-semibold text-brand-ink bg-brand-soft hover:opacity-90 rounded-lg transition-opacity whitespace-nowrap"
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>Keuangan Wrapped</span>
+            </button>
+          )}
 
           {onOpenMonthlyPdfReport && (
             <button

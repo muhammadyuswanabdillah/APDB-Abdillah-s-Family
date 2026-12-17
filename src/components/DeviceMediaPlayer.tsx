@@ -42,6 +42,19 @@ interface DeviceMediaPlayerProps {
   isBackgroundAudioPlaying: boolean;
   onPlaybackStateChange?: (playing: boolean) => void;
   onRegisterAnalyser?: (getter: ((target: Uint8Array) => boolean) | null) => void;
+  onRegisterController?: (
+    controller: {
+      togglePlayPause: () => void;
+      stop: () => void;
+      next: () => void;
+      prev: () => void;
+    } | null,
+  ) => void;
+  onActiveItemMetaChange?: (meta: {
+    title: string | null;
+    kind: DeviceMediaKind | null;
+    count: number;
+  }) => void;
   sleepStopSignal?: number;
 }
 
@@ -241,6 +254,8 @@ export function DeviceMediaPlayer({
   isBackgroundAudioPlaying,
   onPlaybackStateChange,
   onRegisterAnalyser,
+  onRegisterController,
+  onActiveItemMetaChange,
   sleepStopSignal = 0,
 }: DeviceMediaPlayerProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -342,6 +357,14 @@ export function DeviceMediaPlayer({
   useEffect(() => {
     onPlaybackStateChange?.(isPlaying);
   }, [isPlaying, onPlaybackStateChange]);
+
+  useEffect(() => {
+    onActiveItemMetaChange?.({
+      title: activeItem?.title || null,
+      kind: activeItem?.kind || null,
+      count: items.length,
+    });
+  }, [activeItem?.title, activeItem?.kind, items.length, onActiveItemMetaChange]);
 
   useEffect(() => {
     return () => {
@@ -625,6 +648,42 @@ export function DeviceMediaPlayer({
       el.pause();
     }
   }, [getActiveMediaElement, onPauseBackgroundAudio, ensureWebAudioChain]);
+
+  const stopPlayback = useCallback(() => {
+    const el = getActiveMediaElement();
+    if (el) {
+      el.pause();
+      el.currentTime = 0;
+    }
+    setCurrentTime(0);
+    setIsPlaying(false);
+  }, [getActiveMediaElement]);
+
+  const controllerActionsRef = useRef({
+    togglePlayPause,
+    stop: stopPlayback,
+    next: () => playNextItem(true),
+    prev: playPrevItem,
+  });
+  controllerActionsRef.current = {
+    togglePlayPause,
+    stop: stopPlayback,
+    next: () => playNextItem(true),
+    prev: playPrevItem,
+  };
+
+  useEffect(() => {
+    if (!onRegisterController) return;
+    onRegisterController({
+      togglePlayPause: () => controllerActionsRef.current.togglePlayPause(),
+      stop: () => controllerActionsRef.current.stop(),
+      next: () => controllerActionsRef.current.next(),
+      prev: () => controllerActionsRef.current.prev(),
+    });
+    return () => {
+      onRegisterController(null);
+    };
+  }, [onRegisterController]);
 
   const seekBy = (deltaSec: number) => {
     const el = getActiveMediaElement();

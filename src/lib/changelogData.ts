@@ -2,6 +2,22 @@ import { ChangelogEntry } from '../types/finance';
 
 export const BUILTIN_CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'v3.6.0',
+    version: 'v3.6.0',
+    date: '2026-12-16',
+    title: 'WhatsApp Web Login Otomatis, Streak Hemat, Keuangan Wrapped, Menu Dapur & Katalog Fitur Publik',
+    category: 'fitur',
+    summary:
+      'Menghadirkan login WhatsApp Web via scan QR untuk kirim ringkasan harian & pengingat tagihan otomatis, gamifikasi Streak Hemat & Celengan Impian, slide cerita Keuangan Wrapped Bulanan, Perencana Menu Makan & Dapur yang terhubung ke Daftar Belanja & pemutar lagu, serta Menu Fitur berilustrasi di halaman publik.',
+    items: [
+      'Integrasi WhatsApp Web QR Login & Pengiriman Otomatis: Hubungkan akun WhatsApp pribadi per keluarga, kirim ringkasan pengeluaran harian, pengingat tagihan jatuh tempo, dan dokumen mendekati masa berlaku secara otomatis sesuai jam yang diatur.',
+      'Streak Hemat & Tantangan No-Spend Day: Pelacakan hari berturut-turut bebas pengeluaran impulsif, 8 lencana pencapaian keluarga, serta celengan visual interaktif yang terhubung langsung ke Target Tabungan.',
+      'Keuangan Wrapped Bulanan: Rangkuman 6 slide interaktif akhir bulan berisi kategori paling sering muncul, hari paling hemat, perbandingan arus kas terhadap bulan sebelumnya, apresiasi tabungan, dan bagikan ke WhatsApp Web.',
+      'Perencana Menu Makan & Daftar Belanja Dapur: Jadwal makan 7 hari (Sarapan, Siang, Malam) dengan template masakan Nusantara, agregasi bahan belanja 1-klik ke Daftar Belanja, cek plafon anggaran dapur, dan pemutar musik/radio teman pagi.',
+      'Halaman Publik Berilustrasi & Menu Fitur Terpusat: Ilustrasi tematik keluarga serta katalog Menu Fitur interaktif yang selalu diperbarui otomatis setiap kali rilis atau catatan pembaruan ditambahkan.',
+    ],
+  },
+  {
     id: 'v3.5.0',
     version: 'v3.5.0',
     date: '2026-12-13',

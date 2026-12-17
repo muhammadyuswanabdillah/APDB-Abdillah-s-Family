@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  FileWarning,
   MessageSquareShare,
   Receipt,
   RotateCcw,
@@ -19,8 +20,10 @@ import {
   buildNotificationsWaText,
   buildWaShareHref,
   fetchMessagingStatus,
+  fetchWaWebStatus,
   getSavedMessagingPrefs,
   sendTelegramMessage,
+  sendWaWebMessage,
 } from '../lib/messagingHelper';
 import { AppNotification } from '../types/finance';
 
@@ -34,7 +37,7 @@ interface NotificationsModalProps {
   onRestoreDismissed: () => void;
   onPayReminderById: (reminderId: string) => void;
   onMarkReminderPaidById: (reminderId: string) => Promise<void>;
-  onNavigateTab: (tab: 'reminders' | 'budgets' | 'sources') => void;
+  onNavigateTab: (tab: 'reminders' | 'budgets' | 'sources' | 'documents') => void;
   onClose: () => void;
 }
 
@@ -53,7 +56,9 @@ export function NotificationsModal({
 }: NotificationsModalProps) {
   const [copiedWa, setCopiedWa] = useState(false);
   const [telegramReady, setTelegramReady] = useState(false);
+  const [waWebConnected, setWaWebConnected] = useState(false);
   const [sendingTg, setSendingTg] = useState(false);
+  const [sendingWaWeb, setSendingWaWeb] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
   const activeNotifications = useMemo(
@@ -84,6 +89,13 @@ export function NotificationsModal({
       .catch(() => {
         if (mounted) setTelegramReady(false);
       });
+    void fetchWaWebStatus()
+      .then((wa) => {
+        if (mounted) setWaWebConnected(wa.status === 'connected');
+      })
+      .catch(() => {
+        if (mounted) setWaWebConnected(false);
+      });
     return () => {
       mounted = false;
     };
@@ -110,6 +122,23 @@ export function NotificationsModal({
       setShareFeedback(err instanceof Error ? err.message : 'Gagal mengirim ke Telegram.');
     } finally {
       setSendingTg(false);
+    }
+  }
+
+  async function handleSendWaWebDirect() {
+    setSendingWaWeb(true);
+    setShareFeedback(null);
+    try {
+      const res = await sendWaWebMessage({
+        phone: prefs.defaultWaPhone,
+        useSelf: prefs.waUseSelfChat,
+        text: waShareText,
+      });
+      setShareFeedback(`Pengingat berhasil dikirim via WA Web (+${res.to || 'nomor tujuan'}).`);
+    } catch (err) {
+      setShareFeedback(err instanceof Error ? err.message : 'Gagal mengirim via WA Web.');
+    } finally {
+      setSendingWaWeb(false);
     }
   }
 
@@ -184,6 +213,18 @@ export function NotificationsModal({
                   <span>{copiedWa ? 'Tersalin' : 'Salin Ringkasan'}</span>
                 </button>
 
+                {waWebConnected && (
+                  <button
+                    type="button"
+                    disabled={sendingWaWeb}
+                    onClick={handleSendWaWebDirect}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{sendingWaWeb ? 'Mengirim...' : 'Kirim Langsung (WA Web)'}</span>
+                  </button>
+                )}
+
                 {telegramReady && prefs.telegramChatId && (
                   <button
                     type="button"
@@ -219,9 +260,11 @@ export function NotificationsModal({
                   const Icon =
                     item.kind === 'negative_balance'
                       ? Wallet
-                      : isUrgent
-                        ? AlertTriangle
-                        : Clock;
+                      : item.kind === 'document_expired' || item.kind === 'document_expiring'
+                        ? FileWarning
+                        : isUrgent
+                          ? AlertTriangle
+                          : Clock;
 
                   return (
                     <div key={item.id} className="p-4 sm:px-6 space-y-3">
@@ -306,6 +349,19 @@ export function NotificationsModal({
                               className="px-3 py-1.5 min-h-[36px] text-xs font-medium text-brand-ink bg-brand-soft hover:opacity-90 rounded-lg transition-opacity"
                             >
                               Cek Sumber Dana
+                            </button>
+                          )}
+
+                          {(item.kind === 'document_expired' || item.kind === 'document_expiring') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClose();
+                                onNavigateTab('documents');
+                              }}
+                              className="px-3 py-1.5 min-h-[36px] text-xs font-medium text-brand-ink bg-brand-soft hover:opacity-90 rounded-lg transition-opacity"
+                            >
+                              Buka Arsip Dokumen
                             </button>
                           )}
                         </div>

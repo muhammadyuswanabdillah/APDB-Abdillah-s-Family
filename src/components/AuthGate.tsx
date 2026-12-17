@@ -1,18 +1,16 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ArrowRight,
-  BarChart3,
-  BellRing,
-  Calculator,
-  FileSpreadsheet,
   Lock,
   RefreshCw,
   ShieldCheck,
-  Wallet,
+  Users,
 } from 'lucide-react';
+import heroFamilyPlanningImg from '../assets/images/hero_family_planning_1797486008029.jpg';
 import { auth, signInWithGoogle } from '../lib/firebase';
 import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_COLORS } from '../lib/constants';
+import { getSyncedFeatureCatalog } from '../lib/featuresCatalog';
 import {
   MOTION_EASE_OUT,
   STAT_STRIP_VIEWPORT,
@@ -24,6 +22,7 @@ import {
 import { getSavedBranding } from '../lib/preferences';
 import { LandingFeatureSlideshow } from './LandingFeatureSlideshow';
 import { OverviewStatCardShell, OverviewStatTile } from './OverviewStatMotion';
+import { PublicFeatureCatalog } from './PublicFeatureCatalog';
 
 interface CategoryPreviewMeta {
   summary: string;
@@ -107,8 +106,10 @@ export function AuthGate() {
   const [signingIn, setSigningIn] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [needsDomainHint, setNeedsDomainHint] = useState(false);
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
   const branding = getSavedBranding();
+  const featureCatalogMeta = useMemo(() => getSyncedFeatureCatalog(), []);
 
   const activeCategoryMeta: CategoryPreviewMeta = CATEGORY_PREVIEW_MAP[selectedCategory] ?? {
     summary: 'Pos pengeluaran keluarga yang siap dikelola batas anggaran dan riwayatnya.',
@@ -198,16 +199,16 @@ export function AuthGate() {
             className="hidden md:flex items-center gap-6 text-sm font-medium text-ink-muted"
           >
             <a
+              href="#fitur"
+              className="hover:text-ink hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Fitur
+            </a>
+            <a
               href="#slideshow-fitur"
               className="hover:text-ink hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              Slideshow Fitur
-            </a>
-            <a
-              href="#kapabilitas"
-              className="hover:text-ink hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Kapabilitas
+              Pratinjau
             </a>
             <a
               href="#pos-pengeluaran"
@@ -236,82 +237,90 @@ export function AuthGate() {
       </header>
 
       <main className="flex-1">
-        {/* Hero Split + Interactive Feature Slideshow */}
+        {/* Hero Split + Warm Family Editorial Illustration */}
         <section
           id="beranda"
           className="relative overflow-hidden border-b border-line-subtle bg-[radial-gradient(ellipse_at_top_right,var(--theme-brand-soft),transparent_62%)]"
         >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
             {/* Hero Left Proposition & Primary Action */}
             <motion.div
               initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: shouldReduceMotion ? 0 : 0.34, ease: MOTION_EASE_OUT }}
-              className="lg:col-span-5 space-y-6 lg:pt-2"
+              className="lg:col-span-6 space-y-6 flex flex-col justify-between"
             >
-              <p className="text-sm font-medium text-brand-ink">
-                Catatan Keuangan Rumah Tangga
-              </p>
-
-              <h1 className="text-[clamp(2rem,3.6vw,3.05rem)] font-bold tracking-tight text-ink leading-[1.12]">
-                Kelola pemasukan, sumber dana, dan pengeluaran rutin keluarga dalam satu buku kas.
-              </h1>
-
-              <p className="text-[15px] sm:text-base text-ink-muted leading-relaxed max-w-xl">
-                Pantau arus kas bulanan dari rekening utama hingga dompet tunai, atur batas anggaran, catat cicilan serta zakat, hingga sinkronkan laporan langsung ke Google Sheets.
-              </p>
-
-              <div className="pt-1 flex flex-wrap items-center gap-4">
-                <motion.button
-                  type="button"
-                  whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
-                  whileHover={
-                    shouldReduceMotion
-                      ? undefined
-                      : { y: -1, transition: SUBTLE_HOVER_SPRING }
-                  }
-                  onClick={handleGoogleLogin}
-                  disabled={signingIn}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-3 px-5 py-3 min-h-[48px] text-sm font-semibold text-white bg-brand rounded-lg hover:bg-brand-hover disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
-                >
-                  <span>{signingIn ? 'Memproses Masuk...' : 'Mulai Catat dengan Google'}</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                </motion.button>
-
-                <a
-                  href="#kapabilitas"
-                  className="inline-flex items-center gap-1.5 px-3 py-2.5 min-h-[44px] text-sm font-medium text-ink-muted hover:text-ink hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <span>Pelajari Seluruh Fitur</span>
-                </a>
-              </div>
-
-              {errorMsg && (
-                <div className="space-y-2 pt-1" role="alert">
-                  <p className="text-sm text-red-600 dark:text-red-400 font-medium">
-                    {errorMsg}
-                  </p>
-                  {needsDomainHint && (
-                    <button
-                      type="button"
-                      onClick={() => void handleClearCacheAndReload()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>Segarkan &amp; Bersihkan Cache</span>
-                    </button>
-                  )}
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-medium text-brand-ink">
+                  <span>Catatan Keuangan Rumah Tangga</span>
+                  <span aria-hidden="true" className="text-ink-subtle">
+                    ·
+                  </span>
+                  <span className="font-mono tabular-nums text-ink-muted">
+                    {featureCatalogMeta.latestVersion}
+                  </span>
                 </div>
-              )}
+
+                <h1 className="text-[clamp(2rem,3.6vw,3.1rem)] font-bold tracking-tight text-ink leading-[1.12]">
+                  Kelola pemasukan, tagihan rutin, hingga rencana dapur keluarga dalam satu ruang kerja.
+                </h1>
+
+                <p className="text-[15px] sm:text-base text-ink-muted leading-relaxed max-w-xl">
+                  Pantau arus kas bulanan dari rekening utama sampai dompet tunai, terima ringkasan otomatis ke WhatsApp Web, bangun rekor hemat harian, dan sinkronkan laporan ke Google Sheets.
+                </p>
+
+                <div className="pt-1 flex flex-wrap items-center gap-4">
+                  <motion.button
+                    type="button"
+                    whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
+                    whileHover={
+                      shouldReduceMotion
+                        ? undefined
+                        : { y: -1, transition: SUBTLE_HOVER_SPRING }
+                    }
+                    onClick={handleGoogleLogin}
+                    disabled={signingIn}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-3 px-5 py-3 min-h-[48px] text-sm font-semibold text-white bg-brand rounded-lg hover:bg-brand-hover disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
+                  >
+                    <span>{signingIn ? 'Memproses Masuk...' : 'Mulai Catat dengan Google'}</span>
+                    <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  </motion.button>
+
+                  <a
+                    href="#fitur"
+                    className="inline-flex items-center gap-1.5 px-3 py-2.5 min-h-[44px] text-sm font-semibold text-brand-ink hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span>Lihat Menu Fitur ({featureCatalogMeta.items.length})</span>
+                  </a>
+                </div>
+
+                {errorMsg && (
+                  <div className="space-y-2 pt-1" role="alert">
+                    <p className="text-sm text-red-600 dark:text-red-400 font-medium">
+                      {errorMsg}
+                    </p>
+                    {needsDomainHint && (
+                      <button
+                        type="button"
+                        onClick={() => void handleClearCacheAndReload()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Segarkan &amp; Bersihkan Cache</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
 
               {/* Unboxed Quantitative Summary Strip */}
               <div className="pt-6 border-t border-line grid grid-cols-3 gap-4 sm:gap-0 sm:divide-x divide-line-subtle">
                 <div className="sm:pr-4 space-y-0.5">
                   <span className="font-mono text-lg sm:text-xl font-bold text-ink tabular-nums block">
-                    6 Modul
+                    {featureCatalogMeta.items.length} Fitur
                   </span>
                   <span className="text-xs text-ink-muted leading-snug block">
-                    Kas, Anggaran, Aset &amp; Laporan
+                    Terintegrasi dalam 1 aplikasi
                   </span>
                 </div>
                 <div className="sm:px-4 space-y-0.5">
@@ -319,23 +328,22 @@ export function AuthGate() {
                     {EXPENSE_CATEGORIES.length} Pos
                   </span>
                   <span className="text-xs text-ink-muted leading-snug block">
-                    Kategori rutin rumah tangga
+                    Kategori rutin siap pakai
                   </span>
                 </div>
                 <div className="sm:pl-4 space-y-0.5">
                   <span className="font-mono text-lg sm:text-xl font-bold text-brand-ink tabular-nums block">
-                    Sheets + PDF
+                    WA + Sheets
                   </span>
                   <span className="text-xs text-ink-muted leading-snug block">
-                    Sinkron &amp; siap cetak A4
+                    Laporan otomatis &amp; PDF A4
                   </span>
                 </div>
               </div>
             </motion.div>
 
-            {/* Hero Right Dynamic Feature Slideshow */}
+            {/* Hero Right Focal Editorial Illustration (16:9) */}
             <motion.div
-              id="slideshow-fitur"
               initial={shouldReduceMotion ? false : { opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{
@@ -343,183 +351,67 @@ export function AuthGate() {
                 delay: shouldReduceMotion ? 0 : 0.08,
                 ease: MOTION_EASE_OUT,
               }}
-              className="lg:col-span-7 scroll-mt-24"
+              className="lg:col-span-6 flex"
             >
-              <LandingFeatureSlideshow
-                onStartLogin={handleGoogleLogin}
-                signingIn={signingIn}
-              />
+              <div className="w-full rounded-xl border border-line bg-surface overflow-hidden shadow-xs flex flex-col">
+                <div className="relative aspect-[16/10] lg:flex-1 w-full bg-gradient-to-br from-brand-soft via-surface-muted to-surface overflow-hidden">
+                  {!heroImgFailed ? (
+                    <img
+                      src={heroFamilyPlanningImg}
+                      alt="Ilustrasi pasangan keluarga Indonesia merencanakan keuangan rumah tangga bersama di meja makan"
+                      referrerPolicy="no-referrer"
+                      onError={() => setHeroImgFailed(true)}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-8 text-center text-ink-muted">
+                      <Users className="w-10 h-10 text-brand" aria-hidden="true" />
+                      <p className="text-sm font-medium text-ink">
+                        Perencanaan Keuangan Keluarga Bersama
+                      </p>
+                    </div>
+                  )}
+                </div>
+                <div className="px-5 py-3.5 border-t border-line-subtle bg-surface flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-ink-muted">
+                    Transparan untuk pasangan · Sinkron otomatis di HP &amp; Laptop
+                  </span>
+                  <a
+                    href="#slideshow-fitur"
+                    className="font-semibold text-brand-ink hover:underline whitespace-nowrap"
+                  >
+                    Buka Pratinjau Layar →
+                  </a>
+                </div>
+              </div>
             </motion.div>
           </div>
         </section>
 
-        {/* Section 2: Asymmetric Bento Capabilities Showcase */}
+        {/* Section 2: Illustrated Feature Directory ("Menu Fitur") */}
+        <PublicFeatureCatalog onStartLogin={handleGoogleLogin} signingIn={signingIn} />
+
+        {/* Section 3: Interactive Live Feature Slideshow */}
         <section
-          id="kapabilitas"
-          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16 space-y-8 scroll-mt-20"
+          id="slideshow-fitur"
+          className="border-t border-line-subtle bg-surface/50 py-14 sm:py-16 scroll-mt-20"
         >
-          <div className="max-w-2xl space-y-2">
-            <p className="text-xs font-medium text-brand-ink">
-              Ekosistem Terpadu Kas Keluarga
-            </p>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-ink">
-              Satu ruang kerja untuk mencatat, mengaudit, dan merencanakan masa depan keluarga.
-            </h2>
-            <p className="text-sm sm:text-base text-ink-muted leading-relaxed">
-              Setiap fitur bekerja saling terhubung sehingga perubahan satu transaksi langsung memperbarui saldo rekening, progres anggaran, dan proyeksi kekayaan bersih.
-            </p>
-          </div>
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+            <div className="max-w-2xl space-y-2">
+              <p className="text-xs font-medium text-brand-ink">Pratinjau Antarmuka Interaktif</p>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-ink">
+                Lihat simulasi langsung tampilan dasbor, buku kas cepat, hingga laporan akhir bulan.
+              </h2>
+            </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* 01. Multi-Account & Transfers (Wide Span) */}
-            <OverviewStatCardShell
-              as="div"
-              tone="brand"
-              className="lg:col-span-7"
-              contentClassName="p-6 space-y-5"
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div className="space-y-1.5">
-                  <span className="text-xs font-mono text-brand-ink font-semibold tabular-nums">
-                    01 · Sumber Dana &amp; Mutasi
-                  </span>
-                  <h3 className="text-lg font-semibold text-ink">
-                    Pisahkan Rekening Bank, Dompet Digital, dan Uang Tunai
-                  </h3>
-                  <p className="text-sm text-ink-muted leading-relaxed max-w-xl">
-                    Pantau saldo riil di setiap tempat penyimpanan dana dan lakukan transfer antarkantong tanpa tercatat ganda sebagai pengeluaran.
-                  </p>
-                </div>
-                <Wallet className="w-5 h-5 text-brand shrink-0 mt-1" aria-hidden="true" />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-0 sm:divide-x divide-line-subtle pt-4 border-t border-line-subtle">
-                <div className="sm:pr-4 space-y-0.5">
-                  <span className="text-xs text-ink-subtle block">Rekening Utama</span>
-                  <span className="font-mono text-sm font-bold text-ink tabular-nums block">
-                    Gaji &amp; KPR
-                  </span>
-                </div>
-                <div className="sm:px-4 pt-2 sm:pt-0 border-t sm:border-t-0 border-line-subtle space-y-0.5">
-                  <span className="text-xs text-ink-subtle block">Dompet Digital</span>
-                  <span className="font-mono text-sm font-bold text-ink tabular-nums block">
-                    Belanja &amp; Transport
-                  </span>
-                </div>
-                <div className="sm:pl-4 pt-2 sm:pt-0 border-t sm:border-t-0 border-line-subtle space-y-0.5">
-                  <span className="text-xs text-ink-subtle block">Kas Tunai</span>
-                  <span className="font-mono text-sm font-bold text-ink tabular-nums block">
-                    Pasar &amp; Kebutuhan Harian
-                  </span>
-                </div>
-              </div>
-            </OverviewStatCardShell>
-
-            {/* 02. Visual Analytics & AI Advisor */}
-            <OverviewStatCardShell
-              as="div"
-              tone="emerald"
-              delay={0.05}
-              className="lg:col-span-5"
-              contentClassName="p-6 space-y-4"
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div className="space-y-1.5">
-                  <span className="text-xs font-mono text-emerald-700 dark:text-emerald-400 font-semibold tabular-nums">
-                    02 · Analitik &amp; Penasihat Cerdas
-                  </span>
-                  <h3 className="text-lg font-semibold text-ink">
-                    Skor Kesehatan &amp; Audit Pengeluaran
-                  </h3>
-                  <p className="text-sm text-ink-muted leading-relaxed">
-                    Diagram donat persentase kategori, grafik harian kumulatif, serta rekomendasi pos non-esensial yang bisa dihemat.
-                  </p>
-                </div>
-                <BarChart3
-                  className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-1"
-                  aria-hidden="true"
-                />
-              </div>
-              <div className="pt-3 border-t border-line-subtle flex items-center justify-between text-xs">
-                <span className="text-ink-muted">Evaluasi 5 pilar keuangan keluarga</span>
-                <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                  0–100 Skor
-                </span>
-              </div>
-            </OverviewStatCardShell>
-
-            {/* 03. Budgets & Reminders */}
-            <OverviewStatCardShell
-              as="div"
-              tone="amber"
-              delay={0.08}
-              className="lg:col-span-4"
-              contentClassName="p-6 space-y-3"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-mono text-amber-700 dark:text-amber-400 font-semibold tabular-nums">
-                  03 · Anggaran &amp; Tagihan
-                </span>
-                <BellRing
-                  className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0"
-                  aria-hidden="true"
-                />
-              </div>
-              <h3 className="text-base font-semibold text-ink">
-                Kontrol Batas Bulanan &amp; Pengingat Jatuh Tempo
-              </h3>
-              <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
-                Pantau sisa plafon per kategori serta jadwal rutin listrik, Wi-Fi, dan cicilan sebelum melewati tanggal bayar.
-              </p>
-            </OverviewStatCardShell>
-
-            {/* 04. Google Sheets & PDF */}
-            <OverviewStatCardShell
-              as="div"
-              tone="brand"
-              delay={0.12}
-              className="lg:col-span-4"
-              contentClassName="p-6 space-y-3"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-mono text-brand-ink font-semibold tabular-nums">
-                  04 · Google Sheets &amp; PDF
-                </span>
-                <FileSpreadsheet className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
-              </div>
-              <h3 className="text-base font-semibold text-ink">
-                Ekspor Spreadsheet &amp; Laporan Cetak Resmi
-              </h3>
-              <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
-                Hubungkan buku kas ke Google Sheets pribadi atau unduh rekapitulasi bulanan dalam format PDF A4, Excel, dan CSV.
-              </p>
-            </OverviewStatCardShell>
-
-            {/* 05. Net Worth, Debts & Zakat */}
-            <OverviewStatCardShell
-              as="div"
-              tone="neutral"
-              delay={0.16}
-              className="lg:col-span-4"
-              contentClassName="p-6 space-y-3"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-mono text-ink-muted font-semibold tabular-nums">
-                  05 · Aset, Utang &amp; Zakat
-                </span>
-                <Calculator className="w-4 h-4 text-ink-muted shrink-0" aria-hidden="true" />
-              </div>
-              <h3 className="text-base font-semibold text-ink">
-                Kekayaan Bersih &amp; Perencanaan Zakat / THR
-              </h3>
-              <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
-                Hitung nilai aset emas dan tabungan dikurangi kewajiban cicilan, lengkap dengan kalkulator Zakat Mal dan alokasi THR.
-              </p>
-            </OverviewStatCardShell>
+            <LandingFeatureSlideshow
+              onStartLogin={handleGoogleLogin}
+              signingIn={signingIn}
+            />
           </div>
         </section>
 
-        {/* Section 3: Interactive 9 Pos Pengeluaran Keluarga Explorer */}
+        {/* Section 4: Interactive 9 Pos Pengeluaran Keluarga Explorer */}
         <section
           id="pos-pengeluaran"
           className="border-y border-line-subtle bg-surface/60 scroll-mt-20"
@@ -669,7 +561,7 @@ export function AuthGate() {
           </div>
         </section>
 
-        {/* Section 4: Security & Closing Conversion Band */}
+        {/* Section 5: Security & Closing Conversion Band */}
         <section
           id="keamanan"
           className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16 scroll-mt-20"
@@ -741,11 +633,11 @@ export function AuthGate() {
             <span>Buku Kas &amp; Perencanaan Keuangan Keluarga</span>
           </div>
           <div className="flex flex-wrap items-center gap-5">
-            <a href="#slideshow-fitur" className="hover:text-ink transition-colors whitespace-nowrap">
-              Slideshow Fitur
+            <a href="#fitur" className="hover:text-ink transition-colors whitespace-nowrap">
+              Menu Fitur
             </a>
-            <a href="#kapabilitas" className="hover:text-ink transition-colors whitespace-nowrap">
-              Kapabilitas
+            <a href="#slideshow-fitur" className="hover:text-ink transition-colors whitespace-nowrap">
+              Pratinjau
             </a>
             <a href="#pos-pengeluaran" className="hover:text-ink transition-colors whitespace-nowrap">
               Pos Pengeluaran

@@ -3,6 +3,10 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowUpDown,
+  Bell,
+  BellOff,
+  BellRing,
+  CalendarClock,
   CheckCircle2,
   Download,
   ExternalLink,
@@ -35,6 +39,7 @@ import {
   DOCUMENT_CATEGORIES,
   DOCUMENT_QUICK_TEMPLATES,
   DocumentCategoryId,
+  DocumentExpiryStatus,
   DocumentQuickTemplate,
   DriveAuthExpiredError,
   DriveFolderInfo,
@@ -44,6 +49,7 @@ import {
   fetchDriveFileBlob,
   formatFileSize,
   getCategoryLabel,
+  getDocumentExpiryStatus,
   getPreviewKind,
   listEmergencyDocuments,
   trashEmergencyDocument,
@@ -51,12 +57,25 @@ import {
   uploadEmergencyDocument,
   validateDocumentFile,
 } from '../lib/googleDriveService';
+import {
+  CachedDocumentExpiryAlert,
+  getBrowserNotificationPermission,
+  isBrowserNotificationSupported,
+  notifyExpiringDocumentsViaBrowser,
+  requestBrowserNotificationPermission,
+  saveCachedDocumentExpiryAlerts,
+  sendBrowserNotification,
+} from '../lib/notifications';
 import { ConfirmModal } from './ConfirmModal';
 
 interface DocumentVaultViewProps {
+  uid?: string;
   displayName: string;
   familyMembers: string[];
   privacyMasked?: boolean;
+  browserNotifEnabled?: boolean;
+  onToggleBrowserNotif?: (enabled: boolean) => void;
+  onDocumentAlertsSynced?: (alerts: CachedDocumentExpiryAlert[]) => void;
 }
 
 function formatDriveDate(iso: string): string {
@@ -75,6 +94,27 @@ function maskDocNumber(value: string, masked: boolean): string {
   if (!masked) return value;
   if (value.length <= 4) return '••••';
   return `${value.slice(0, 2)}••••••${value.slice(-2)}`;
+}
+
+function getExpiryBadgeClasses(status: DocumentExpiryStatus): string {
+  if (status.tier === 'expired' || status.tier === 'critical') {
+    return 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800/70';
+  }
+  if (status.tier === 'warning') {
+    return 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800/70';
+  }
+  return 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60';
+}
+
+function getExpiryCardAccentClasses(status: DocumentExpiryStatus | null): string {
+  if (!status) return 'border-line hover:border-brand/40';
+  if (status.tier === 'expired' || status.tier === 'critical') {
+    return 'border-rose-300 dark:border-rose-800/70 hover:border-rose-400 dark:hover:border-rose-700';
+  }
+  if (status.tier === 'warning') {
+    return 'border-amber-300 dark:border-amber-800/70 hover:border-amber-400 dark:hover:border-amber-700';
+  }
+  return 'border-line hover:border-brand/40';
 }
 
 function renderHighlightedText(text: string, query: string): React.ReactNode {
@@ -105,12 +145,24 @@ function renderHighlightedText(text: string, query: string): React.ReactNode {
 }
 
 export function DocumentVaultView({
+  uid = 'default',
   displayName,
   familyMembers,
   privacyMasked = false,
+  browserNotifEnabled = false,
+  onToggleBrowserNotif,
+  onDocumentAlertsSynced,
 }: DocumentVaultViewProps) {
   const [hasToken, setHasToken] = useState<boolean>(Boolean(getCachedDriveAccessToken()));
   const [authorizing, setAuthorizing] = useState(false);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(
+    () => getBrowserNotificationPermission(),
+  );
+  const [localNotifEnabled, setLocalNotifEnabled] = useState(browserNotifEnabled);
+  useEffect(() => {
+    setLocalNotifEnabled(browserNotifEnabled);
+  }, [browserNotifEnabled]);
+  const effectiveNotifEnabled = onToggleBrowserNotif ? browserNotifEnabled : localNotifEnabled;
 
   const [folder, setFolder] = useState<DriveFolderInfo | null>(null);
   const [documents, setDocuments] = useState<DriveVaultDocument[]>([]);
@@ -124,10 +176,11 @@ export function DocumentVaultView({
   const [selectedCategory, setSelectedCategory] = useState<DocumentCategoryId | 'all'>('all');
   const [selectedOwner, setSelectedOwner] = useState<string>('all');
   const [selectedFileType, setSelectedFileType] = useState<'all' | 'image' | 'pdf' | 'other'>('all');
-  const [sortBy, setSortBy] = useState<'priority_recent' | 'recent' | 'name_asc' | 'size_desc'>(
-    'priority_recent',
-  );
+  const [sortBy, setSortBy] = useState<
+    'priority_recent' | 'expiry_soonest' | 'recent' | 'name_asc' | 'size_desc'
+  >('priority_recent');
   const [onlyEmergency, setOnlyEmergency] = useState(false);
+  const [onlyExpiringSoon, setOnlyExpiringSoon] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   // Upload Panel State
@@ -139,6 +192,7 @@ export function DocumentVaultView({
   const [docCategory, setDocCategory] = useState<DocumentCategoryId>('ktp_identitas');
   const [docOwner, setDocOwner] = useState(displayName || 'Keluarga');
   const [docNumber, setDocNumber] = useState('');
+  const [docExpiryDate, setDocExpiryDate] = useState('');
   const [docNumberPlaceholder, setDocNumberPlaceholder] = useState('Opsional (NIK / No. Seri)');
   const [docNotes, setDocNotes] = useState('');
   const [docPriority, setDocPriority] = useState(true);
@@ -166,6 +220,7 @@ export function DocumentVaultView({
   const [editCategory, setEditCategory] = useState<DocumentCategoryId>('ktp_identitas');
   const [editOwner, setEditOwner] = useState('');
   const [editNumber, setEditNumber] = useState('');
+  const [editExpiryDate, setEditExpiryDate] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editPriority, setEditPriority] = useState(false);
   const [confirmEditSave, setConfirmEditSave] = useState(false);
@@ -246,6 +301,88 @@ export function DocumentVaultView({
       setDocuments([]);
     }
   }, [hasToken, loadVaultContents]);
+
+  // Sync expiry alerts cache & trigger automatic browser notification for < 30 days
+  useEffect(() => {
+    if (!hasToken) return;
+    const alerts: CachedDocumentExpiryAlert[] = documents
+      .filter((d) => Boolean(d.expiryDate))
+      .map((d) => ({
+        id: d.id,
+        name: d.name,
+        category: d.category,
+        ownerMember: d.ownerMember,
+        expiryDate: d.expiryDate,
+        isEmergencyPriority: d.isEmergencyPriority,
+      }));
+    saveCachedDocumentExpiryAlerts(uid, alerts);
+    onDocumentAlertsSynced?.(alerts);
+
+    if (effectiveNotifEnabled && notifPermission === 'granted' && alerts.length > 0) {
+      notifyExpiringDocumentsViaBrowser(uid, alerts);
+    }
+  }, [
+    hasToken,
+    documents,
+    uid,
+    effectiveNotifEnabled,
+    notifPermission,
+    onDocumentAlertsSynced,
+  ]);
+
+  async function handleEnableOrToggleBrowserNotifications() {
+    if (!isBrowserNotificationSupported()) {
+      setErrorMessage('Browser pada perangkat ini tidak mendukung notifikasi desktop.');
+      return;
+    }
+
+    if (effectiveNotifEnabled && notifPermission === 'granted') {
+      if (onToggleBrowserNotif) onToggleBrowserNotif(false);
+      else setLocalNotifEnabled(false);
+      setStatusMessage('Pengingat notifikasi browser otomatis dijeda.');
+      return;
+    }
+
+    const perm = await requestBrowserNotificationPermission();
+    setNotifPermission(perm);
+
+    if (perm === 'granted') {
+      if (onToggleBrowserNotif) onToggleBrowserNotif(true);
+      else setLocalNotifEnabled(true);
+
+      const alerts: CachedDocumentExpiryAlert[] = documents
+        .filter((d) => Boolean(d.expiryDate))
+        .map((d) => ({
+          id: d.id,
+          name: d.name,
+          category: d.category,
+          ownerMember: d.ownerMember,
+          expiryDate: d.expiryDate,
+          isEmergencyPriority: d.isEmergencyPriority,
+        }));
+      const result = notifyExpiringDocumentsViaBrowser(uid, alerts, { force: true });
+      if (result.candidatesCount > 0) {
+        setStatusMessage(
+          `Notifikasi browser otomatis aktif. ${result.candidatesCount} dokumen masa berlaku < 30 hari sudah diingatkan.`,
+        );
+      } else {
+        sendBrowserNotification(
+          'Pengingat Dokumen Aktif',
+          'Browser akan memberi tahu otomatis jika ada dokumen dengan masa berlaku kurang dari 30 hari.',
+          { tag: 'kas-keluarga-doc-enabled' },
+        );
+        setStatusMessage(
+          'Pengingat notifikasi browser otomatis aktif untuk dokumen dengan masa berlaku < 30 hari.',
+        );
+      }
+    } else if (perm === 'denied') {
+      if (onToggleBrowserNotif) onToggleBrowserNotif(false);
+      else setLocalNotifEnabled(false);
+      setErrorMessage(
+        'Izin notifikasi diblokir oleh browser. Klik ikon gembok/pengaturan situs di bilah alamat browser untuk mengizinkan notifikasi.',
+      );
+    }
+  }
 
   async function handleConnectDrive() {
     if (authorizing) return;
@@ -354,6 +491,7 @@ export function DocumentVaultView({
     setSelectedFile(null);
     setDocTitle('');
     setDocNumber('');
+    setDocExpiryDate('');
     setDocNotes('');
     setDocNumberPlaceholder('Opsional (NIK / No. Seri)');
     setUploadProgress(0);
@@ -397,6 +535,7 @@ export function DocumentVaultView({
           category: docCategory,
           ownerMember: docOwner.trim() || 'Keluarga',
           docNumber: docNumber.trim(),
+          expiryDate: docExpiryDate.trim(),
           notes: docNotes.trim(),
           isEmergencyPriority: docPriority,
         },
@@ -514,6 +653,7 @@ export function DocumentVaultView({
     setEditCategory(doc.category);
     setEditOwner(doc.ownerMember);
     setEditNumber(doc.docNumber);
+    setEditExpiryDate(doc.expiryDate || '');
     setEditNotes(doc.notes);
     setEditPriority(doc.isEmergencyPriority);
     setConfirmEditSave(false);
@@ -536,6 +676,7 @@ export function DocumentVaultView({
         category: editCategory,
         ownerMember: editOwner.trim() || 'Keluarga',
         docNumber: editNumber.trim(),
+        expiryDate: editExpiryDate.trim(),
         notes: editNotes.trim(),
         isEmergencyPriority: editPriority,
       });
@@ -626,6 +767,10 @@ export function DocumentVaultView({
   const matchesNonCategoryFilters = useCallback(
     (doc: DriveVaultDocument): boolean => {
       if (onlyEmergency && !doc.isEmergencyPriority) return false;
+      if (onlyExpiringSoon) {
+        const exp = getDocumentExpiryStatus(doc.expiryDate);
+        if (!exp || exp.daysRemaining > 30) return false;
+      }
       if (selectedOwner !== 'all' && doc.ownerMember.trim() !== selectedOwner) return false;
       if (selectedFileType !== 'all') {
         const kind = getPreviewKind(doc.mimeType, doc.name);
@@ -642,10 +787,13 @@ export function DocumentVaultView({
       if (terms.length === 0) return true;
 
       const catMeta = categoryMetaMap.get(doc.category);
+      const expStatus = getDocumentExpiryStatus(doc.expiryDate);
       const searchableBlob = [
         doc.name,
         doc.ownerMember,
         doc.docNumber,
+        doc.expiryDate,
+        expStatus?.badgeLabel || '',
         doc.notes,
         catMeta?.label || '',
         catMeta?.shortLabel || '',
@@ -656,7 +804,7 @@ export function DocumentVaultView({
 
       return terms.every((term) => searchableBlob.includes(term));
     },
-    [onlyEmergency, selectedOwner, selectedFileType, searchQuery, categoryMetaMap],
+    [onlyEmergency, onlyExpiringSoon, selectedOwner, selectedFileType, searchQuery, categoryMetaMap],
   );
 
   const preCategoryFilteredDocuments = useMemo(
@@ -680,6 +828,14 @@ export function DocumentVaultView({
         : preCategoryFilteredDocuments.filter((doc) => doc.category === selectedCategory);
 
     return [...list].sort((a, b) => {
+      if (sortBy === 'expiry_soonest') {
+        const expA = getDocumentExpiryStatus(a.expiryDate);
+        const expB = getDocumentExpiryStatus(b.expiryDate);
+        if (expA && expB) return expA.daysRemaining - expB.daysRemaining;
+        if (expA) return -1;
+        if (expB) return 1;
+        return b.modifiedTime.localeCompare(a.modifiedTime);
+      }
       if (sortBy === 'name_asc') {
         return a.name.localeCompare(b.name, 'id');
       }
@@ -698,7 +854,8 @@ export function DocumentVaultView({
     selectedCategory !== 'all' ||
     selectedOwner !== 'all' ||
     selectedFileType !== 'all' ||
-    onlyEmergency;
+    onlyEmergency ||
+    onlyExpiringSoon;
 
   function resetAllFilters() {
     setSearchQuery('');
@@ -706,6 +863,7 @@ export function DocumentVaultView({
     setSelectedOwner('all');
     setSelectedFileType('all');
     setOnlyEmergency(false);
+    setOnlyExpiringSoon(false);
     setSortBy('priority_recent');
   }
 
@@ -717,10 +875,28 @@ export function DocumentVaultView({
     () => documents.filter((d) => d.isEmergencyPriority).length,
     [documents],
   );
+  const expiryStats = useMemo(() => {
+    let expiredCount = 0;
+    let within30DaysCount = 0;
+    documents.forEach((doc) => {
+      const status = getDocumentExpiryStatus(doc.expiryDate);
+      if (!status) return;
+      if (status.tier === 'expired') expiredCount += 1;
+      else if (status.tier === 'critical' || status.tier === 'warning') within30DaysCount += 1;
+    });
+    return {
+      expiredCount,
+      within30DaysCount,
+      attentionCount: expiredCount + within30DaysCount,
+    };
+  }, [documents]);
 
   const activePreviewKind = previewDoc
     ? getPreviewKind(previewMime || previewDoc.mimeType, previewDoc.name)
     : 'other';
+  const previewExpiryStatus = previewDoc
+    ? getDocumentExpiryStatus(previewDoc.expiryDate)
+    : null;
 
   return (
     <div className="space-y-6">
@@ -742,6 +918,43 @@ export function DocumentVaultView({
 
           {hasToken && (
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {notifPermission !== 'unsupported' && (
+                <button
+                  type="button"
+                  onClick={() => void handleEnableOrToggleBrowserNotifications()}
+                  title={
+                    notifPermission === 'denied'
+                      ? 'Izin notifikasi diblokir di pengaturan browser'
+                      : effectiveNotifEnabled && notifPermission === 'granted'
+                        ? 'Klik untuk menjeda notifikasi browser otomatis (< 30 hari)'
+                        : 'Aktifkan pengingat notifikasi browser otomatis untuk dokumen < 30 hari'
+                  }
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium border rounded-lg transition-colors ${
+                    effectiveNotifEnabled && notifPermission === 'granted'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800/70 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/60'
+                      : notifPermission === 'denied'
+                        ? 'bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/60'
+                        : 'bg-surface-muted hover:bg-surface-hover text-ink border-line'
+                  }`}
+                >
+                  {effectiveNotifEnabled && notifPermission === 'granted' ? (
+                    <>
+                      <BellRing className="w-3.5 h-3.5 shrink-0" />
+                      <span>Notif Otomatis Aktif</span>
+                    </>
+                  ) : notifPermission === 'denied' ? (
+                    <>
+                      <BellOff className="w-3.5 h-3.5 shrink-0" />
+                      <span>Notif Diblokir</span>
+                    </>
+                  ) : (
+                    <>
+                      <Bell className="w-3.5 h-3.5 text-brand shrink-0" />
+                      <span>Aktifkan Notif &lt;30 Hr</span>
+                    </>
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void loadVaultContents()}
@@ -888,7 +1101,7 @@ export function DocumentVaultView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3 pt-3 border-t border-line-subtle">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-line-subtle">
                 <div>
                   <p className="text-xs text-ink-subtle">Total Arsip</p>
                   <p className="text-lg font-bold font-mono tabular-nums text-ink">
@@ -899,6 +1112,20 @@ export function DocumentVaultView({
                   <p className="text-xs text-ink-subtle">Prioritas Darurat</p>
                   <p className="text-lg font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
                     {emergencyCount}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-ink-subtle">Kedaluwarsa / ≤30 Hr</p>
+                  <p
+                    className={`text-lg font-bold font-mono tabular-nums ${
+                      expiryStats.expiredCount > 0
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : expiryStats.within30DaysCount > 0
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  >
+                    {expiryStats.attentionCount}
                   </p>
                 </div>
                 <div>
@@ -929,6 +1156,59 @@ export function DocumentVaultView({
               </div>
             </div>
           </div>
+
+          {/* Automatic 30-Day Expiry Alert Banner */}
+          {expiryStats.attentionCount > 0 && (
+            <div
+              className={`rounded-xl border p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+                expiryStats.expiredCount > 0
+                  ? 'border-rose-300 dark:border-rose-800/70 bg-rose-50/80 dark:bg-rose-950/30 text-rose-900 dark:text-rose-200'
+                  : 'border-amber-300 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200'
+              }`}
+              role="status"
+            >
+              <div className="flex items-start gap-2.5">
+                <CalendarClock className="w-4 h-4 shrink-0 mt-0.5" />
+                <div className="text-xs sm:text-sm space-y-0.5">
+                  <p className="font-semibold">
+                    {expiryStats.expiredCount > 0
+                      ? `${expiryStats.expiredCount} dokumen sudah kedaluwarsa`
+                      : `${expiryStats.within30DaysCount} dokumen mendekati masa berlaku (≤ 30 hari)`}
+                    {expiryStats.expiredCount > 0 && expiryStats.within30DaysCount > 0
+                      ? ` dan ${expiryStats.within30DaysCount} dokumen akan habis dalam 30 hari ke depan`
+                      : ''}
+                    .
+                  </p>
+                  <p className="text-xs opacity-85">
+                    Periksa dokumen identitas, paspor, SIM, STNK, atau polis asuransi yang perlu diperpanjang.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {notifPermission !== 'unsupported' &&
+                  !(effectiveNotifEnabled && notifPermission === 'granted') && (
+                    <button
+                      type="button"
+                      onClick={() => void handleEnableOrToggleBrowserNotifications()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-current/25 bg-surface/90 hover:bg-surface transition-colors"
+                    >
+                      <BellRing className="w-3.5 h-3.5 shrink-0" />
+                      <span>Aktifkan Notifikasi Browser</span>
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOnlyExpiringSoon(true);
+                    setSortBy('expiry_soonest');
+                  }}
+                  className="inline-flex items-center justify-center px-3 py-1.5 text-xs font-semibold rounded-lg border border-current/25 bg-surface/80 hover:bg-surface transition-colors"
+                >
+                  Tampilkan yang Perlu Perhatian
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Inline Upload Panel */}
           <AnimatePresence>
@@ -1119,18 +1399,44 @@ export function DocumentVaultView({
                       </div>
                     </div>
 
-                    <div className="space-y-1">
-                      <label htmlFor="doc-notes-input" className="block text-xs font-medium text-ink-muted">
-                        Catatan Tambahan (Opsional)
-                      </label>
-                      <input
-                        id="doc-notes-input"
-                        type="text"
-                        value={docNotes}
-                        onChange={(e) => setDocNotes(e.target.value)}
-                        placeholder="Misal: Asli disimpan di map biru lemari kamar / masa berlaku s.d. 2029"
-                        className="w-full px-3 py-2 min-h-[42px] text-sm text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <label htmlFor="doc-expiry-input" className="block text-xs font-medium text-ink-muted">
+                            Masa Berlaku / Kedaluwarsa (Opsional)
+                          </label>
+                          {docExpiryDate && (
+                            <button
+                              type="button"
+                              onClick={() => setDocExpiryDate('')}
+                              className="text-[11px] font-medium text-ink-subtle hover:text-ink"
+                            >
+                              Hapus tanggal
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          id="doc-expiry-input"
+                          type="date"
+                          value={docExpiryDate}
+                          onChange={(e) => setDocExpiryDate(e.target.value)}
+                          className="w-full px-3 py-2 min-h-[42px] text-sm font-mono text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor="doc-notes-input" className="block text-xs font-medium text-ink-muted">
+                          Catatan Tambahan (Opsional)
+                        </label>
+                        <input
+                          id="doc-notes-input"
+                          type="text"
+                          value={docNotes}
+                          onChange={(e) => setDocNotes(e.target.value)}
+                          placeholder="Misal: Disimpan di map biru lemari kamar"
+                          className="w-full px-3 py-2 min-h-[42px] text-sm text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
+                        />
+                      </div>
                     </div>
 
                     <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
@@ -1256,21 +1562,27 @@ export function DocumentVaultView({
                 </select>
               </div>
 
-              {/* Sort Selector + Emergency Toggle */}
-              <div className="lg:col-span-3 flex gap-2">
-                <div className="relative flex-1">
+              {/* Sort Selector + Expiry & Emergency Toggles */}
+              <div className="lg:col-span-3 flex flex-wrap sm:flex-nowrap gap-2">
+                <div className="relative flex-1 min-w-[130px]">
                   <ArrowUpDown className="w-3.5 h-3.5 text-ink-subtle absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <select
                     value={sortBy}
                     onChange={(e) =>
                       setSortBy(
-                        e.target.value as 'priority_recent' | 'recent' | 'name_asc' | 'size_desc',
+                        e.target.value as
+                          | 'priority_recent'
+                          | 'expiry_soonest'
+                          | 'recent'
+                          | 'name_asc'
+                          | 'size_desc',
                       )
                     }
                     aria-label="Urutkan dokumen"
                     className="w-full pl-8 pr-2.5 py-2 min-h-[40px] text-xs text-ink bg-surface-muted/60 border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
                   >
                     <option value="priority_recent">Darurat &amp; Terbaru</option>
+                    <option value="expiry_soonest">Masa Berlaku Terdekat</option>
                     <option value="recent">Terbaru Diubah</option>
                     <option value="name_asc">Nama A–Z</option>
                     <option value="size_desc">Ukuran Terbesar</option>
@@ -1279,8 +1591,27 @@ export function DocumentVaultView({
 
                 <button
                   type="button"
+                  onClick={() => setOnlyExpiringSoon((v) => !v)}
+                  className={`inline-flex items-center justify-center gap-1 px-2.5 py-2 min-h-[40px] text-xs font-medium rounded-lg border transition-colors shrink-0 ${
+                    onlyExpiringSoon
+                      ? 'border-rose-500/60 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300'
+                      : 'border-line text-ink-muted hover:text-ink hover:bg-surface-hover'
+                  }`}
+                  title="Tampilkan dokumen kedaluwarsa atau habis dalam 30 hari"
+                >
+                  <CalendarClock className="w-3.5 h-3.5" />
+                  <span>≤30 Hr</span>
+                  {expiryStats.attentionCount > 0 && (
+                    <span className="font-mono tabular-nums text-[11px]">
+                      ({expiryStats.attentionCount})
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setOnlyEmergency((v) => !v)}
-                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium rounded-lg border transition-colors shrink-0 ${
+                  className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 min-h-[40px] text-xs font-medium rounded-lg border transition-colors shrink-0 ${
                     onlyEmergency
                       ? 'border-amber-500/60 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
                       : 'border-line text-ink-muted hover:text-ink hover:bg-surface-hover'
@@ -1288,7 +1619,7 @@ export function DocumentVaultView({
                   title="Tampilkan hanya dokumen berstatus Prioritas Darurat"
                 >
                   <ShieldAlert className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Darurat</span>
+                  <span className="hidden xl:inline">Darurat</span>
                 </button>
               </div>
             </div>
@@ -1416,10 +1747,11 @@ export function DocumentVaultView({
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {filteredDocuments.map((doc) => {
                 const kind = getPreviewKind(doc.mimeType, doc.name);
+                const expiryStatus = getDocumentExpiryStatus(doc.expiryDate);
                 return (
                   <article
                     key={doc.id}
-                    className="bg-surface border border-line rounded-xl p-4 flex flex-col justify-between gap-3.5 hover:border-brand/40 transition-colors"
+                    className={`bg-surface border rounded-xl p-4 flex flex-col justify-between gap-3.5 transition-colors ${getExpiryCardAccentClasses(expiryStatus)}`}
                   >
                     <div className="space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
@@ -1441,11 +1773,22 @@ export function DocumentVaultView({
                           </div>
                         </div>
 
-                        {doc.isEmergencyPriority && (
-                          <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
-                            Darurat
-                          </span>
-                        )}
+                        <div className="shrink-0 flex flex-col items-end gap-1">
+                          {doc.isEmergencyPriority && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                              Darurat
+                            </span>
+                          )}
+                          {expiryStatus && (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md border ${getExpiryBadgeClasses(expiryStatus)}`}
+                              title={`Masa berlaku: ${expiryStatus.formattedDate}`}
+                            >
+                              <CalendarClock className="w-3 h-3 shrink-0" />
+                              <span>{expiryStatus.badgeLabel}</span>
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs pt-2 border-t border-line-subtle">
@@ -1462,15 +1805,15 @@ export function DocumentVaultView({
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-ink-subtle">Ukuran</dt>
-                          <dd className="font-mono tabular-nums text-ink-muted">
-                            {formatFileSize(doc.sizeBytes)}
+                          <dt className="text-ink-subtle">Masa Berlaku</dt>
+                          <dd className="font-mono tabular-nums text-ink-muted truncate">
+                            {expiryStatus ? expiryStatus.formattedDate : 'Tanpa batas'}
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-ink-subtle">Diperbarui</dt>
-                          <dd className="font-mono tabular-nums text-ink-muted">
-                            {formatDriveDate(doc.modifiedTime)}
+                          <dt className="text-ink-subtle">Ukuran / Diubah</dt>
+                          <dd className="font-mono tabular-nums text-ink-muted truncate">
+                            {formatFileSize(doc.sizeBytes)} · {formatDriveDate(doc.modifiedTime)}
                           </dd>
                         </div>
                       </dl>
@@ -1694,7 +2037,7 @@ export function DocumentVaultView({
 
               {/* Metadata Footer */}
               <div className="px-4 sm:px-5 py-3 border-t border-line-subtle bg-surface flex flex-wrap items-center justify-between gap-3 text-xs">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ink-muted">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-ink-muted">
                   <span>
                     Nomor:{' '}
                     <strong className="font-mono text-ink">
@@ -1712,6 +2055,16 @@ export function DocumentVaultView({
                     >
                       {revealNumberInPreview ? 'Sembunyikan Nomor' : 'Tampilkan Nomor'}
                     </button>
+                  )}
+                  {previewExpiryStatus && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md border ${getExpiryBadgeClasses(previewExpiryStatus)}`}
+                    >
+                      <CalendarClock className="w-3 h-3" />
+                      <span>
+                        {previewExpiryStatus.badgeLabel} ({previewExpiryStatus.formattedDate})
+                      </span>
+                    </span>
                   )}
                   {previewDoc.notes && (
                     <span className="truncate max-w-md" title={previewDoc.notes}>
@@ -1805,16 +2158,40 @@ export function DocumentVaultView({
                       />
                     </div>
                   </div>
-                  <div className="space-y-1">
-                    <label className="block text-xs font-medium text-ink-muted">
-                      Nomor Dokumen / Referensi
-                    </label>
-                    <input
-                      type="text"
-                      value={editNumber}
-                      onChange={(e) => setEditNumber(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-mono text-ink bg-surface border border-line rounded-lg"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-ink-muted">
+                        Nomor Dokumen / Referensi
+                      </label>
+                      <input
+                        type="text"
+                        value={editNumber}
+                        onChange={(e) => setEditNumber(e.target.value)}
+                        className="w-full px-3 py-2 text-sm font-mono text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-xs font-medium text-ink-muted">
+                          Masa Berlaku / Kedaluwarsa
+                        </label>
+                        {editExpiryDate && (
+                          <button
+                            type="button"
+                            onClick={() => setEditExpiryDate('')}
+                            className="text-[11px] font-medium text-ink-subtle hover:text-ink"
+                          >
+                            Hapus
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="date"
+                        value={editExpiryDate}
+                        onChange={(e) => setEditExpiryDate(e.target.value)}
+                        className="w-full px-3 py-2 text-sm font-mono text-ink bg-surface border border-line rounded-lg"
+                      />
+                    </div>
                   </div>
                   <div className="space-y-1">
                     <label className="block text-xs font-medium text-ink-muted">

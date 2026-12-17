@@ -129,8 +129,18 @@ export interface DriveVaultDocument {
   category: DocumentCategoryId;
   ownerMember: string;
   docNumber: string;
+  expiryDate: string; // YYYY-MM-DD or ''
   notes: string;
   isEmergencyPriority: boolean;
+}
+
+export type DocumentExpiryTier = 'expired' | 'critical' | 'warning' | 'valid';
+
+export interface DocumentExpiryStatus {
+  tier: DocumentExpiryTier;
+  daysRemaining: number;
+  formattedDate: string;
+  badgeLabel: string;
 }
 
 interface RawDriveFile {
@@ -165,6 +175,11 @@ function parseCategory(raw?: string): DocumentCategoryId {
   return 'lainnya';
 }
 
+function normalizeExpiryDate(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : '';
+}
+
 function clampPropertyByteLength(value: string, maxBytes = 80): string {
   const trimmed = value.trim();
   if (!trimmed) return '';
@@ -184,12 +199,14 @@ function buildCompactAppProperties(meta: {
   category: DocumentCategoryId;
   ownerMember: string;
   docNumber: string;
+  expiryDate?: string;
   isEmergencyPriority: boolean;
 }): Record<string, string> {
   return {
     docCategory: meta.category,
     ownerMember: clampPropertyByteLength(meta.ownerMember, 70),
     docNumber: clampPropertyByteLength(meta.docNumber, 70),
+    expiryDate: normalizeExpiryDate(meta.expiryDate),
     isEmergencyPriority: meta.isEmergencyPriority ? 'true' : 'false',
   };
 }
@@ -207,8 +224,82 @@ function mapRawDriveFile(raw: RawDriveFile): DriveVaultDocument {
     category: parseCategory(props.docCategory),
     ownerMember: props.ownerMember || 'Keluarga',
     docNumber: props.docNumber || '',
+    expiryDate: normalizeExpiryDate(props.expiryDate),
     notes: raw.description || '',
     isEmergencyPriority: props.isEmergencyPriority === 'true',
+  };
+}
+
+export function getDocumentExpiryStatus(
+  expiryDate?: string,
+  referenceDate: Date = new Date(),
+): DocumentExpiryStatus | null {
+  const normalized = normalizeExpiryDate(expiryDate);
+  if (!normalized) return null;
+
+  const [yearStr, monthStr, dayStr] = normalized.split('-');
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const day = Number(dayStr);
+  if (!year || !month || !day) return null;
+
+  const targetLocalMidnight = new Date(year, month - 1, day).getTime();
+  const todayLocalMidnight = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate(),
+  ).getTime();
+
+  const daysRemaining = Math.round((targetLocalMidnight - todayLocalMidnight) / 86_400_000);
+  const formattedDate = new Date(year, month - 1, day).toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+
+  if (daysRemaining < 0) {
+    const overdueDays = Math.abs(daysRemaining);
+    return {
+      tier: 'expired',
+      daysRemaining,
+      formattedDate,
+      badgeLabel:
+        overdueDays === 1 ? 'Kedaluwarsa kemarin' : `Kedaluwarsa ${overdueDays} hr lalu`,
+    };
+  }
+
+  if (daysRemaining === 0) {
+    return {
+      tier: 'critical',
+      daysRemaining,
+      formattedDate,
+      badgeLabel: 'Kedaluwarsa hari ini',
+    };
+  }
+
+  if (daysRemaining <= 7) {
+    return {
+      tier: 'critical',
+      daysRemaining,
+      formattedDate,
+      badgeLabel: `Segera habis (${daysRemaining} hr)`,
+    };
+  }
+
+  if (daysRemaining <= 30) {
+    return {
+      tier: 'warning',
+      daysRemaining,
+      formattedDate,
+      badgeLabel: `H-30: ${daysRemaining} hari lagi`,
+    };
+  }
+
+  return {
+    tier: 'valid',
+    daysRemaining,
+    formattedDate,
+    badgeLabel: `Aktif s.d. ${formattedDate}`,
   };
 }
 
@@ -350,6 +441,7 @@ export interface UploadDocumentParams {
   category: DocumentCategoryId;
   ownerMember: string;
   docNumber: string;
+  expiryDate?: string;
   notes: string;
   isEmergencyPriority: boolean;
 }
@@ -372,6 +464,7 @@ export function uploadEmergencyDocument(
       category: params.category,
       ownerMember: params.ownerMember || 'Keluarga',
       docNumber: params.docNumber,
+      expiryDate: params.expiryDate,
       isEmergencyPriority: params.isEmergencyPriority,
     }),
   };
@@ -449,6 +542,7 @@ export async function updateEmergencyDocumentMetadata(
     category: DocumentCategoryId;
     ownerMember: string;
     docNumber: string;
+    expiryDate?: string;
     notes: string;
     isEmergencyPriority: boolean;
   },
@@ -466,6 +560,7 @@ export async function updateEmergencyDocumentMetadata(
         category: updates.category,
         ownerMember: updates.ownerMember || 'Keluarga',
         docNumber: updates.docNumber,
+        expiryDate: updates.expiryDate,
         isEmergencyPriority: updates.isEmergencyPriority,
       }),
     }),

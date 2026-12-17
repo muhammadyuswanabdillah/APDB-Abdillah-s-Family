@@ -6,6 +6,7 @@ import {
   BookOpenCheck,
   Calculator,
   FileSpreadsheet,
+  Flame,
   FolderLock,
   HandCoins,
   History,
@@ -22,6 +23,7 @@ import {
   Target,
   TrendingUp,
   Users,
+  UtensilsCrossed,
   Wallet,
 } from 'lucide-react';
 import { ActiveTab } from '../types/finance';
@@ -109,6 +111,16 @@ export const MARKETPLACE_TABS: MarketplaceTabMeta[] = [
     keywords: 'wishlist shopee tokopedia daftar belanja kebutuhan',
   },
   {
+    id: 'mealplan',
+    label: 'Menu Makan & Dapur',
+    shortLabel: 'Menu Dapur',
+    group: 'transaksi',
+    icon: UtensilsCrossed,
+    iconBoxClass:
+      'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border-amber-200/70 dark:border-amber-800/50',
+    keywords: 'menu makan masak dapur mingguan belanja resep pagi musik radio',
+  },
+  {
     id: 'debts',
     label: 'Hutang & Split Bill',
     shortLabel: 'Split & Hutang',
@@ -127,6 +139,16 @@ export const MARKETPLACE_TABS: MarketplaceTabMeta[] = [
     iconBoxClass:
       'bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 border-teal-200/70 dark:border-teal-800/50',
     keywords: 'nabung impian dana darurat umroh rumah pendidikan kpr',
+  },
+  {
+    id: 'streak',
+    label: 'Streak Hemat & Wrapped',
+    shortLabel: 'Streak Hemat',
+    group: 'perencanaan',
+    icon: Flame,
+    iconBoxClass:
+      'bg-orange-50 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400 border-orange-200/70 dark:border-orange-800/50',
+    keywords: 'streak hemat no spend day gamifikasi badge celengan wrapped bulanan',
   },
   {
     id: 'reminders',

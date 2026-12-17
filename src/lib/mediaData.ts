@@ -655,3 +655,64 @@ export function parseYouTubeVideoId(input: string): string | null {
   }
   return null;
 }
+
+export function buildYouTubeExternalUrl(item: YouTubeItem): string {
+  if (item.playlistId && item.videoId.startsWith('pl:')) {
+    return `https://www.youtube.com/playlist?list=${encodeURIComponent(item.playlistId)}`;
+  }
+  if (item.playlistId) {
+    return `https://www.youtube.com/watch?v=${encodeURIComponent(item.videoId)}&list=${encodeURIComponent(item.playlistId)}`;
+  }
+  if (item.channelId) {
+    return `https://www.youtube.com/channel/${encodeURIComponent(item.channelId)}`;
+  }
+  return `https://www.youtube.com/watch?v=${encodeURIComponent(item.videoId)}`;
+}
+
+export function buildYouTubeEmbedUrl(
+  item: YouTubeItem,
+  queueItems: YouTubeItem[] = [],
+  queueSequential = true,
+): string {
+  if (item.playlistId && !item.videoId.startsWith('pl:') && !item.videoId.startsWith('ch:')) {
+    return `https://www.youtube.com/embed/${encodeURIComponent(item.videoId)}?list=${encodeURIComponent(item.playlistId)}&rel=0`;
+  }
+  if (item.playlistId) {
+    return `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(item.playlistId)}&rel=0`;
+  }
+  if (item.channelId) {
+    const uploadsPlaylist = `UU${item.channelId.slice(2)}`;
+    return `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(uploadsPlaylist)}&rel=0`;
+  }
+
+  if (queueSequential && queueItems.length > 1) {
+    const upcomingIds = queueItems
+      .map((q) => q.videoId)
+      .filter((id) => Boolean(id) && !id.startsWith('pl:') && !id.startsWith('ch:') && id !== item.videoId);
+    if (upcomingIds.length > 0) {
+      return `https://www.youtube.com/embed/${encodeURIComponent(item.videoId)}?playlist=${encodeURIComponent(upcomingIds.slice(0, 40).join(','))}&rel=0`;
+    }
+  }
+
+  return `https://www.youtube.com/embed/${encodeURIComponent(item.videoId)}?rel=0`;
+}
+
+export async function fetchYouTubeOEmbedMeta(
+  targetUrl: string,
+): Promise<{ title?: string; author_name?: string } | null> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? window.setTimeout(() => controller.abort(), 2200) : null;
+  try {
+    const res = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(targetUrl)}&format=json`,
+      { signal: controller?.signal },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { title?: string; author_name?: string };
+    return data && typeof data === 'object' ? data : null;
+  } catch {
+    return null;
+  } finally {
+    if (timeoutId !== null) window.clearTimeout(timeoutId);
+  }
+}

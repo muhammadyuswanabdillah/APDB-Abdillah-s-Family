@@ -24,15 +24,22 @@ import {
   Volume2,
   VolumeX,
   X,
+  ListPlus,
+  ListVideo,
 } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { AudioEqualizerPanel } from './AudioEqualizerPanel';
 import { DeviceMediaPlayer } from './DeviceMediaPlayer';
 import { SleepTimerBar } from './SleepTimerBar';
 import {
+  buildYouTubeEmbedUrl,
+  buildYouTubeExternalUrl,
   BUILTIN_STREAMING_LINKS,
+  fetchYouTubeOEmbedMeta,
   getCustomStreamingLinks,
   parseM3uPlaylist,
+  parseYouTubeChannelId,
+  parseYouTubePlaylistId,
   parseYouTubeVideoId,
   resolveInAppPlayback,
   sanitizeExternalHttpUrl,
@@ -41,6 +48,7 @@ import {
 import {
   AudioEqualizerSettings,
   DeviceMediaItem,
+  DeviceMediaKind,
   MediaTabKind,
   MusicTrack,
   RadioStation,
@@ -59,6 +67,20 @@ export interface ActiveAudioState {
   volume: number;
   muted: boolean;
   elapsedSec: number;
+}
+
+export interface DeviceMediaBackgroundState {
+  isPlaying: boolean;
+  activeTitle: string | null;
+  activeKind: DeviceMediaKind | null;
+  count: number;
+}
+
+export interface DeviceMediaController {
+  togglePlayPause: () => void;
+  stop: () => void;
+  next: () => void;
+  prev: () => void;
 }
 
 export interface SleepTimerStateProp {
@@ -98,6 +120,8 @@ interface MediaViewProps {
   onSelectYoutube: (videoId: string) => void;
   onAddYoutubeItem: (item: YouTubeItem) => void;
   onDeleteYoutubeItem: (id: string) => void;
+  onDeviceMediaStateChange?: (state: DeviceMediaBackgroundState) => void;
+  onRegisterDeviceMediaController?: (controller: DeviceMediaController | null) => void;
 }
 
 function formatSeconds(totalSec: number): string {
@@ -135,6 +159,8 @@ export function MediaView({
   onSelectYoutube,
   onAddYoutubeItem,
   onDeleteYoutubeItem,
+  onDeviceMediaStateChange,
+  onRegisterDeviceMediaController,
 }: MediaViewProps) {
   const [subTab, setSubTab] = useState<MediaTabKind>('device');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -190,7 +216,21 @@ export function MediaView({
   }, []);
 
   const [deviceAudioPlaying, setDeviceAudioPlaying] = useState(false);
+  const [deviceMeta, setDeviceMeta] = useState<{
+    title: string | null;
+    kind: DeviceMediaKind | null;
+    count: number;
+  }>({ title: null, kind: null, count: 0 });
   const deviceAnalyserGetterRef = useRef<((target: Uint8Array) => boolean) | null>(null);
+
+  useEffect(() => {
+    onDeviceMediaStateChange?.({
+      isPlaying: deviceAudioPlaying,
+      activeTitle: deviceMeta.title,
+      activeKind: deviceMeta.kind,
+      count: deviceMeta.count,
+    });
+  }, [deviceAudioPlaying, deviceMeta.title, deviceMeta.kind, deviceMeta.count, onDeviceMediaStateChange]);
 
   const handleRegisterDeviceAnalyser = useCallback(
     (getter: ((target: Uint8Array) => boolean) | null) => {
@@ -229,6 +269,9 @@ export function MediaView({
   const [ytTitle, setYtTitle] = useState('');
   const [ytChannel, setYtChannel] = useState('');
   const [ytError, setYtError] = useState<string | null>(null);
+  const [ytNotice, setYtNotice] = useState<string | null>(null);
+  const [ytSaving, setYtSaving] = useState(false);
+  const [ytQueueSequential, setYtQueueSequential] = useState(true);
 
   // TV & Film Gratis states
   const [customStreamingLinks, setCustomStreamingLinks] = useState<StreamingLinkItem[]>(() =>
@@ -388,36 +431,145 @@ export function MediaView({
     setShowAddRadio(false);
   }
 
-  function handlePlayOrSaveYoutube(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitYoutubeLinks(playImmediately: boolean) {
     setYtError(null);
-    const parsedId = parseYouTubeVideoId(ytInput);
-    if (!parsedId) {
-      setYtError('Tautan atau ID YouTube tidak dikenali. Contoh: https://youtu.be/jfKfPfyJRdk');
+    setYtNotice(null);
+
+    const rawTokens = ytInput
+      .split(/[\n,\s]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+
+    if (rawTokens.length === 0) {
+      setYtError('Masukkan tautan YouTube, link playlist, atau ID video terlebih dahulu.');
       return;
     }
 
-    // Pause audio/radio when starting a YouTube video to avoid overlapping sound
-    if (audioState.isPlaying) {
+    const parsedEntries: Array<{
+      raw: string;
+      videoId: string;
+      playlistId?: string;
+      channelId?: string;
+      canonicalUrl: string;
+    }> = [];
+
+    for (const token of rawTokens) {
+      const vid = parseYouTubeVideoId(token);
+      const plId = parseYouTubePlaylistId(token);
+      const chId = parseYouTubeChannelId(token);
+
+      if (vid) {
+        parsedEntries.push({
+          raw: token,
+          videoId: vid,
+          playlistId: plId || undefined,
+          canonicalUrl: plId
+            ? `https://www.youtube.com/watch?v=${vid}&list=${plId}`
+            : `https://www.youtube.com/watch?v=${vid}`,
+        });
+      } else if (plId) {
+        parsedEntries.push({
+          raw: token,
+          videoId: `pl:${plId}`,
+          playlistId: plId,
+          canonicalUrl: `https://www.youtube.com/playlist?list=${plId}`,
+        });
+      } else if (chId) {
+        parsedEntries.push({
+          raw: token,
+          videoId: `ch:${chId}`,
+          channelId: chId,
+          canonicalUrl: `https://www.youtube.com/channel/${chId}`,
+        });
+      }
+    }
+
+    if (parsedEntries.length === 0) {
+      setYtError(
+        'Tautan atau ID YouTube tidak dikenali. Contoh: https://youtu.be/jfKfPfyJRdk atau https://youtube.com/playlist?list=...',
+      );
+      return;
+    }
+
+    if (playImmediately && audioState.isPlaying) {
       onStopAudio();
     }
 
-    const existing = youtubeItems.find((i) => i.videoId === parsedId);
-    if (!existing) {
-      onAddYoutubeItem({
-        id: `yt-${Date.now()}`,
-        title: ytTitle.trim() || `Video YouTube (${parsedId})`,
-        channel: ytChannel.trim() || 'Daftar Putar Keluarga',
-        urlOrId: ytInput.trim(),
-        videoId: parsedId,
-        category: 'Pilihan Sendiri',
-        isCustom: true,
-      });
+    setYtSaving(true);
+    let addedCount = 0;
+    let firstTargetId = parsedEntries[0].videoId;
+
+    try {
+      for (let i = 0; i < parsedEntries.length; i += 1) {
+        const entry = parsedEntries[i];
+        const existing = youtubeItems.find((item) => item.videoId === entry.videoId);
+        if (existing) {
+          if (i === 0) firstTargetId = existing.videoId;
+          continue;
+        }
+
+        let resolvedTitle = parsedEntries.length === 1 ? ytTitle.trim() : '';
+        let resolvedChannel = parsedEntries.length === 1 ? ytChannel.trim() : '';
+
+        if (!resolvedTitle || !resolvedChannel) {
+          const meta = await fetchYouTubeOEmbedMeta(entry.canonicalUrl);
+          if (meta) {
+            if (!resolvedTitle && meta.title) resolvedTitle = meta.title;
+            if (!resolvedChannel && meta.author_name) resolvedChannel = meta.author_name;
+          }
+        }
+
+        const fallbackTitle = entry.playlistId
+          ? `Playlist YouTube (${entry.playlistId.slice(0, 10)})`
+          : entry.channelId
+            ? `Channel YouTube`
+            : `Video YouTube (${entry.videoId})`;
+
+        onAddYoutubeItem({
+          id: `yt-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+          title: resolvedTitle || fallbackTitle,
+          channel: resolvedChannel || 'Playlist Keluarga',
+          urlOrId: entry.raw,
+          videoId: entry.videoId,
+          playlistId: entry.playlistId,
+          channelId: entry.channelId,
+          category: entry.playlistId ? 'Playlist YouTube' : 'Tersimpan di Playlist',
+          isCustom: true,
+        });
+        addedCount += 1;
+      }
+
+      if (playImmediately) {
+        onSelectYoutube(firstTargetId);
+      }
+
+      setYtInput('');
+      setYtTitle('');
+      setYtChannel('');
+      setYtNotice(
+        addedCount > 0
+          ? `${addedCount} tautan YouTube berhasil disimpan ke Playlist.`
+          : 'Tautan tersebut sudah tersimpan di Playlist YouTube Anda.',
+      );
+    } finally {
+      setYtSaving(false);
     }
-    onSelectYoutube(parsedId);
-    setYtInput('');
-    setYtTitle('');
-    setYtChannel('');
+  }
+
+  function handlePlayOrSaveYoutube(e: React.FormEvent) {
+    e.preventDefault();
+    void submitYoutubeLinks(true);
+  }
+
+  function handleStepYoutubePlaylist(delta: -1 | 1) {
+    if (youtubeItems.length === 0) return;
+    const currentIdx = youtubeItems.findIndex((y) => y.videoId === activeYouTubeItem?.videoId);
+    const nextIdx =
+      currentIdx < 0
+        ? 0
+        : (currentIdx + delta + youtubeItems.length) % youtubeItems.length;
+    if (audioState.isPlaying) onStopAudio();
+    onSelectYoutube(youtubeItems[nextIdx].videoId);
   }
 
   function handleSubmitCustomStream(e: React.FormEvent) {
@@ -808,7 +960,9 @@ export function MediaView({
           onPauseBackgroundAudio={onStopAudio}
           isBackgroundAudioPlaying={audioState.isPlaying}
           onPlaybackStateChange={setDeviceAudioPlaying}
+          onActiveItemMetaChange={setDeviceMeta}
           onRegisterAnalyser={handleRegisterDeviceAnalyser}
+          onRegisterController={onRegisterDeviceMediaController}
           sleepStopSignal={sleepTimer.stopSignal}
         />
         <AudioEqualizerPanel
@@ -1100,8 +1254,8 @@ export function MediaView({
               <>
                 <div className="aspect-video w-full rounded-lg overflow-hidden bg-slate-950 border border-line">
                   <iframe
-                    key={activeYouTubeItem.videoId}
-                    src={`https://www.youtube.com/embed/${activeYouTubeItem.videoId}?rel=0`}
+                    key={`${activeYouTubeItem.videoId}-${ytQueueSequential ? 'q' : 's'}`}
+                    src={buildYouTubeEmbedUrl(activeYouTubeItem, youtubeItems, ytQueueSequential)}
                     title={activeYouTubeItem.title}
                     sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                     referrerPolicy="strict-origin-when-cross-origin"
@@ -1111,7 +1265,7 @@ export function MediaView({
                   />
                 </div>
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <h3 className="text-base font-semibold text-ink">
                       {activeYouTubeItem.title}
                     </h3>
@@ -1119,48 +1273,94 @@ export function MediaView({
                       {activeYouTubeItem.channel} · {activeYouTubeItem.category}
                     </p>
                   </div>
-                  <a
-                    href={`https://www.youtube.com/watch?v=${activeYouTubeItem.videoId}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Buka di YouTube</span>
-                  </a>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleStepYoutubePlaylist(-1)}
+                      disabled={youtubeItems.length <= 1}
+                      className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg border border-line bg-surface hover:bg-surface-hover text-ink-muted hover:text-ink disabled:opacity-40 transition-colors"
+                      aria-label="Video playlist sebelumnya"
+                      title="Sebelumnya"
+                    >
+                      <SkipBack className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStepYoutubePlaylist(1)}
+                      disabled={youtubeItems.length <= 1}
+                      className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg border border-line bg-surface hover:bg-surface-hover text-ink-muted hover:text-ink disabled:opacity-40 transition-colors"
+                      aria-label="Video playlist berikutnya"
+                      title="Berikutnya"
+                    >
+                      <SkipForward className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setYtQueueSequential((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium rounded-lg border transition-colors ${
+                        ytQueueSequential
+                          ? 'bg-brand-soft text-brand-ink border-brand/30'
+                          : 'bg-surface text-ink-muted border-line hover:bg-surface-hover'
+                      }`}
+                      title="Putar otomatis berurutan sesuai daftar playlist"
+                    >
+                      <ListVideo className="w-3.5 h-3.5 shrink-0" />
+                      <span>{ytQueueSequential ? 'Putar Berurutan: Aktif' : 'Putar Berurutan: Mati'}</span>
+                    </button>
+                    <a
+                      href={buildYouTubeExternalUrl(activeYouTubeItem)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Buka di YouTube</span>
+                    </a>
+                  </div>
                 </div>
               </>
             ) : (
               <div className="py-16 text-center text-sm text-ink-subtle">
-                Tempelkan tautan YouTube di sebelah kanan untuk memulai pemutaran.
+                Tempelkan tautan YouTube di sebelah kanan untuk memulai pemutaran dan menyimpannya ke playlist.
               </div>
             )}
           </div>
 
           <div className="lg:col-span-5 bg-surface border border-line rounded-xl p-5 space-y-5">
             <form onSubmit={handlePlayOrSaveYoutube} className="space-y-3 border-b border-line-subtle pb-4">
-              <h3 className="text-sm font-semibold text-ink">Putar & Simpan Video YouTube</h3>
-              <input
-                type="text"
+              <div>
+                <h3 className="text-sm font-semibold text-ink">Tambah Link YouTube ke Playlist</h3>
+                <p className="text-[11px] text-ink-subtle mt-0.5">
+                  Mendukung tautan video, Shorts, playlist YouTube, atau banyak tautan sekaligus (pisahkan baris). Semua tautan otomatis tersimpan di perangkat.
+                </p>
+              </div>
+              <textarea
+                rows={2}
                 required
                 value={ytInput}
                 onChange={(e) => setYtInput(e.target.value)}
-                placeholder="Tempel URL YouTube atau ID Video..."
-                className="w-full px-3 py-2.5 min-h-[44px] text-xs text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !ytInput.includes('\n')) {
+                    e.preventDefault();
+                    void submitYoutubeLinks(true);
+                  }
+                }}
+                placeholder="Tempel URL video / playlist YouTube atau ID Video..."
+                className="w-full px-3 py-2 text-xs text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand resize-y"
               />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input
                   type="text"
                   value={ytTitle}
                   onChange={(e) => setYtTitle(e.target.value)}
-                  placeholder="Judul (opsional)"
+                  placeholder="Judul (otomatis jika kosong)"
                   className="px-3 py-2 min-h-[40px] text-xs text-ink bg-surface border border-line rounded-lg"
                 />
                 <input
                   type="text"
                   value={ytChannel}
                   onChange={(e) => setYtChannel(e.target.value)}
-                  placeholder="Channel (opsional)"
+                  placeholder="Channel (otomatis jika kosong)"
                   className="px-3 py-2 min-h-[40px] text-xs text-ink bg-surface border border-line rounded-lg"
                 />
               </div>
@@ -1169,17 +1369,42 @@ export function MediaView({
                   {ytError}
                 </p>
               )}
-              <button
-                type="submit"
-                className="w-full px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg transition-colors"
-              >
-                Putar Video Sekarang
-              </button>
+              {ytNotice && (
+                <p className="text-xs text-emerald-700 dark:text-emerald-400" role="status">
+                  {ytNotice}
+                </p>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="submit"
+                  disabled={ytSaving}
+                  className="w-full px-3.5 py-2.5 min-h-[42px] inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg transition-colors disabled:opacity-60"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>{ytSaving ? 'Menyimpan...' : 'Simpan & Putar'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={ytSaving}
+                  onClick={() => void submitYoutubeLinks(false)}
+                  className="w-full px-3.5 py-2.5 min-h-[42px] inline-flex items-center justify-center gap-1.5 text-xs font-medium text-ink bg-surface-muted hover:bg-surface-hover border border-line rounded-lg transition-colors disabled:opacity-60"
+                >
+                  <ListPlus className="w-3.5 h-3.5 text-brand" />
+                  <span>Simpan ke Playlist</span>
+                </button>
+              </div>
             </form>
 
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-ink-muted">Daftar Putar YouTube</p>
-              <div className="divide-y divide-line-subtle">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-ink-muted">
+                  Playlist YouTube Tersimpan
+                </p>
+                <span className="text-[11px] font-mono tabular-nums text-ink-subtle">
+                  {youtubeItems.length} item
+                </span>
+              </div>
+              <div className="divide-y divide-line-subtle max-h-[380px] overflow-y-auto pr-1">
                 {youtubeItems.map((item) => {
                   const active = activeYouTubeItem?.videoId === item.videoId;
                   return (
@@ -1206,6 +1431,7 @@ export function MediaView({
                         </p>
                         <p className="text-[11px] text-ink-subtle truncate">
                           {item.channel} · {item.category}
+                          {item.isCustom ? ' · Tersimpan' : ''}
                         </p>
                       </button>
                       {item.isCustom && (

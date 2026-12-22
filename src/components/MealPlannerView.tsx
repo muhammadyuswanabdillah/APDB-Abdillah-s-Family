@@ -40,6 +40,7 @@ import {
   WeeklyMealGrid,
 } from '../types/finance';
 import { ActiveAudioState } from './MediaView';
+import { LeftoverMealAdvisorPanel } from './LeftoverMealAdvisorPanel';
 
 interface MealPlannerViewProps {
   uid: string;
@@ -714,6 +715,46 @@ export function MealPlannerView({
           )}
         </section>
       </div>
+
+      <LeftoverMealAdvisorPanel
+        selectedDayLabel={MEAL_DAYS.find((d) => d.key === selectedDay)?.label || 'Senin'}
+        kitchenRemaining={kitchenRemaining}
+        onApplyMealToSlot={(dish, slot, ingredients, notes) => {
+          const nextMeal: PlannedMealItem = {
+            dishName: dish,
+            notes: notes.slice(0, 120),
+            ingredients,
+          };
+          const nextGrid: WeeklyMealGrid = {
+            ...mealGrid,
+            [selectedDay]: {
+              ...mealGrid[selectedDay],
+              [slot]: nextMeal,
+            },
+          };
+          persistGrid(nextGrid);
+          setFeedback(`"${dish}" dipasang ke jadwal hari ${MEAL_DAYS.find((d) => d.key === selectedDay)?.label || selectedDay}.`);
+          window.setTimeout(() => setFeedback(null), 3500);
+        }}
+        onAddMissingToShopping={(ingredients) => {
+          ingredients.forEach((ing, idx) => {
+            onSaveShoppingItem({
+              id: `shop-adv-${Date.now()}-${idx}`,
+              title: `${ing.name} (${ing.qtyLabel})`,
+              category: 'Keperluan Rumah Tangga',
+              estimatedPrice: ing.estimatedPrice,
+              actualPrice: 0,
+              quantity: 1,
+              priority: 'Penting',
+              checked: false,
+              notes: 'Dari Asisten Menu Sisa Bahan',
+              createdAt: new Date().toISOString().slice(0, 10),
+            });
+          });
+          setFeedback(`${ingredients.length} bahan tambahan ditambahkan ke Daftar Belanja.`);
+          window.setTimeout(() => setFeedback(null), 3500);
+        }}
+      />
     </div>
   );
 }

@@ -36,6 +36,7 @@ import {
   DebtPaymentLog,
   DebtReceivableItem,
 } from '../types/finance';
+import { ItemizedSplitBillPanel } from './ItemizedSplitBillPanel';
 
 interface DebtsViewProps {
   uid?: string;
@@ -1440,7 +1441,12 @@ export function DebtsView({
         </div>
       ) : (
         /* Split Bill & Arisan Keluarga */
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="space-y-6">
+          <ItemizedSplitBillPanel
+            memberOptions={memberOptions}
+            onSaveReceivable={onSaveItem}
+          />
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           {/* Kalkulator Split Bill */}
           <section className="xl:col-span-6 bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-3 border-b border-line-subtle pb-3">
@@ -1895,6 +1901,7 @@ export function DebtsView({
               </div>
             )}
           </section>
+          </div>
         </div>
       )}
     </div>

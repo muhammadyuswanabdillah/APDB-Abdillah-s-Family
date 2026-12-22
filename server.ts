@@ -10,8 +10,10 @@ import { WebSocket, WebSocketServer } from 'ws';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   useMultiFileAuthState,
+  type WAMessage,
   type WASocket,
 } from '@whiskeysockets/baileys';
 import QRCode from 'qrcode';
@@ -2054,6 +2056,20 @@ async function startServer() {
   // =========================================================================
   type WaWebConnStatus = 'disconnected' | 'connecting' | 'qr_ready' | 'connected' | 'error';
 
+  interface WaIncomingCandidate {
+    id: string;
+    senderJid: string;
+    senderPhone: string;
+    senderName: string;
+    fromSelf: boolean;
+    rawText: string;
+    dateHint: string;
+    receivedAt: number;
+    hasImage: boolean;
+    imageBase64?: string;
+    imageMime?: string;
+  }
+
   interface WaWebUserSession {
     uid: string;
     status: WaWebConnStatus;
@@ -2067,10 +2083,17 @@ async function startServer() {
     reconnectTimer: ReturnType<typeof setTimeout> | null;
     manualDisconnect: boolean;
     connectingPromise: Promise<void> | null;
+    incomingQueue: WaIncomingCandidate[];
+    sentMessageIds: Set<string>;
+    seenIncomingIds: Set<string>;
   }
 
   const WA_SESSIONS_ROOT = path.resolve(__dirname, '.wa-sessions');
   const SAFE_WA_UID_REGEX = /^[a-zA-Z0-9_-]{6,128}$/;
+  const WA_MAX_INCOMING_QUEUE = 40;
+  const WA_MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+  const WA_NOMINAL_HINT_REGEX =
+    /(\/catat\b|\brp\b|\b\d{1,3}(?:[.,]\d{3})+\b|\b\d+(?:[.,]\d+)?\s*(?:rb|ribu|k|jt|juta)\b|\b(?:beli|bayar|gaji|masuk|keluar|bensin|bbm|makan|belanja|parkir|tol|listrik|wifi|transfer)\b.{0,28}\d{3,})/i;
   const waUserSessions = new Map<string, WaWebUserSession>();
 
   const waSilentLogger = {
@@ -2132,9 +2155,89 @@ async function startServer() {
       reconnectTimer: null,
       manualDisconnect: false,
       connectingPromise: null,
+      incomingQueue: [],
+      sentMessageIds: new Set<string>(),
+      seenIncomingIds: new Set<string>(),
     };
     waUserSessions.set(uid, created);
     return created;
+  }
+
+  function rememberSentWaId(session: WaWebUserSession, messageId: string | null | undefined) {
+    if (!messageId) return;
+    session.sentMessageIds.add(messageId);
+    if (session.sentMessageIds.size > 200) {
+      const first = session.sentMessageIds.values().next().value;
+      if (first) session.sentMessageIds.delete(first);
+    }
+  }
+
+  function extractWaMessageText(msg: WAMessage): string {
+    const content = msg.message;
+    if (!content) return '';
+    return (
+      content.conversation ||
+      content.extendedTextMessage?.text ||
+      content.imageMessage?.caption ||
+      content.documentWithCaptionMessage?.message?.documentMessage?.caption ||
+      ''
+    ).trim();
+  }
+
+  function parseWaTxFallback(rawText: string, dateHint: string) {
+    const cleaned = rawText.replace(/^\/catat\s*/i, '').trim();
+    const isIncome = /\b(gaji|masuk|bonus|terima|profit|untung|thr|dividen|freelance|income)\b/i.test(cleaned);
+    const amountRegex = /(?:rp\.?\s*)?(\d+(?:[.,]\d+)?)\s*(jt|juta|rb|ribu|k)?\b/i;
+    const match = cleaned.match(amountRegex);
+    let amount = 0;
+    if (match) {
+      const numRaw = match[1].replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
+      const base = Number.parseFloat(numRaw);
+      const unit = (match[2] || '').toLowerCase();
+      if (Number.isFinite(base) && base > 0) {
+        if (unit === 'jt' || unit === 'juta') amount = Math.round(base * 1_000_000);
+        else if (unit === 'rb' || unit === 'ribu' || unit === 'k') amount = Math.round(base * 1_000);
+        else amount = Math.round(base);
+      }
+    }
+    const lower = cleaned.toLowerCase();
+    let category: string = isIncome ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0];
+    if (isIncome) {
+      if (/\b(bonus|thr|tunjangan)\b/.test(lower)) category = 'Bonus & Tunjangan';
+      else if (/\b(usaha|jualan|sampingan|freelance|order)\b/.test(lower)) category = 'Usaha & Sampingan';
+      else if (/\b(dividen|bunga|investasi|profit)\b/.test(lower)) category = 'Investasi & Dividen';
+      else if (!/\bgaji\b/.test(lower)) category = 'Sumber Dana Lainnya';
+    } else {
+      if (/\b(bensin|bbm|pertalite|pertamax|solar|shell|spbu|pertamina)\b/.test(lower)) category = 'BBM';
+      else if (/\b(listrik|pln|token)\b/.test(lower)) category = 'Listrik';
+      else if (/\b(wifi|internet|indihome|biznet|pulsa|paket data|kuota)\b/.test(lower)) category = 'Tagihan Internet';
+      else if (/\b(kpr|angsuran|cicilan rumah|kontrakan|ipl)\b/.test(lower)) category = 'Angsuran Rumah';
+      else if (/\b(orang tua|ibu|ayah|mama|papa|bapak)\b/.test(lower)) category = 'Kasih Orang Tua';
+      else if (/\b(liburan|wisata|hotel|jalan-jalan|rekreasi)\b/.test(lower)) category = 'Dana Liburan';
+      else if (/\b(kereta|krl|mrt|lrt|kai|commuter)\b/.test(lower)) category = 'Tiket Kereta';
+      else if (/\b(parkir|stasiun|valet)\b/.test(lower)) category = 'Parkir Stasiun';
+    }
+    let fundingSourceHint = '';
+    if (/\b(bca)\b/i.test(cleaned)) fundingSourceHint = 'BCA';
+    else if (/\b(mandiri|livin)\b/i.test(cleaned)) fundingSourceHint = 'Mandiri';
+    else if (/\b(bri|brimo)\b/i.test(cleaned)) fundingSourceHint = 'BRI';
+    else if (/\b(bni)\b/i.test(cleaned)) fundingSourceHint = 'BNI';
+    else if (/\b(gopay)\b/i.test(cleaned)) fundingSourceHint = 'GoPay';
+    else if (/\b(ovo)\b/i.test(cleaned)) fundingSourceHint = 'OVO';
+    else if (/\b(dana)\b/i.test(cleaned)) fundingSourceHint = 'DANA';
+    else if (/\b(qris|jago|seabank|bsi)\b/i.test(cleaned)) {
+      const bm = cleaned.match(/\b(qris|jago|seabank|bsi)\b/i);
+      if (bm) fundingSourceHint = bm[1];
+    } else if (/\b(cash|tunai|dompet)\b/i.test(cleaned)) fundingSourceHint = 'Tunai';
+
+    return {
+      type: isIncome ? ('income' as const) : ('expense' as const),
+      category,
+      amount: Math.max(0, Math.min(100_000_000_000, amount)),
+      transactionDate: dateHint,
+      description: cleaned.slice(0, 140) || 'Catatan WhatsApp',
+      fundingSourceHint,
+    };
   }
 
   function serializeWaSession(uid: string) {
@@ -2155,12 +2258,13 @@ async function startServer() {
       status: session.status,
       qrDataUrl: session.qrDataUrl,
       phone: session.phone,
-      pushName: session.pushName,
-      lastError: session.lastError,
-      updatedAt: session.updatedAt,
-      hasSavedSession,
-    };
-  }
+        pushName: session.pushName,
+        lastError: session.lastError,
+        updatedAt: session.updatedAt,
+        hasSavedSession,
+        pendingIncomingCount: session.incomingQueue.length,
+      };
+    }
 
   async function connectWaSessionForUid(uid: string): Promise<void> {
     const session = getOrCreateWaSession(uid);
@@ -2216,6 +2320,81 @@ async function startServer() {
 
       sock.ev.on('creds.update', () => {
         void saveCreds().catch(() => {});
+      });
+
+      sock.ev.on('messages.upsert', ({ messages, type }) => {
+        if (session.sock !== sock || type !== 'notify') return;
+        for (const msg of messages) {
+          const msgId = msg.key?.id || '';
+          const remoteJid = msg.key?.remoteJid || '';
+          if (!msgId || !remoteJid) continue;
+          if (
+            remoteJid.endsWith('@g.us') ||
+            remoteJid === 'status@broadcast' ||
+            remoteJid.endsWith('@newsletter')
+          ) {
+            continue;
+          }
+          if (session.sentMessageIds.has(msgId) || session.seenIncomingIds.has(msgId)) continue;
+
+          const senderDigits = remoteJid.split(':')[0]?.split('@')[0]?.replace(/[^\d]/g, '') || '';
+          const selfDigits = session.phone || '';
+          const fromSelf = Boolean(msg.key?.fromMe);
+          // For outgoing messages, only capture self-notes (Message Yourself) or explicit /catat commands
+          const textRaw = extractWaMessageText(msg);
+          const hasImage = Boolean(msg.message?.imageMessage);
+          const isSelfChat = Boolean(selfDigits && senderDigits === selfDigits);
+          const explicitCmd = /^\/catat\b/i.test(textRaw);
+
+          if (fromSelf && !isSelfChat && !explicitCmd) continue;
+          if (!hasImage && (!textRaw || !WA_NOMINAL_HINT_REGEX.test(textRaw))) continue;
+
+          session.seenIncomingIds.add(msgId);
+          if (session.seenIncomingIds.size > 500) {
+            const first = session.seenIncomingIds.values().next().value;
+            if (first) session.seenIncomingIds.delete(first);
+          }
+
+          const tsSec = Number(msg.messageTimestamp) || Math.floor(Date.now() / 1000);
+          const dateHint = new Date(tsSec * 1000).toISOString().slice(0, 10);
+          const candidate: WaIncomingCandidate = {
+            id: msgId,
+            senderJid: remoteJid,
+            senderPhone: senderDigits,
+            senderName: String(msg.pushName || (fromSelf ? 'Saya' : senderDigits || 'WhatsApp')).slice(0, 48),
+            fromSelf,
+            rawText: (textRaw || (hasImage ? 'Foto struk belanja via WhatsApp' : '')).slice(0, 320),
+            dateHint,
+            receivedAt: Date.now(),
+            hasImage,
+          };
+
+          const enqueue = () => {
+            session.incomingQueue.push(candidate);
+            if (session.incomingQueue.length > WA_MAX_INCOMING_QUEUE) {
+              session.incomingQueue.splice(0, session.incomingQueue.length - WA_MAX_INCOMING_QUEUE);
+            }
+            session.updatedAt = Date.now();
+          };
+
+          if (hasImage && msg.message?.imageMessage) {
+            const mimeRaw = String(msg.message.imageMessage.mimetype || 'image/jpeg').split(';')[0].toLowerCase();
+            if (ALLOWED_IMAGE_MIME.has(mimeRaw)) {
+              void downloadMediaMessage(msg, 'buffer', {}, { logger: waSilentLogger as never, reuploadRequest: sock.updateMediaMessage })
+                .then((buf) => {
+                  if (Buffer.isBuffer(buf) && buf.length > 0 && buf.length <= WA_MAX_IMAGE_BYTES) {
+                    candidate.imageBase64 = buf.toString('base64');
+                    candidate.imageMime = mimeRaw === 'image/jpg' ? 'image/jpeg' : mimeRaw;
+                  }
+                })
+                .catch(() => {})
+                .finally(enqueue);
+              continue;
+            }
+          }
+
+          enqueue();
+        }
       });
 
       sock.ev.on('connection.update', (update) => {
@@ -2496,6 +2675,7 @@ async function startServer() {
       }
 
       const sent = await session.sock.sendMessage(targetJid, { text });
+      rememberSentWaId(session, sent?.key?.id);
       res.json({
         ok: true,
         to: targetDigits,
@@ -2508,6 +2688,437 @@ async function startServer() {
             ? `Gagal mengirim pesan WhatsApp Web: ${err.message.slice(0, 100)}`
             : 'Gagal mengirim pesan melalui WhatsApp Web.',
       });
+    }
+  });
+
+  app.get('/api/whatsapp-web/incoming', async (req, res) => {
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({ error: 'Sesi login tidak valid.' });
+      return;
+    }
+    const userLimit = checkRateLimit(`wa_web_in:${authUser.uid}`, 40, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu banyak sinkronisasi pesan WA. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+    const session = waUserSessions.get(authUser.uid);
+    const items = (session?.incomingQueue || []).map((item) => ({
+      id: item.id,
+      senderPhone: item.senderPhone,
+      senderName: item.senderName,
+      fromSelf: item.fromSelf,
+      rawText: item.rawText,
+      dateHint: item.dateHint,
+      receivedAt: item.receivedAt,
+      hasImage: item.hasImage,
+    }));
+    res.json({
+      connected: Boolean(session && session.status === 'connected'),
+      items,
+    });
+  });
+
+  app.post('/api/whatsapp-web/parse-incoming', async (req, res) => {
+    if (!req.is('application/json')) {
+      res.status(415).json({ error: 'Format permintaan harus berupa JSON.' });
+      return;
+    }
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({ error: 'Sesi login tidak valid.' });
+      return;
+    }
+    const userLimit = checkRateLimit(`wa_web_parse:${authUser.uid}`, 15, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu sering memproses pesan WA. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+
+    const body = req.body as {
+      todayDate?: unknown;
+      manualText?: unknown;
+      sendConfirmReply?: unknown;
+      expenseCategories?: unknown;
+      incomeCategories?: unknown;
+    };
+    const todayDate =
+      typeof body?.todayDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.todayDate)
+        ? body.todayDate
+        : new Date().toISOString().slice(0, 10);
+    const manualText = typeof body?.manualText === 'string' ? body.manualText.trim().slice(0, 320) : '';
+    const sendConfirmReply = Boolean(body?.sendConfirmReply);
+    const validExpenseCats = Array.isArray(body?.expenseCategories)
+      ? body.expenseCategories
+          .filter((c): c is string => typeof c === 'string' && c.trim().length > 0 && c.length <= 60)
+          .slice(0, 40)
+      : [...EXPENSE_CATEGORIES];
+    const validIncomeCats = Array.isArray(body?.incomeCategories)
+      ? body.incomeCategories
+          .filter((c): c is string => typeof c === 'string' && c.trim().length > 0 && c.length <= 60)
+          .slice(0, 40)
+      : [...INCOME_CATEGORIES];
+
+    const session = waUserSessions.get(authUser.uid);
+    const targets: WaIncomingCandidate[] = manualText
+      ? [
+          {
+            id: `manual-${Date.now()}`,
+            senderJid: '',
+            senderPhone: session?.phone || '',
+            senderName: 'Simulasi WA',
+            fromSelf: true,
+            rawText: manualText,
+            dateHint: todayDate,
+            receivedAt: Date.now(),
+            hasImage: false,
+          },
+        ]
+      : [...(session?.incomingQueue || [])].slice(-12);
+
+    if (targets.length === 0) {
+      res.json({ drafts: [], mode: 'empty' });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    const byId = new Map(targets.map((t) => [t.id, t]));
+    const draftResults: Array<{
+      id: string;
+      senderPhone: string;
+      senderName: string;
+      rawText: string;
+      type: 'income' | 'expense';
+      category: string;
+      amount: number;
+      transactionDate: string;
+      description: string;
+      fundingSourceHint: string;
+      hasImage: boolean;
+    }> = [];
+
+    try {
+      if (apiKey) {
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+
+        // Parse receipt image items individually for highest accuracy
+        for (const item of targets.filter((t) => t.hasImage && t.imageBase64 && t.imageMime)) {
+          try {
+            const imgRes = await ai.models.generateContent({
+              model: 'gemini-4-hydrogen',
+              contents: [
+                {
+                  inlineData: {
+                    data: item.imageBase64!,
+                    mimeType: item.imageMime!,
+                  },
+                },
+                `Baca total transaksi pada foto struk belanja/bukti transfer ini. Keterangan tambahan pengirim: "${item.rawText}". Tanggal acuan: ${item.dateHint}. Kategori pengeluaran valid: ${validExpenseCats.join(', ')}. Kategori pemasukan valid: ${validIncomeCats.join(', ')}. Kembalikan JSON object {type, category, amount, transactionDate, description, fundingSourceHint}.`,
+              ],
+              config: {
+                responseMimeType: 'application/json',
+                responseSchema: {
+                  type: Type.OBJECT,
+                  properties: {
+                    type: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    amount: { type: Type.INTEGER },
+                    transactionDate: { type: Type.STRING },
+                    description: { type: Type.STRING },
+                    fundingSourceHint: { type: Type.STRING },
+                  },
+                  required: ['type', 'category', 'amount', 'transactionDate', 'description'],
+                },
+              },
+            });
+            const parsed = JSON.parse((imgRes.text ?? '{}').trim()) as Record<string, unknown>;
+            const amount = Math.max(0, Math.min(100_000_000_000, Math.round(Number(parsed.amount) || 0)));
+            if (amount > 0) {
+              const txType = parsed.type === 'income' ? 'income' : 'expense';
+              const cats = txType === 'income' ? validIncomeCats : validExpenseCats;
+              const category = typeof parsed.category === 'string' && cats.includes(parsed.category)
+                ? parsed.category
+                : cats[0];
+              draftResults.push({
+                id: item.id,
+                senderPhone: item.senderPhone,
+                senderName: item.senderName,
+                rawText: item.rawText,
+                type: txType,
+                category,
+                amount,
+                transactionDate:
+                  typeof parsed.transactionDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.transactionDate)
+                    ? parsed.transactionDate
+                    : item.dateHint,
+                description: String(parsed.description || item.rawText || 'Struk WhatsApp').slice(0, 140),
+                fundingSourceHint: String(parsed.fundingSourceHint || '').slice(0, 40),
+                hasImage: true,
+              });
+            }
+          } catch {
+            // Fall through to text fallback if image parse fails
+          }
+        }
+
+        const textItems = targets.filter((t) => !draftResults.some((d) => d.id === t.id));
+        if (textItems.length > 0) {
+          try {
+            const payloadList = textItems.map((t) => ({
+              id: t.id,
+              rawText: t.rawText.replace(/^\/catat\s*/i, '').trim(),
+              dateHint: t.dateHint,
+            }));
+            const aiRes = await ai.models.generateContent({
+              model: 'gemini-4-hydrogen',
+              contents: [
+                `Tanggal hari ini: ${todayDate}.`,
+                'Ubah pesan catatan keuangan WhatsApp bahasa Indonesia berikut menjadi JSON array transaksi. Jika bukan transaksi/tidak ada nominal, set amount = 0.',
+                'Ekstrak petunjuk sumber dana (mis. BCA, Mandiri, BRI, GoPay, OVO, DANA, QRIS, Tunai) ke fundingSourceHint.',
+                `Kategori pengeluaran valid: ${validExpenseCats.join(', ')}.`,
+                `Kategori pemasukan valid: ${validIncomeCats.join(', ')}.`,
+                `Daftar pesan: ${JSON.stringify(payloadList)}`,
+              ].join(' '),
+              config: {
+                responseMimeType: 'application/json',
+                responseSchema: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      id: { type: Type.STRING },
+                      type: { type: Type.STRING },
+                      category: { type: Type.STRING },
+                      amount: { type: Type.INTEGER },
+                      transactionDate: { type: Type.STRING },
+                      description: { type: Type.STRING },
+                      fundingSourceHint: { type: Type.STRING },
+                    },
+                    required: ['id', 'type', 'category', 'amount', 'transactionDate', 'description'],
+                  },
+                },
+              },
+            });
+            const parsedArr = JSON.parse((aiRes.text ?? '[]').trim()) as Array<Record<string, unknown>>;
+            if (Array.isArray(parsedArr)) {
+              for (const row of parsedArr) {
+                const orig = byId.get(String(row.id || ''));
+                if (!orig) continue;
+                const amount = Math.max(0, Math.min(100_000_000_000, Math.round(Number(row.amount) || 0)));
+                if (amount <= 0) continue;
+                const txType = row.type === 'income' ? 'income' : 'expense';
+                const cats = txType === 'income' ? validIncomeCats : validExpenseCats;
+                const category =
+                  typeof row.category === 'string' && cats.includes(row.category)
+                    ? row.category
+                    : cats[0];
+                draftResults.push({
+                  id: orig.id,
+                  senderPhone: orig.senderPhone,
+                  senderName: orig.senderName,
+                  rawText: orig.rawText,
+                  type: txType,
+                  category,
+                  amount,
+                  transactionDate:
+                    typeof row.transactionDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.transactionDate)
+                      ? row.transactionDate
+                      : orig.dateHint,
+                  description: String(row.description || orig.rawText).slice(0, 140),
+                  fundingSourceHint: String(row.fundingSourceHint || '').slice(0, 40),
+                  hasImage: orig.hasImage,
+                });
+              }
+            }
+          } catch {
+            // Fall through to deterministic parser below
+          }
+        }
+      }
+
+      // Deterministic parser fallback for any remaining messages without parsed results
+      for (const item of targets) {
+        if (draftResults.some((d) => d.id === item.id)) continue;
+        const fb = parseWaTxFallback(item.rawText, item.dateHint);
+        if (fb.amount > 0) {
+          draftResults.push({
+            id: item.id,
+            senderPhone: item.senderPhone,
+            senderName: item.senderName,
+            rawText: item.rawText,
+            ...fb,
+            hasImage: item.hasImage,
+          });
+        }
+      }
+
+      // Optional confirmation reply via connected WA Web socket
+      if (sendConfirmReply && session?.sock && session.status === 'connected' && !manualText) {
+        for (const d of draftResults.slice(0, 5)) {
+          const orig = byId.get(d.id);
+          if (!orig?.senderJid) continue;
+          const replyText = `✅ *Catatan diterima Buku Kas*\n${d.type === 'income' ? 'Pemasukan' : 'Pengeluaran'}: *Rp${d.amount.toLocaleString('id-ID')}*\nKategori: ${d.category}\nKet: ${d.description}`;
+          try {
+            const sent = await session.sock.sendMessage(orig.senderJid, { text: replyText });
+            rememberSentWaId(session, sent?.key?.id);
+          } catch {
+            // ignore reply error
+          }
+        }
+      }
+
+      res.json({
+        drafts: draftResults,
+        mode: apiKey ? 'ai' : 'fallback',
+      });
+    } catch {
+      res.status(500).json({ error: 'Gagal memproses pesan masuk WhatsApp Web.' });
+    }
+  });
+
+  app.post('/api/whatsapp-web/incoming/ack', async (req, res) => {
+    if (!req.is('application/json')) {
+      res.status(415).json({ error: 'Format permintaan harus berupa JSON.' });
+      return;
+    }
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({ error: 'Sesi login tidak valid.' });
+      return;
+    }
+    const body = req.body as { ids?: unknown; clearAll?: unknown };
+    const session = waUserSessions.get(authUser.uid);
+    if (!session) {
+      res.json({ ok: true, remaining: 0 });
+      return;
+    }
+    if (body?.clearAll) {
+      session.incomingQueue = [];
+    } else if (Array.isArray(body?.ids)) {
+      const dropSet = new Set(body.ids.filter((id): id is string => typeof id === 'string'));
+      session.incomingQueue = session.incomingQueue.filter((item) => !dropSet.has(item.id));
+    }
+    res.json({ ok: true, remaining: session.incomingQueue.length });
+  });
+
+  app.post('/api/meal-advisor', async (req, res) => {
+    if (!req.is('application/json')) {
+      res.status(415).json({ error: 'Format permintaan harus berupa JSON.' });
+      return;
+    }
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser || !authUser.emailVerified) {
+      res.status(401).json({ error: 'Sesi login tidak valid.' });
+      return;
+    }
+    const userLimit = checkRateLimit(`meal_adv:${authUser.uid}`, 12, 60_000);
+    if (!userLimit.allowed) {
+      res.setHeader('Retry-After', String(userLimit.retryAfterSec));
+      res.status(429).json({
+        error: `Terlalu banyak permintaan saran menu. Tunggu ${userLimit.retryAfterSec} detik.`,
+      });
+      return;
+    }
+    const body = req.body as { ingredientsText?: unknown; weeklyBudget?: unknown };
+    const ingredientsText =
+      typeof body?.ingredientsText === 'string' ? body.ingredientsText.trim().slice(0, 300) : '';
+    const weeklyBudget = Math.max(
+      0,
+      Math.min(50_000_000, Math.round(Number(body?.weeklyBudget) || 0)),
+    );
+    if (!ingredientsText) {
+      res.status(400).json({ error: 'Tuliskan minimal satu bahan yang tersedia di kulkas/dapur.' });
+      return;
+    }
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.json({ suggestions: [], mode: 'local_only' });
+      return;
+    }
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+      const prompt = [
+        `Bahan tersisa di kulkas/dapur keluarga Indonesia: "${ingredientsText}".`,
+        weeklyBudget > 0
+          ? `Sisa anggaran dapur minggu ini sekitar Rp${weeklyBudget.toLocaleString('id-ID')}.`
+          : 'Buat menu hemat rumahan keluarga Indonesia.',
+        'Sarankan tepat 3 ide masakan harian hemat Nusantara yang memaksimalkan bahan tersebut.',
+        'Kembalikan JSON array dengan properti: dish (nama masakan), reason (alasan hemat singkat 1 kalimat), slotHint (sarapan|siang|malam), estimatedExtraCost (angka rupiah integer bahan tambahan), missingIngredients (array maksimal 4 objek {name, qtyLabel, estimatedPrice}).',
+      ].join(' ');
+      const aiRes = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                dish: { type: Type.STRING },
+                reason: { type: Type.STRING },
+                slotHint: { type: Type.STRING },
+                estimatedExtraCost: { type: Type.INTEGER },
+                missingIngredients: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      name: { type: Type.STRING },
+                      qtyLabel: { type: Type.STRING },
+                      estimatedPrice: { type: Type.INTEGER },
+                    },
+                    required: ['name', 'qtyLabel', 'estimatedPrice'],
+                  },
+                },
+              },
+              required: ['dish', 'reason', 'slotHint', 'estimatedExtraCost', 'missingIngredients'],
+            },
+          },
+        },
+      });
+      const parsed = JSON.parse((aiRes.text ?? '[]').trim()) as Array<Record<string, unknown>>;
+      const suggestions = (Array.isArray(parsed) ? parsed : []).slice(0, 3).map((s, idx) => {
+        const slotRaw = String(s.slotHint || 'siang').toLowerCase();
+        const slotHint =
+          slotRaw === 'sarapan' || slotRaw === 'malam' ? slotRaw : 'siang';
+        const missing = Array.isArray(s.missingIngredients)
+          ? s.missingIngredients.slice(0, 4).map((m) => {
+              const row = m as Record<string, unknown>;
+              return {
+                name: String(row.name || 'Bumbu dapur').slice(0, 60),
+                qtyLabel: String(row.qtyLabel || '1 paket').slice(0, 30),
+                estimatedPrice: Math.max(0, Math.min(5_000_000, Math.round(Number(row.estimatedPrice) || 5000))),
+              };
+            })
+          : [];
+        return {
+          id: `ai-meal-${Date.now()}-${idx}`,
+          dish: String(s.dish || 'Menu Hemat Rumahan').slice(0, 80),
+          reason: String(s.reason || 'Memanfaatkan bahan yang sudah tersedia di dapur.').slice(0, 180),
+          slotHint,
+          estimatedExtraCost: Math.max(
+            0,
+            Math.min(5_000_000, Math.round(Number(s.estimatedExtraCost) || 0)),
+          ),
+          missingIngredients: missing,
+        };
+      });
+      res.json({ suggestions, mode: 'ai' });
+    } catch {
+      res.json({ suggestions: [], mode: 'local_only' });
     }
   });
 

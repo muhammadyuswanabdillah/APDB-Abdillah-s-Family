@@ -50,10 +50,12 @@ import {
   CategoryBudget,
   LayoutMode,
   MemberAllowance,
+  SavingsGoal,
   TransactionItem,
   TransactionType,
 } from '../types/finance';
 import { TransactionPrefill } from './TransactionModal';
+import { KidsMissionPanel } from './KidsMissionPanel';
 
 type BudgetMode = 'monthly' | 'splitter' | 'events';
 
@@ -71,6 +73,7 @@ interface BudgetsViewProps {
   defaultSourceId?: string;
   memberOptions?: string[];
   allowances?: MemberAllowance[];
+  goals?: SavingsGoal[];
   syncedEventPlans?: EventBudgetPlan[];
   onSaveBudget: (category: string, monthlyLimit: number, existingId?: string) => Promise<void>;
   onApplySalarySplitBudgets?: (
@@ -81,6 +84,7 @@ interface BudgetsViewProps {
   onSaveEventPlan?: (plan: EventBudgetPlan) => void;
   onDeleteEventPlan?: (id: string) => void;
   onRecordEventExpense?: (prefill: TransactionPrefill) => void;
+  onRecordGoalContribution?: (goal: SavingsGoal, addAmount: number) => void;
 }
 
 export function BudgetsView({
@@ -97,6 +101,7 @@ export function BudgetsView({
   defaultSourceId = '',
   memberOptions = ['Ayah', 'Ibu', 'Bersama'],
   allowances = [],
+  goals = [],
   syncedEventPlans,
   onSaveBudget,
   onApplySalarySplitBudgets,
@@ -105,6 +110,7 @@ export function BudgetsView({
   onSaveEventPlan,
   onDeleteEventPlan,
   onRecordEventExpense,
+  onRecordGoalContribution,
 }: BudgetsViewProps) {
   const effectiveExpenseCategories = useMemo(
     () =>
@@ -1112,6 +1118,12 @@ export function BudgetsView({
               </div>
             )}
           </section>
+
+          <KidsMissionPanel
+            uid={uid}
+            goals={goals}
+            onRecordGoalContribution={onRecordGoalContribution}
+          />
         </div>
       )}
 

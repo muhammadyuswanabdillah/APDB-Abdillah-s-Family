@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
 import { GoogleOAuthGuideCard } from './GoogleOAuthGuideCard';
+import { WaWebIncomingSyncPanel } from './WaWebIncomingSyncPanel';
 import {
   EXPENSE_CATEGORIES,
   formatMonthLabel,
@@ -1689,6 +1690,13 @@ export function FamilyCollabView({
               </div>
             </div>
           </div>
+
+          <WaWebIncomingSyncPanel
+            waConnected={waWebState.status === 'connected'}
+            fundingSources={fundingSources}
+            memberOptions={collabSettings.members.map((m) => m.name)}
+            onSaveBatchTransactions={onImportBatchTransactions}
+          />
         </div>
 
         <div className="space-y-3 pt-1">

@@ -45,6 +45,7 @@ import { CashflowRunwaySimulator } from './CashflowRunwaySimulator';
 import { SmartSavingsAdvisor } from './SmartSavingsAdvisor';
 import { SpendingAnomalyRadar } from './SpendingAnomalyRadar';
 import { SpendingTrendAuditPanel } from './SpendingTrendAuditPanel';
+import { MerchantAnalyticsPanel } from './MerchantAnalyticsPanel';
 
 const FALLBACK_TREND_COLORS = [
   '#0F766E',
@@ -2104,6 +2105,8 @@ export function ReportsView({
           </table>
         </div>
       </section>
+
+      <MerchantAnalyticsPanel monthKey={monthKey} transactions={transactions} />
     </div>
   );
 }

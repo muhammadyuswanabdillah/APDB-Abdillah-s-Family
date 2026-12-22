@@ -534,3 +534,88 @@ export async function sendWaWebMessage(params: {
     messageId: json.messageId ?? null,
   };
 }
+
+export interface WaIncomingQueueItem {
+  id: string;
+  senderPhone: string;
+  senderName: string;
+  fromSelf: boolean;
+  rawText: string;
+  dateHint: string;
+  receivedAt: number;
+  hasImage: boolean;
+}
+
+export interface WaParsedTxDraft {
+  id: string;
+  senderPhone: string;
+  senderName: string;
+  rawText: string;
+  type: 'income' | 'expense';
+  category: string;
+  amount: number;
+  transactionDate: string;
+  description: string;
+  fundingSourceHint: string;
+  hasImage: boolean;
+}
+
+export async function fetchWaWebIncoming(): Promise<{
+  connected: boolean;
+  items: WaIncomingQueueItem[];
+}> {
+  const idToken = await auth.currentUser?.getIdToken();
+  if (!idToken) return { connected: false, items: [] };
+  const res = await fetch('/api/whatsapp-web/incoming', {
+    headers: { Authorization: `Bearer ${idToken}` },
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || 'Gagal memuat pesan masuk WhatsApp Web.');
+  }
+  return (await res.json()) as { connected: boolean; items: WaIncomingQueueItem[] };
+}
+
+export async function parseWaWebIncoming(params: {
+  todayDate: string;
+  manualText?: string;
+  sendConfirmReply?: boolean;
+  expenseCategories?: string[];
+  incomeCategories?: string[];
+}): Promise<{ drafts: WaParsedTxDraft[]; mode: 'ai' | 'fallback' | 'empty' }> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/whatsapp-web/parse-incoming', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(params),
+  });
+  const json = (await res.json()) as {
+    drafts?: WaParsedTxDraft[];
+    mode?: 'ai' | 'fallback' | 'empty';
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(json.error || 'Gagal membaca transaksi dari pesan WhatsApp Web.');
+  }
+  return {
+    drafts: Array.isArray(json.drafts) ? json.drafts : [],
+    mode: json.mode || 'fallback',
+  };
+}
+
+export async function ackWaWebIncoming(params: {
+  ids?: string[];
+  clearAll?: boolean;
+}): Promise<{ ok: boolean; remaining: number }> {
+  const headers = await getBearerHeaders();
+  const res = await fetch('/api/whatsapp-web/incoming/ack', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(params),
+  });
+  if (!res.ok) {
+    throw new Error('Gagal membersihkan antrean pesan WhatsApp Web.');
+  }
+  return (await res.json()) as { ok: boolean; remaining: number };
+}
+

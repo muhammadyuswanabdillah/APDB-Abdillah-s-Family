@@ -31,6 +31,86 @@ export const FEATURE_GROUP_TABS: ReadonlyArray<{
 
 export const FEATURE_CATALOG_ITEMS: readonly FeatureCatalogItem[] = [
   {
+    id: 'whatsapp-web-2way-capture',
+    name: 'Catat Transaksi 2-Arah via WhatsApp Web',
+    group: 'otomasi_kolaborasi',
+    groupLabel: 'Otomasi & Kolaborasi',
+    summary:
+      'Kirim catatan pengeluaran/pemasukan atau foto struk langsung lewat chat WhatsApp, ubah menjadi draf Buku Kas dengan AI atau parser cepat, lengkap dengan balasan konfirmasi otomatis.',
+    highlights: [
+      'Tangkap pesan nominal, perintah /catat, dan lampiran foto struk dari chat pribadi',
+      'Kirim balasan konfirmasi pencatatan otomatis ke chat pengirim',
+      'Tinjau draf dan simpan satuan maupun massal langsung ke Buku Kas',
+    ],
+    addedVersion: 'v3.7.0',
+    updatedDate: '2026-12-21',
+    isNewUpdate: true,
+  },
+  {
+    id: 'merchant-analytics-vehicle-log',
+    name: 'Analitik Toko/Merchant & Log Kendaraan Keluarga',
+    group: 'keuangan_harian',
+    groupLabel: 'Keuangan Harian',
+    summary:
+      'Pantau ke mana saja uang paling sering mengalir per toko/merchant secara otomatis di Laporan serta lacak pengisian BBM, efisiensi km/L, dan jadwal ganti oli/servis kendaraan di Aset.',
+    highlights: [
+      'Grafik batang Recharts & tabel peringkat toko dengan perbandingan bulan lalu',
+      'Kalkulasi efisiensi BBM (km/L) dan estimasi biaya per kilometer',
+      'Pengingat odometer untuk jadwal servis dan ganti oli berkala',
+    ],
+    addedVersion: 'v3.7.0',
+    updatedDate: '2026-12-21',
+    isNewUpdate: true,
+  },
+  {
+    id: 'leftover-meal-advisor',
+    name: 'Asisten Menu Dapur Hemat Berbasis Sisa Bahan',
+    group: 'perencanaan_kebiasaan',
+    groupLabel: 'Rencana & Kebiasaan',
+    summary:
+      'Masukkan bahan yang tersisa di kulkas untuk mendapat saran resep Nusantara paling hemat sesuai sisa anggaran dapur mingguan, lengkap dengan tombol pasang ke jadwal 7 hari.',
+    highlights: [
+      'Skor kecocokan resep lokal & dukungan saran cerdas berbasis anggaran',
+      'Estimasi penghematan dibanding makan di luar dan tambahan biaya bahan',
+      'Kirim bahan kurang langsung ke Daftar Belanja dalam 1 klik',
+    ],
+    addedVersion: 'v3.7.0',
+    updatedDate: '2026-12-21',
+    isNewUpdate: true,
+  },
+  {
+    id: 'kids-mission-allowance-board',
+    name: 'Papan Misi & Uang Saku Anak',
+    group: 'perencanaan_kebiasaan',
+    groupLabel: 'Rencana & Kebiasaan',
+    summary:
+      'Hubungkan tugas rumah, ibadah, belajar, dan kebaikan anak dengan target uang saku mingguan serta setor otomatis hasil misi ke celengan Target Tabungan keluarga.',
+    highlights: [
+      'Profil & papan misi terpisah untuk tiap anak dengan reset mingguan',
+      'Progres visual pencapaian uang saku mingguan secara real-time',
+      'Setor langsung saldo misi selesai ke Target Tabungan yang ditautkan',
+    ],
+    addedVersion: 'v3.7.0',
+    updatedDate: '2026-12-21',
+    isNewUpdate: true,
+  },
+  {
+    id: 'itemized-split-bill-wa',
+    name: 'Split Bill Per-Item + Kirim Tagihan WA Otomatis',
+    group: 'otomasi_kolaborasi',
+    groupLabel: 'Otomasi & Kolaborasi',
+    summary:
+      'Hitung patungan makan atau belanja dengan mencentang siapa memesan item apa; pajak, layanan, ongkir, dan diskon dibagi proporsional lalu kirim rincian personal ke WhatsApp.',
+    highlights: [
+      'Distribusi proporsional pajak, biaya layanan, ongkir, dan diskon dengan pembulatan akurat',
+      'Kirim tagihan personal via WhatsApp Web 1-klik atau tautan buka WA',
+      'Simpan bagian peserta yang belum membayar langsung ke daftar Piutang',
+    ],
+    addedVersion: 'v3.7.0',
+    updatedDate: '2026-12-21',
+    isNewUpdate: true,
+  },
+  {
     id: 'whatsapp-web-automation',
     name: 'WhatsApp Web Login & Pengiriman Otomatis',
     group: 'otomasi_kolaborasi',

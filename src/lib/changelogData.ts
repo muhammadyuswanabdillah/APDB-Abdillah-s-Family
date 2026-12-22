@@ -2,6 +2,23 @@ import { ChangelogEntry } from '../types/finance';
 
 export const BUILTIN_CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'v3.7.0',
+    version: 'v3.7.0',
+    date: '2026-12-21',
+    title: 'Catat WA 2-Arah, Analitik Merchant & Kendaraan, Asisten Sisa Bahan, Misi Anak & Split Bill Per-Item',
+    category: 'fitur',
+    summary:
+      'Menghadirkan pencatatan transaksi 2-arah langsung dari chat/foto struk WhatsApp Web, analitik toko/merchant favorit & log BBM/servis kendaraan keluarga, asisten menu dapur hemat berbasis sisa bahan kulkas, papan misi uang saku anak yang terhubung ke Target Tabungan, serta kalkulator Split Bill per-item dengan pembagian pajak/ongkir proporsional dan kirim WA otomatis.',
+    items: [
+      'Catat Transaksi 2-Arah via WhatsApp Web: Balas chat ke nomor sendiri atau kirim perintah /catat beserta foto struk di WA, ubah menjadi draf transaksi otomatis dengan konfirmasi balasan, lalu simpan langsung ke Buku Kas.',
+      'Analitik Toko/Merchant Favorit: Grafik batang Recharts dan tabel peringkat toko otomatis dari riwayat transaksi lengkap dengan jumlah kunjungan, rata-rata belanja, dan perbandingan bulan lalu.',
+      'Log Kendaraan Keluarga (BBM, Odometer & Servis): Lacak pengisian BBM, efisiensi km/L, biaya per km, serta pengingat jadwal ganti oli dan servis berkala di menu Aset.',
+      'Asisten Menu Dapur Hemat Berbasis Sisa Bahan: Masukkan bahan yang tersisa di kulkas untuk mendapat saran menu hemat beserta estimasi penghematan dan pasang langsung ke jadwal makan 7 hari.',
+      'Papan Misi & Uang Saku Anak: Checklist misi harian anak yang bisa langsung disetor ke celengan Target Tabungan keluarga di menu Anggaran.',
+      'Split Bill Per-Item + Kirim Tagihan WA Otomatis: Centang pesanan per orang dengan distribusi pajak, layanan, ongkir, dan diskon proporsional serta kirim rincian langsung via WhatsApp Web.',
+    ],
+  },
+  {
     id: 'v3.6.0',
     version: 'v3.6.0',
     date: '2026-12-16',

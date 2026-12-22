@@ -2,6 +2,7 @@ import { FormEvent, Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   CalendarClock,
+  Car,
   Coins,
   Landmark,
   Pencil,
@@ -41,6 +42,7 @@ import {
   TransferRecord,
 } from '../types/finance';
 import { AnimatedRupiah } from './AnimatedRupiah';
+import { VehicleLogPanel } from './VehicleLogPanel';
 
 const NetWorthProjectionChart = lazy(() =>
   import('./NetWorthProjectionChart').then((m) => ({
@@ -48,7 +50,7 @@ const NetWorthProjectionChart = lazy(() =>
   })),
 );
 
-type AssetSectionTab = 'wealth' | 'warranty' | 'currency';
+type AssetSectionTab = 'wealth' | 'warranty' | 'currency' | 'vehicles';
 
 interface AssetsNetWorthViewProps {
   uid?: string;
@@ -537,8 +539,8 @@ export function AssetsNetWorthView({
       {/* Section Switcher */}
       <div
         role="tablist"
-        aria-label="Bagian aset, garansi, dan kurs"
-        className="grid grid-cols-1 sm:grid-cols-3 sm:inline-flex p-1 bg-surface border border-line rounded-xl gap-1"
+        aria-label="Bagian aset, garansi, kurs, dan kendaraan"
+        className="grid grid-cols-2 sm:grid-cols-4 sm:inline-flex p-1 bg-surface border border-line rounded-xl gap-1"
       >
         <button
           type="button"
@@ -581,6 +583,20 @@ export function AssetsNetWorthView({
         >
           <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
           <span>Konverter Kurs</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={sectionTab === 'vehicles'}
+          onClick={() => setSectionTab('vehicles')}
+          className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+            sectionTab === 'vehicles'
+              ? 'bg-brand text-white shadow-xs'
+              : 'text-ink-muted hover:text-ink'
+          }`}
+        >
+          <Car className="w-3.5 h-3.5 shrink-0" />
+          <span>Log Kendaraan</span>
         </button>
       </div>
 
@@ -1337,6 +1353,8 @@ export function AssetsNetWorthView({
           </section>
         </div>
       )}
+
+      {sectionTab === 'vehicles' && <VehicleLogPanel uid={uid} />}
     </div>
   );
 }

@@ -4301,6 +4301,7 @@ function FinanceWorkspace() {
                   defaultSourceId={fundingSources[0]?.id || ''}
                   memberOptions={memberOptions}
                   allowances={allowances}
+                  goals={goals}
                   syncedEventPlans={eventPlans}
                   onSaveBudget={handleSaveBudget}
                   onApplySalarySplitBudgets={handleApplySalarySplitBudgets}
@@ -4309,6 +4310,7 @@ function FinanceWorkspace() {
                   onSaveEventPlan={handleSaveEventPlan}
                   onDeleteEventPlan={handleDeleteEventPlan}
                   onRecordEventExpense={handleRecordZakatOrThrToLedger}
+                  onRecordGoalContribution={handleRecordGoalContribution}
                 />
               )}
 

@@ -35,6 +35,8 @@ interface AppearanceModalProps {
   layout: LayoutMode;
   branding: AppBrandingConfig;
   bannerSettings: BannerSettings;
+  simpleMode?: boolean;
+  onToggleSimpleMode?: (enabled: boolean) => void;
   onSelectTheme: (theme: ThemeId) => void;
   onSelectLayout: (layout: LayoutMode) => void;
   onSaveBranding: (branding: AppBrandingConfig) => void;
@@ -122,6 +124,8 @@ export function AppearanceModal({
   layout,
   branding,
   bannerSettings,
+  simpleMode = false,
+  onToggleSimpleMode,
   onSelectTheme,
   onSelectLayout,
   onSaveBranding,
@@ -321,6 +325,27 @@ export function AppearanceModal({
                     })}
                   </div>
                 </section>
+
+                {onToggleSimpleMode && (
+                  <section className="pt-4 border-t border-line-subtle">
+                    <label className="flex items-start justify-between gap-4 p-4 rounded-xl border border-line bg-surface-muted/40 hover:bg-surface-hover transition-colors cursor-pointer">
+                      <div className="space-y-1">
+                        <span className="text-sm font-semibold text-ink block">
+                          Mode Ringkas Keluarga (Simple Mode)
+                        </span>
+                        <span className="text-xs text-ink-muted block leading-relaxed">
+                          Tampilkan hanya menu inti harian (Ringkasan, Buku Kas, Sumber Dana, Daftar Belanja, Pengingat Tagihan, dan Anggaran) agar lebih mudah dipakai orang tua atau anggota keluarga baru.
+                        </span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={simpleMode}
+                        onChange={(e) => onToggleSimpleMode(e.target.checked)}
+                        className="mt-1 w-5 h-5 accent-brand shrink-0 rounded"
+                      />
+                    </label>
+                  </section>
+                )}
 
                 <section className="space-y-3 pt-4 border-t border-line-subtle">
                   <div className="flex items-center justify-between">

@@ -2,6 +2,57 @@ import { ChangelogEntry } from '../types/finance';
 
 export const BUILTIN_CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'v3.10.0',
+    version: 'v3.10.0',
+    date: '2026-12-22',
+    title: 'Hub Hiburan Keluarga "Seru & Game": Roda Putar, Mini-Game, Suara Santai, Nobar Film, Kocok Arisan & Tantangan Hemat',
+    category: 'fitur',
+    summary:
+      'Menghadirkan 6 fitur hiburan keluarga ringan langsung di tab baru "Seru & Game" dalam menu Media & Hiburan. Seluruh game, daftar tontonan, dan riwayat putaran berjalan lokal di perangkat tanpa memengaruhi catatan kas keluarga.',
+    items: [
+      'Roda Keberuntungan Keluarga (Spin Wheel): Roda SVG beranimasi halus dengan preset siap pakai (Makan Malam, Akhir Pekan, Giliran Tugas, Hadiah Hemat), tombol "Tarik dari Menu Dapur", tambah/hapus opsi kustom, dan riwayat putaran.',
+      'Mini-Game Keluarga (Memory Match & Kuis Finansial Anak): Permainan cocokkan 8 pasang kartu ikon rumah tangga/keuangan lengkap dengan penghitung langkah/waktu serta kuis literasi finansial 8 soal berpenjelasan dan rekor terbaik lokal.',
+      'Mixer Suara Relaksasi (Ambient Soundboard): Synthesizer suara latar offline berbasis Web Audio API (Hujan, Ombak Laut, Api Unggun, Angin Malam, Kafe Santai, Suara Putih) dengan 3 preset suasana dan tombol matikan semua.',
+      'Pencatat & Pengacak Tontonan (Family Movie Night): Kelola daftar film/serial keluarga dengan filter mood & status belum ditonton, rating bintang 1–5, dan tombol "Acak Pilihan Malam Ini".',
+      'Mesin Kocok Undian & Arisan Beranimasi: Undian gaya slot bergulir yang dapat langsung menarik daftar peserta belum menang dari grup Arisan tersimpan, lengkap dengan opsi hapus pemenang untuk putaran berikutnya.',
+      'Kartu Tantangan Hemat & Quote Harian: Kutipan keuangan keluarga harian dengan tombol salin cepat serta misi hemat acak lengkap dengan penghitung tantangan selesai.',
+    ],
+  },
+  {
+    id: 'v3.9.0',
+    version: 'v3.9.0',
+    date: '2026-12-22',
+    title: 'Rekonsiliasi Saldo Nyata, Kurs Valas Ter-cache Server, Backup Penuh v2, Shared Household & Unit Test',
+    category: 'fitur',
+    summary:
+      'Menghadirkan pencocokan saldo rekening nyata (reconcile) dengan pencatatan penyesuaian 1-klik, pembaruan kurs valas otomatis lewat endpoint server terautentikasi dan ter-cache, Arsip Penuh Backup & Restore v2 (.json) yang mencakup seluruh 14 modul lokal, ruang kerja Shared Household multi-akun opsional (opt-in) dengan peran admin/member, modularisasi backend Express, serta unit test otomatis untuk logika finansial inti.',
+    items: [
+      'Cocokkan Saldo Nyata (Reconcile Rekening): Bandingkan saldo tercatat di aplikasi dengan saldo riil bank/dompet pada menu Sumber Dana, lihat selisih instan, lalu buat transaksi penyesuaian pemasukan/pengeluaran dalam 1 klik.',
+      'Update Kurs Valas Otomatis Ter-cache Server (`/api/fx-rates`): Permintaan kurs 8 mata uang asing di menu Aset kini melewati backend terautentikasi dengan cache 30 menit dan pembatasan laju per akun agar lebih cepat dan stabil.',
+      'Backup & Restore Arsip Penuh v2 (1-File `.JSON`): Unduh dan pulihkan seluruh data inti sekaligus 14 modul lokal (transaksi berulang, log kendaraan, menu makan, misi anak, arisan, tutup buku, kategori/tag kustom, template, aturan impor, streak hemat, rollover & haul zakat) dengan kompatibilitas mundur file paket v1.',
+      'Shared Household Workspace (Multi-Akun Opt-In): Hubungkan beberapa akun Google keluarga ke satu identitas rumah tangga dengan kode undangan `HH-...` serta kontrol peran `admin` dan `member` tanpa mengubah data pribadi masing-masing akun.',
+      'Modularisasi Backend & Unit Test Logika Finansial: Pemisahan utilitas dan rute server ke folder `server/`, disertai pengujian otomatis (`npm test`) untuk auto-match CSV, budget rollover, pelacak haul zakat, simulasi pelunasan utang, dan kalkulator split bill per-item.',
+    ],
+  },
+  {
+    id: 'v3.8.0',
+    version: 'v3.8.0',
+    date: '2026-12-22',
+    title: 'Sinkronisasi Cloud Modul Lokal, Auto-Match CSV, Multi-Mata Uang, Zakat Haul, Budget Rollover & Mode Ringkas',
+    category: 'fitur',
+    summary:
+      'Menghadirkan sinkronisasi cloud otomatis ke Firestore untuk seluruh modul lokal (Transaksi Berulang, Log Kendaraan, Menu Makan, Misi Anak, Arisan, Tutup Buku, Kategori/Tag Kustom, Template, Aturan Impor, Streak Hemat, Rollover & Haul Zakat), deteksi transfer internal dan kecocokan tagihan/cicilan saat impor CSV, input transaksi valas otomatis ke Rupiah, integrasi Aset/Emas/Utang langsung ke Zakat Mal beserta pelacak Haul 354 hari Hijriyah, Budget Rollover sisa anggaran bulan lalu, Mode Ringkas Keluarga, lazy-loading halaman berat, serta panduan reconnect WhatsApp Web.',
+    items: [
+      'Sinkronisasi Cloud Otomatis Modul Lokal: 14 modul yang sebelumnya tersimpan di perangkat kini dicadangkan dan disinkronkan otomatis ke Firestore (`userModules`) saat masuk dengan akun Google.',
+      'Auto-Match Impor CSV (Transfer Internal, Tagihan & Cicilan): Deteksi otomatis dugaan transfer antar rekening sendiri dengan tombol lewati 1-klik agar tidak tercatat dobel, serta penanda kecocokan dengan tagihan rutin dan cicilan aktif.',
+      'Input Transaksi Multi-Mata Uang: Pilih mata uang asing (USD, SAR, SGD, MYR, JPY, EUR, GBP, AUD) langsung di form Catat Transaksi untuk konversi otomatis ke Rupiah berdasarkan kurs tersimpan dan penanda `#valas-*`.',
+      'Integrasi Aset, Emas & Utang ke Zakat Mal + Pelacak Haul: Tarik otomatis saldo kas, nilai emas berdasarkan harga per gram terbaru, tabungan/investasi, dan pengurang utang aktif ke kalkulator Zakat Mal lengkap dengan progres 354 hari Hijriyah.',
+      'Budget Rollover (Carry-Over Anggaran): Teruskan sisa anggaran bulan sebelumnya ke plafon bulan berjalan (dengan opsi ikut menghitung defisit) di menu Anggaran.',
+      'Mode Ringkas Keluarga (Simple Mode): Opsi di Pengaturan Tampilan untuk menyederhanakan navigasi hanya ke 6 menu inti harian agar lebih nyaman bagi orang tua dan anggota keluarga baru.',
+      'Optimasi Kecepatan & Panduan Reconnect WA Web: 14 halaman berat kini dimuat dengan lazy-loading (`React.lazy`) agar loading awal lebih cepat di HP, disertai banner panduan pindai ulang QR saat sesi WA Web terputus setelah server restart.',
+    ],
+  },
+  {
     id: 'v3.7.0',
     version: 'v3.7.0',
     date: '2026-12-21',

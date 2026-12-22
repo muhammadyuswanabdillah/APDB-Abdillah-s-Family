@@ -40,13 +40,22 @@ import {
   registerUsedTags,
 } from '../lib/subCategoriesStorage';
 import { TransactionInput } from '../lib/firestoreService';
-import { FundingSource, SmartImportRule, TransactionType } from '../types/finance';
+import { detectCsvAutoMatches } from '../lib/csvAutoMatcher';
+import {
+  BillReminder,
+  DebtReceivableItem,
+  FundingSource,
+  SmartImportRule,
+  TransactionType,
+} from '../types/finance';
 
 interface ImportModalProps {
   open: boolean;
   initialTab?: 'csv' | 'marketplace';
   fundingSources: FundingSource[];
   memberOptions: string[];
+  reminders?: BillReminder[];
+  debts?: DebtReceivableItem[];
   onImportBatch: (items: TransactionInput[]) => Promise<number>;
   onAutoCheckShoppingItems?: (itemNames: string[]) => number;
   onClose: () => void;
@@ -99,6 +108,8 @@ export function ImportModal({
   initialTab = 'csv',
   fundingSources,
   memberOptions,
+  reminders = [],
+  debts = [],
   onImportBatch,
   onAutoCheckShoppingItems,
   onClose,
@@ -151,6 +162,24 @@ export function ImportModal({
   const matchedRuleCount = useMemo(
     () => drafts.filter((d) => Boolean(d.matchedRuleKeyword)).length,
     [drafts],
+  );
+  const autoMatches = useMemo(
+    () => detectCsvAutoMatches(drafts, fundingSources, reminders, debts),
+    [drafts, fundingSources, reminders, debts],
+  );
+  const suspectedTransferIds = useMemo(
+    () =>
+      Object.entries(autoMatches)
+        .filter(([, info]) => info.isSuspectedInternalTransfer)
+        .map(([id]) => id),
+    [autoMatches],
+  );
+  const matchedBillOrDebtCount = useMemo(
+    () =>
+      Object.values(autoMatches).filter(
+        (info) => Boolean(info.matchedReminder) || Boolean(info.matchedDebt),
+      ).length,
+    [autoMatches],
   );
 
   function rebuildDrafts(
@@ -886,7 +915,24 @@ export function ImportModal({
                         )}
                         )
                       </span>
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-3">
+                        {suspectedTransferIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDrafts((prev) =>
+                                prev.map((d) =>
+                                  suspectedTransferIds.includes(d.id)
+                                    ? { ...d, selected: false }
+                                    : d,
+                                ),
+                              )
+                            }
+                            className="px-2 py-1 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 font-medium hover:bg-amber-100 dark:hover:bg-amber-900/50"
+                          >
+                            Lewati {suspectedTransferIds.length} Transfer Internal
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
@@ -907,6 +953,23 @@ export function ImportModal({
                         </button>
                       </div>
                     </div>
+
+                    {(suspectedTransferIds.length > 0 || matchedBillOrDebtCount > 0) && (
+                      <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/70 text-[11px] text-amber-900 dark:text-amber-200">
+                        {suspectedTransferIds.length > 0 && (
+                          <span>
+                            Terdeteksi <strong>{suspectedTransferIds.length}</strong> dugaan transfer
+                            antar rekening sendiri (cegah pencatatan dobel).
+                          </span>
+                        )}
+                        {matchedBillOrDebtCount > 0 && (
+                          <span>
+                            · <strong>{matchedBillOrDebtCount}</strong> baris cocok dengan tagihan
+                            rutin atau cicilan aktif.
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     <div className="border border-line rounded-xl overflow-x-auto max-h-72 overflow-y-auto">
                       <table className="w-full text-left border-collapse text-xs">
@@ -948,12 +1011,40 @@ export function ImportModal({
                                     }
                                     className="w-full px-2 py-1 text-xs bg-transparent border border-transparent hover:border-line focus:border-brand rounded"
                                   />
-                                  {(row.matchedRuleKeyword || row.tags.length > 0) && (
-                                    <p className="px-2 text-[11px] text-ink-subtle">
-                                      {row.matchedRuleKeyword ? `Cocok: "${row.matchedRuleKeyword}"` : ''}
-                                      {row.matchedRuleKeyword && row.tags.length > 0 ? ' · ' : ''}
-                                      {row.tags.map((t) => `#${t}`).join(' ')}
-                                    </p>
+                                  {(row.matchedRuleKeyword ||
+                                    row.tags.length > 0 ||
+                                    autoMatches[row.id]) && (
+                                    <div className="px-2 pt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                                      {autoMatches[row.id]?.isSuspectedInternalTransfer && (
+                                        <span
+                                          title={autoMatches[row.id]?.transferReason}
+                                          className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 font-medium"
+                                        >
+                                          Transfer Internal
+                                        </span>
+                                      )}
+                                      {autoMatches[row.id]?.matchedReminder && (
+                                        <span className="px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 font-medium">
+                                          Tagihan: {autoMatches[row.id]?.matchedReminder?.title}
+                                        </span>
+                                      )}
+                                      {autoMatches[row.id]?.matchedDebt && (
+                                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 font-medium">
+                                          Cicilan: {autoMatches[row.id]?.matchedDebt?.counterparty}
+                                        </span>
+                                      )}
+                                      {(row.matchedRuleKeyword || row.tags.length > 0) && (
+                                        <span className="text-ink-subtle">
+                                          {row.matchedRuleKeyword
+                                            ? `Cocok: "${row.matchedRuleKeyword}"`
+                                            : ''}
+                                          {row.matchedRuleKeyword && row.tags.length > 0
+                                            ? ' · '
+                                            : ''}
+                                          {row.tags.map((t) => `#${t}`).join(' ')}
+                                        </span>
+                                      )}
+                                    </div>
                                   )}
                                 </td>
                                 <td className="py-2 px-2">

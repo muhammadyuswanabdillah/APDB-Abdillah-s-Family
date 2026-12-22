@@ -1,16 +1,25 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ArrowRight,
+  Check,
+  ChevronDown,
+  Copy,
+  LayoutGrid,
   Lock,
   RefreshCw,
+  Search,
   ShieldCheck,
-  Users,
+  Wallet,
+  X,
 } from 'lucide-react';
-import heroFamilyPlanningImg from '../assets/images/hero_family_planning_1797486008029.jpg';
 import { auth, signInWithGoogle } from '../lib/firebase';
 import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_COLORS } from '../lib/constants';
-import { getSyncedFeatureCatalog } from '../lib/featuresCatalog';
+import {
+  FEATURE_GROUP_TABS,
+  type FeatureDomainGroup,
+  getSyncedFeatureCatalog,
+} from '../lib/featuresCatalog';
 import {
   MOTION_EASE_OUT,
   STAT_STRIP_VIEWPORT,
@@ -20,6 +29,8 @@ import {
   SUMMARY_CARD_HOVER_CLASS,
 } from '../lib/motionPresets';
 import { getSavedBranding } from '../lib/preferences';
+import { FEATURE_GROUP_ICON_MAP, getExpenseCategoryIcon } from '../lib/publicFeatureIcons';
+import { EcommerceHeroBanner } from './EcommerceHeroBanner';
 import { LandingFeatureSlideshow } from './LandingFeatureSlideshow';
 import { OverviewStatCardShell, OverviewStatTile } from './OverviewStatMotion';
 import { PublicFeatureCatalog } from './PublicFeatureCatalog';
@@ -106,10 +117,51 @@ export function AuthGate() {
   const [signingIn, setSigningIn] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [needsDomainHint, setNeedsDomainHint] = useState(false);
-  const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [copiedDomain, setCopiedDomain] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
+  const [selectedGroup, setSelectedGroup] = useState<'all' | FeatureDomainGroup>('all');
+  const [onlyLatest, setOnlyLatest] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
+  const categoryMenuRef = useRef<HTMLDivElement | null>(null);
   const branding = getSavedBranding();
   const featureCatalogMeta = useMemo(() => getSyncedFeatureCatalog(), []);
+  const SelectedCategoryIcon = getExpenseCategoryIcon(selectedCategory);
+
+  useEffect(() => {
+    function handleOutsideClick(event: MouseEvent) {
+      if (
+        categoryMenuRef.current &&
+        !categoryMenuRef.current.contains(event.target as Node)
+      ) {
+        setCategoryMenuOpen(false);
+      }
+    }
+    if (categoryMenuOpen) {
+      document.addEventListener('mousedown', handleOutsideClick);
+    }
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [categoryMenuOpen]);
+
+  function scrollToSection(sectionId: string) {
+    setCategoryMenuOpen(false);
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: shouldReduceMotion ? 'auto' : 'smooth', block: 'start' });
+    }
+  }
+
+  function handleNavigateCatalog(options: {
+    group?: 'all' | FeatureDomainGroup;
+    search?: string;
+    onlyLatest?: boolean;
+  }) {
+    if (options.group !== undefined) setSelectedGroup(options.group);
+    if (options.search !== undefined) setCatalogSearch(options.search);
+    if (options.onlyLatest !== undefined) setOnlyLatest(options.onlyLatest);
+    setCategoryMenuOpen(false);
+    window.setTimeout(() => scrollToSection('fitur'), 20);
+  }
 
   const activeCategoryMeta: CategoryPreviewMeta = CATEGORY_PREVIEW_MAP[selectedCategory] ?? {
     summary: 'Pos pengeluaran keluarga yang siap dikelola batas anggaran dan riwayatnya.',
@@ -131,6 +183,18 @@ export function AuthGate() {
       // Ignore cache cleanup errors and proceed with reload
     }
     window.location.reload();
+  }
+
+  async function handleCopyCurrentHost() {
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    if (!host) return;
+    try {
+      await navigator.clipboard.writeText(host);
+      setCopiedDomain(true);
+      window.setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
   }
 
   async function handleGoogleLogin() {
@@ -184,212 +248,247 @@ export function AuthGate() {
 
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col">
-      {/* Strict 3-Zone Top Navigation Bar */}
-      <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
-          <a
-            href="#beranda"
-            className="text-lg font-bold tracking-tight text-ink whitespace-nowrap shrink-0"
-          >
-            {branding.appName}
-          </a>
-
-          <nav
-            aria-label="Navigasi utama halaman depan"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-ink-muted"
-          >
-            <a
-              href="#fitur"
-              className="hover:text-ink hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Fitur
-            </a>
-            <a
-              href="#slideshow-fitur"
-              className="hover:text-ink hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+      {/* E-Commerce Top Utility Strip */}
+      <div className="hidden sm:block border-b border-line-subtle bg-surface-muted/70 text-[11px] text-ink-muted">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-8 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2 truncate">
+            <span className="font-medium text-brand-ink">Gratis dipakai keluarga</span>
+            <span aria-hidden="true">·</span>
+            <span>Sinkron HP &amp; Laptop</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums">Rilis {featureCatalogMeta.latestVersion}</span>
+          </div>
+          <nav aria-label="Tautan cepat" className="flex items-center gap-5 shrink-0">
+            <button
+              type="button"
+              onClick={() => scrollToSection('slideshow-fitur')}
+              className="hover:text-ink transition-colors cursor-pointer whitespace-nowrap"
             >
               Pratinjau
-            </a>
-            <a
-              href="#pos-pengeluaran"
-              className="hover:text-ink hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('pos-pengeluaran')}
+              className="hover:text-ink transition-colors cursor-pointer whitespace-nowrap"
             >
               Pos Pengeluaran
-            </a>
-            <a
-              href="#keamanan"
-              className="hover:text-ink hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('keamanan')}
+              className="hover:text-ink transition-colors cursor-pointer whitespace-nowrap"
             >
               Keamanan
-            </a>
+            </button>
           </nav>
+        </div>
+      </div>
 
+      {/* E-Commerce Sticky Main Header */}
+      <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-md shadow-2xs">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center gap-3 sm:gap-4">
+          {/* Brand */}
+          <a
+            href="#beranda"
+            className="inline-flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-ink whitespace-nowrap shrink-0"
+          >
+            <span className="w-9 h-9 rounded-xl bg-brand text-white inline-flex items-center justify-center shrink-0">
+              <Wallet className="w-4.5 h-4.5" aria-hidden="true" />
+            </span>
+            <span>{branding.appName}</span>
+          </a>
+
+          {/* Category Dropdown Button (Marketplace Menu) */}
+          <div className="relative" ref={categoryMenuRef}>
+            <button
+              type="button"
+              aria-expanded={categoryMenuOpen}
+              onClick={() => setCategoryMenuOpen((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs sm:text-sm font-medium text-ink bg-surface-hover border border-line rounded-xl hover:bg-surface-muted transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <LayoutGrid className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Kategori</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-ink-subtle transition-transform ${
+                  categoryMenuOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+
+            <AnimatePresence>
+              {categoryMenuOpen && (
+                <motion.div
+                  initial={shouldReduceMotion ? false : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={shouldReduceMotion ? undefined : { opacity: 0, y: 4 }}
+                  transition={{ duration: 0.16, ease: MOTION_EASE_OUT }}
+                  className="absolute left-0 top-full mt-2 w-72 bg-surface border border-line rounded-2xl shadow-lg p-2 z-40"
+                >
+                  <p className="px-3 py-1.5 text-[11px] font-semibold text-ink-subtle">
+                    Jelajahi Modul &amp; Menu
+                  </p>
+                  <div className="space-y-0.5">
+                    {FEATURE_GROUP_TABS.map((tab) => {
+                      const TabIcon = FEATURE_GROUP_ICON_MAP[tab.id];
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() =>
+                            handleNavigateCatalog({
+                              group: tab.id,
+                              search: '',
+                              onlyLatest: false,
+                            })
+                          }
+                          className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs sm:text-sm font-medium text-ink hover:bg-surface-hover rounded-xl transition-colors text-left cursor-pointer"
+                        >
+                          <span className="w-8 h-8 rounded-lg bg-surface-muted text-brand inline-flex items-center justify-center shrink-0">
+                            <TabIcon className="w-4 h-4" aria-hidden="true" />
+                          </span>
+                          <span>{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-2 pt-2 border-t border-line-subtle space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleNavigateCatalog({
+                          group: 'all',
+                          search: '',
+                          onlyLatest: true,
+                        })
+                      }
+                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-brand-ink hover:bg-brand-soft/50 rounded-xl transition-colors cursor-pointer"
+                    >
+                      <span>Fitur Terbaru ({featureCatalogMeta.latestVersion})</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollToSection('pos-pengeluaran')}
+                      className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-hover rounded-xl transition-colors cursor-pointer"
+                    >
+                      <span>9 Pos Pengeluaran Keluarga</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* Central E-Commerce Search Bar */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              scrollToSection('fitur');
+            }}
+            className="order-3 sm:order-none w-full sm:w-auto sm:flex-1 max-w-2xl relative"
+          >
+            <Search
+              className="w-4 h-4 text-ink-subtle absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={catalogSearch}
+              onChange={(e) => setCatalogSearch(e.target.value)}
+              placeholder="Cari fitur: WhatsApp, Zakat, Nobar, CSV, Arisan..."
+              aria-label="Cari fitur Kas Keluarga"
+              className="w-full pl-10 pr-9 py-2 min-h-[40px] text-xs sm:text-sm text-ink bg-surface-hover border border-line rounded-xl focus:outline-none focus:bg-surface focus:ring-2 focus:ring-brand/20 focus:border-brand transition-colors"
+            />
+            {catalogSearch && (
+              <button
+                type="button"
+                onClick={() => setCatalogSearch('')}
+                aria-label="Hapus pencarian"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-ink-subtle hover:text-ink cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </form>
+
+          {/* Login Action */}
           <button
             type="button"
             onClick={handleGoogleLogin}
             disabled={signingIn}
-            className="inline-flex items-center gap-2.5 px-4 py-2 min-h-[40px] text-sm font-medium text-ink bg-surface border border-line rounded-lg hover:bg-surface-hover disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="ml-auto sm:ml-0 inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 min-h-[40px] text-xs sm:text-sm font-semibold text-ink bg-surface border border-line rounded-xl hover:bg-surface-hover disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <GoogleMark />
-            <span>{signingIn ? 'Menghubungkan...' : 'Masuk dengan Google'}</span>
+            <span className="hidden md:inline">
+              {signingIn ? 'Menghubungkan...' : 'Masuk dengan Google'}
+            </span>
+            <span className="md:hidden">{signingIn ? 'Memuat...' : 'Masuk'}</span>
           </button>
         </div>
+
+        {/* Auth Error Notice (visible right below header if login fails) */}
+        {errorMsg && (
+          <div className="border-t border-red-500/25 bg-red-500/5 px-4 sm:px-6 lg:px-8 py-2.5">
+            <div
+              className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              role="alert"
+            >
+              <p className="text-xs sm:text-sm text-red-600 dark:text-red-400 font-medium">
+                {errorMsg}
+              </p>
+              {needsDomainHint && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleClearCacheAndReload()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Segarkan Cache</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCurrentHost()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    {copiedDomain ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    )}
+                    <span>{copiedDomain ? 'Domain Disalin' : 'Salin Domain'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
       <main className="flex-1">
-        {/* Hero Split + Warm Family Editorial Illustration */}
-        <section
-          id="beranda"
-          className="relative overflow-hidden border-b border-line-subtle bg-[radial-gradient(ellipse_at_top_right,var(--theme-brand-soft),transparent_62%)]"
-        >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
-            {/* Hero Left Proposition & Primary Action */}
-            <motion.div
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: shouldReduceMotion ? 0 : 0.34, ease: MOTION_EASE_OUT }}
-              className="lg:col-span-6 space-y-6 flex flex-col justify-between"
-            >
-              <div className="space-y-5">
-                <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-medium text-brand-ink">
-                  <span>Catatan Keuangan Rumah Tangga</span>
-                  <span aria-hidden="true" className="text-ink-subtle">
-                    ·
-                  </span>
-                  <span className="font-mono tabular-nums text-ink-muted">
-                    {featureCatalogMeta.latestVersion}
-                  </span>
-                </div>
+        {/* E-Commerce Hero Promo Carousel + Side Promos + Quick Icon Shortcut Menu */}
+        <EcommerceHeroBanner
+          totalFeaturesCount={featureCatalogMeta.items.length}
+          latestVersion={featureCatalogMeta.latestVersion}
+          signingIn={signingIn}
+          onStartLogin={handleGoogleLogin}
+          onNavigateCatalog={handleNavigateCatalog}
+          onScrollToSection={scrollToSection}
+        />
 
-                <h1 className="text-[clamp(2rem,3.6vw,3.1rem)] font-bold tracking-tight text-ink leading-[1.12]">
-                  Kelola pemasukan, tagihan rutin, hingga rencana dapur keluarga dalam satu ruang kerja.
-                </h1>
-
-                <p className="text-[15px] sm:text-base text-ink-muted leading-relaxed max-w-xl">
-                  Pantau arus kas bulanan dari rekening utama sampai dompet tunai, terima ringkasan otomatis ke WhatsApp Web, bangun rekor hemat harian, dan sinkronkan laporan ke Google Sheets.
-                </p>
-
-                <div className="pt-1 flex flex-wrap items-center gap-4">
-                  <motion.button
-                    type="button"
-                    whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
-                    whileHover={
-                      shouldReduceMotion
-                        ? undefined
-                        : { y: -1, transition: SUBTLE_HOVER_SPRING }
-                    }
-                    onClick={handleGoogleLogin}
-                    disabled={signingIn}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-3 px-5 py-3 min-h-[48px] text-sm font-semibold text-white bg-brand rounded-lg hover:bg-brand-hover disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
-                  >
-                    <span>{signingIn ? 'Memproses Masuk...' : 'Mulai Catat dengan Google'}</span>
-                    <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  </motion.button>
-
-                  <a
-                    href="#fitur"
-                    className="inline-flex items-center gap-1.5 px-3 py-2.5 min-h-[44px] text-sm font-semibold text-brand-ink hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <span>Lihat Menu Fitur ({featureCatalogMeta.items.length})</span>
-                  </a>
-                </div>
-
-                {errorMsg && (
-                  <div className="space-y-2 pt-1" role="alert">
-                    <p className="text-sm text-red-600 dark:text-red-400 font-medium">
-                      {errorMsg}
-                    </p>
-                    {needsDomainHint && (
-                      <button
-                        type="button"
-                        onClick={() => void handleClearCacheAndReload()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>Segarkan &amp; Bersihkan Cache</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Unboxed Quantitative Summary Strip */}
-              <div className="pt-6 border-t border-line grid grid-cols-3 gap-4 sm:gap-0 sm:divide-x divide-line-subtle">
-                <div className="sm:pr-4 space-y-0.5">
-                  <span className="font-mono text-lg sm:text-xl font-bold text-ink tabular-nums block">
-                    {featureCatalogMeta.items.length} Fitur
-                  </span>
-                  <span className="text-xs text-ink-muted leading-snug block">
-                    Terintegrasi dalam 1 aplikasi
-                  </span>
-                </div>
-                <div className="sm:px-4 space-y-0.5">
-                  <span className="font-mono text-lg sm:text-xl font-bold text-ink tabular-nums block">
-                    {EXPENSE_CATEGORIES.length} Pos
-                  </span>
-                  <span className="text-xs text-ink-muted leading-snug block">
-                    Kategori rutin siap pakai
-                  </span>
-                </div>
-                <div className="sm:pl-4 space-y-0.5">
-                  <span className="font-mono text-lg sm:text-xl font-bold text-brand-ink tabular-nums block">
-                    WA + Sheets
-                  </span>
-                  <span className="text-xs text-ink-muted leading-snug block">
-                    Laporan otomatis &amp; PDF A4
-                  </span>
-                </div>
-              </div>
-            </motion.div>
-
-            {/* Hero Right Focal Editorial Illustration (16:9) */}
-            <motion.div
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: shouldReduceMotion ? 0 : 0.38,
-                delay: shouldReduceMotion ? 0 : 0.08,
-                ease: MOTION_EASE_OUT,
-              }}
-              className="lg:col-span-6 flex"
-            >
-              <div className="w-full rounded-xl border border-line bg-surface overflow-hidden shadow-xs flex flex-col">
-                <div className="relative aspect-[16/10] lg:flex-1 w-full bg-gradient-to-br from-brand-soft via-surface-muted to-surface overflow-hidden">
-                  {!heroImgFailed ? (
-                    <img
-                      src={heroFamilyPlanningImg}
-                      alt="Ilustrasi pasangan keluarga Indonesia merencanakan keuangan rumah tangga bersama di meja makan"
-                      referrerPolicy="no-referrer"
-                      onError={() => setHeroImgFailed(true)}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-8 text-center text-ink-muted">
-                      <Users className="w-10 h-10 text-brand" aria-hidden="true" />
-                      <p className="text-sm font-medium text-ink">
-                        Perencanaan Keuangan Keluarga Bersama
-                      </p>
-                    </div>
-                  )}
-                </div>
-                <div className="px-5 py-3.5 border-t border-line-subtle bg-surface flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-ink-muted">
-                    Transparan untuk pasangan · Sinkron otomatis di HP &amp; Laptop
-                  </span>
-                  <a
-                    href="#slideshow-fitur"
-                    className="font-semibold text-brand-ink hover:underline whitespace-nowrap"
-                  >
-                    Buka Pratinjau Layar →
-                  </a>
-                </div>
-              </div>
-            </motion.div>
-          </div>
-        </section>
-
-        {/* Section 2: Illustrated Feature Directory ("Menu Fitur") */}
-        <PublicFeatureCatalog onStartLogin={handleGoogleLogin} signingIn={signingIn} />
+        {/* Section 2: Storefront Feature Directory ("Menu Fitur") */}
+        <PublicFeatureCatalog
+          onStartLogin={handleGoogleLogin}
+          signingIn={signingIn}
+          selectedGroup={selectedGroup}
+          onSelectGroup={setSelectedGroup}
+          onlyLatest={onlyLatest}
+          onSetOnlyLatest={setOnlyLatest}
+          searchQuery={catalogSearch}
+          onSearchQueryChange={setCatalogSearch}
+        />
 
         {/* Section 3: Interactive Live Feature Slideshow */}
         <section
@@ -439,15 +538,17 @@ export function AuthGate() {
                     className="bg-surface border border-line rounded-xl p-5 space-y-4 shadow-xs"
                   >
                     <div className="flex items-center justify-between gap-3 border-b border-line-subtle pb-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0">
                         <span
-                          className="w-2.5 h-2.5 rounded-xs shrink-0"
+                          className="w-9 h-9 rounded-lg inline-flex items-center justify-center shrink-0 border border-line-subtle bg-surface-hover"
                           style={{
-                            backgroundColor:
+                            color:
                               EXPENSE_CATEGORY_COLORS[selectedCategory] || 'var(--theme-brand)',
                           }}
                           aria-hidden="true"
-                        />
+                        >
+                          <SelectedCategoryIcon className="w-4 h-4" />
+                        </span>
                         <h3 className="text-base font-semibold text-ink truncate">
                           {selectedCategory}
                         </h3>
@@ -515,6 +616,7 @@ export function AuthGate() {
                 {EXPENSE_CATEGORIES.map((category, idx) => {
                   const isActive = selectedCategory === category;
                   const accentColor = EXPENSE_CATEGORY_COLORS[category] || 'var(--theme-brand)';
+                  const CategoryIcon = getExpenseCategoryIcon(category);
                   return (
                     <motion.div
                       key={category}
@@ -525,18 +627,24 @@ export function AuthGate() {
                         role="option"
                         aria-selected={isActive}
                         onClick={() => setSelectedCategory(category)}
-                        className={`relative w-full text-left px-3.5 py-3 min-h-[48px] rounded-lg border transition-colors flex items-center justify-between gap-3 cursor-pointer ${
+                        className={`relative w-full text-left px-3.5 py-3 min-h-[52px] rounded-xl border transition-colors flex items-center justify-between gap-3 cursor-pointer ${
                           isActive
                             ? 'bg-brand-soft border-brand/40 text-ink'
                             : `bg-surface hover:bg-surface-hover border-line-subtle ${SUMMARY_CARD_HOVER_CLASS} text-ink-muted hover:text-ink`
                         }`}
                       >
-                        <span className="flex items-center gap-2.5 min-w-0">
+                        <span className="flex items-center gap-3 min-w-0">
                           <span
-                            className="w-2 h-2 rounded-xs shrink-0"
-                            style={{ backgroundColor: accentColor }}
+                            className={`w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 transition-colors ${
+                              isActive
+                                ? 'bg-surface border border-brand/25'
+                                : 'bg-surface-muted border border-transparent'
+                            }`}
+                            style={{ color: accentColor }}
                             aria-hidden="true"
-                          />
+                          >
+                            <CategoryIcon className="w-4 h-4" />
+                          </span>
                           <span
                             className={`text-sm truncate ${
                               isActive ? 'font-semibold text-ink' : 'font-medium'
@@ -627,7 +735,10 @@ export function AuthGate() {
       {/* Quiet Footer */}
       <footer className="border-t border-line bg-surface">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-ink-subtle">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="w-6 h-6 rounded-md bg-brand text-white inline-flex items-center justify-center shrink-0">
+              <Wallet className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
             <span className="font-semibold text-ink">{branding.appName}</span>
             <span aria-hidden="true">·</span>
             <span>Buku Kas &amp; Perencanaan Keuangan Keluarga</span>

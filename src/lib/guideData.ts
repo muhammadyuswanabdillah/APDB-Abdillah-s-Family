@@ -1169,6 +1169,180 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       'Atur kata kunci aturan impor CSV di modal Impor agar deskripsi transaksi berulang otomatis mendapat kategori dan #tag yang tepat.',
     ],
   },
+  {
+    id: 'cloud-sync-simple-mode',
+    order: '42',
+    title: 'Sinkronisasi Cloud Modul Lokal, Performa Cepat & Mode Ringkas Keluarga',
+    summary:
+      'Cara menjaga seluruh modul tambahan tetap aman lintas perangkat lewat sinkronisasi Firestore otomatis serta mengaktifkan tampilan sederhana untuk anggota keluarga.',
+    targetTab: 'overview',
+    targetLabel: 'Buka Ringkasan',
+    steps: [
+      {
+        title: 'Sinkronisasi otomatis saat masuk akun Google',
+        detail:
+          'Begitu Anda masuk dengan Google, 14 modul lokal (Transaksi Berulang, Log Kendaraan, Menu Makan, Misi Anak, Arisan, Tutup Buku, Kategori/Sub-Kategori Kustom, Tag, Template, Aturan Impor CSV, Streak Hemat, Budget Rollover, dan Pelacak Haul Zakat) akan otomatis tersinkron ke Cloud Firestore.',
+      },
+      {
+        title: 'Aktifkan Mode Ringkas Keluarga (Simple Mode)',
+        detail:
+          'Buka Pengaturan Tampilan (ikon palet / "Layout & Tema"), lalu centang "Mode Ringkas Keluarga (Simple Mode)" untuk menampilkan 6 menu inti saja: Ringkasan, Buku Kas, Sumber Dana, Pengingat, Anggaran, dan Belanja.',
+      },
+      {
+        title: 'Sambung ulang WhatsApp Web bila server restart',
+        detail:
+          'Jika muncul banner kuning di panel Catat 2-Arah WA Web yang menandakan sesi belum aktif setelah server tidur/restart, cukup pindai ulang QR di menu Keluarga & Akun.',
+      },
+    ],
+    tips: [
+      'Halaman berat kini dimuat bertahap (lazy-loading) sehingga aplikasi lebih ringan dibuka pertama kali lewat jaringan seluler.',
+    ],
+  },
+  {
+    id: 'csv-automatch-multicurrency',
+    order: '43',
+    title: 'Auto-Match Impor CSV & Pencatatan Transaksi Multi-Mata Uang',
+    summary:
+      'Cara mencegah pencatatan ganda transfer antar rekening saat impor mutasi bank serta mencatat pengeluaran valas otomatis ke Rupiah.',
+    targetTab: 'ledger',
+    targetLabel: 'Buka Buku Kas',
+    steps: [
+      {
+        title: 'Lewati dugaan transfer internal saat impor CSV',
+        detail:
+          'Saat pratinjau CSV muncul di modal Impor, baris yang terdeteksi sebagai pasangan debit/kredit nominal sama atau menyebut rekening sendiri akan diberi label "Transfer Internal". Klik tombol "Lewati Transfer Internal" untuk membatalkan centang otomatis.',
+      },
+      {
+        title: 'Periksa kecocokan Tagihan & Cicilan otomatis',
+        detail:
+          'Baris pengeluaran CSV yang mirip dengan Pengingat Tagihan rutin atau Hutang/Piutang aktif akan menampilkan badge khusus di bawah keterangan agar Anda mudah meninjaunya.',
+      },
+      {
+        title: 'Catat transaksi dalam mata uang asing',
+        detail:
+          'Pada formulir Catat Transaksi, ubah pemilih mata uang di samping "Nominal" dari IDR ke USD, SAR, SGD, MYR, JPY, EUR, GBP, atau AUD. Nominal akan otomatis dikonversi ke Rupiah memakai kurs dari menu Aset dan ditandai #valas-*.',
+      },
+    ],
+    tips: [
+      'Perbarui nilai tukar valas terbaru di menu Aset & Kekayaan agar konversi otomatis transaksi selalu akurat.',
+    ],
+  },
+  {
+    id: 'budget-rollover-zakat-haul',
+    order: '44',
+    title: 'Budget Rollover & Integrasi Aset ke Zakat Mal + Pelacak Haul',
+    summary:
+      'Cara meneruskan sisa anggaran bulan lalu ke bulan ini serta menarik langsung data kas, emas, investasi, dan utang ke kalkulator Zakat Mal lengkap dengan hitung mundur haul.',
+    targetTab: 'zakat',
+    targetLabel: 'Buka Zakat & THR',
+    steps: [
+      {
+        title: 'Aktifkan Rollover Sisa Anggaran',
+        detail:
+          'Di menu Anggaran → tab Anggaran Bulanan, centang "Rollover sisa [bulan lalu]". Anda juga dapat mencentang "Hitung defisit" bila ingin kelebihan belanja bulan lalu mengurangi plafon bulan ini.',
+      },
+      {
+        title: 'Tarik otomatis Aset, Kas & Utang ke Zakat Mal',
+        detail:
+          'Di menu Zakat & THR, klik tombol "Tarik dari Aset, Kas & Utang". Sistem otomatis menjumlahkan saldo kas, nilai emas berdasarkan harga per gram terbaru, investasi/tabungan, lalu menguranginya dengan utang aktif.',
+      },
+      {
+        title: 'Pantau masa Haul 354 hari Hijriyah',
+        detail:
+          'Pilih tanggal saat harta bersih keluarga pertama kali mencapai nisab (atau klik "Mulai Hari Ini") pada kartu Pelacak Haul. Jika sudah genap 354 hari, klik "Tandai sudah dibayar & reset haul tahun baru".',
+      },
+    ],
+    tips: [
+      'Harga emas default pada kalkulator Zakat otomatis mengikuti nilai harga emas per gram yang terakhir Anda simpan di menu Aset & Kekayaan.',
+    ],
+  },
+  {
+    id: 'reconcile-and-live-fx',
+    order: '45',
+    title: 'Cocokkan Saldo Nyata (Reconcile) & Kurs Valas Otomatis',
+    summary:
+      'Cara menyamakan saldo aplikasi dengan saldo asli di aplikasi m-banking/dompet tunai serta memperbarui kurs mata uang asing dari server.',
+    targetTab: 'sources',
+    targetLabel: 'Buka Sumber Dana',
+    steps: [
+      {
+        title: 'Cocokkan saldo nyata rekening atau dompet',
+        detail:
+          'Di menu Sumber Dana, klik ikon timbangan pada kartu rekening untuk membuka panel "Cocokkan Saldo Nyata". Masukkan nominal saldo asli saat ini untuk melihat selisih terhadap catatan aplikasi.',
+      },
+      {
+        title: 'Catat penyesuaian selisih 1-klik',
+        detail:
+          'Jika ada selisih (misalnya biaya admin bank atau uang kembalian yang terlewat), klik tombol "Catat Penyesuaian Pemasukan" atau "Catat Penyesuaian Pengeluaran" agar formulir Catat Transaksi langsung terisi otomatis.',
+      },
+      {
+        title: 'Perbarui kurs valas otomatis 1-klik',
+        detail:
+          'Di menu Aset & Kekayaan, klik tombol "Perbarui Kurs Live". Server akan mengambil data 8 mata uang asing secara ter-cache (30 menit) sehingga lebih cepat dan siap dipakai pada input transaksi valas.',
+      },
+    ],
+    tips: [
+      'Lakukan pencocokan saldo seminggu sekali atau menjelang Tutup Buku Bulanan agar laporan kekayaan bersih selalu presisi.',
+    ],
+  },
+  {
+    id: 'full-backup-and-household',
+    order: '46',
+    title: 'Backup Penuh 1-File (.JSON) & Shared Household Multi-Akun',
+    summary:
+      'Cara mencadangkan seluruh data beserta 14 modul lokal ke satu file JSON dan menghubungkan beberapa akun Google keluarga lewat Shared Household Mode.',
+    targetTab: 'collab',
+    targetLabel: 'Buka Kolaborasi & Backup',
+    steps: [
+      {
+        title: 'Unduh & pulihkan Arsip Penuh v2 (.json)',
+        detail:
+          'Di menu Kolaborasi → bagian "Backup & Restore Penuh 1-File (.JSON)", klik "Unduh Arsip Penuh (.JSON)" untuk menyimpan data inti sekaligus 14 modul lokal dalam satu file. Gunakan "Restore dari File .JSON" kapan saja (mendukung file v2 maupun v1 lama).',
+      },
+      {
+        title: 'Buat atau gabung Shared Household (Opt-In)',
+        detail:
+          'Pada panel "Shared Household Workspace", buat household baru untuk memperoleh kode undangan berformat HH-XXXX. Pasangan atau anggota keluarga dapat memasukkan kode tersebut untuk bergabung ke workspace yang sama tanpa menghapus data pribadi mereka.',
+      },
+      {
+        title: 'Atur peran admin & member',
+        detail:
+          'Pemilik dan admin household dapat mengubah peran anggota lain antara admin dan member langsung dari daftar anggota. Anggota non-pemilik juga dapat keluar kapan saja.',
+      },
+    ],
+    tips: [
+      'Simpan file Arsip Penuh (.JSON) di tempat aman seperti Google Drive pribadi sebelum berganti perangkat atau melakukan reset data.',
+    ],
+  },
+  {
+    id: 'family-fun-hub',
+    order: '47',
+    title: 'Hiburan Keluarga: Roda Putar, Mini-Game, Suara Santai & Nobar Film',
+    summary:
+      'Cara menikmati 6 fitur hiburan keluarga langsung di tab "Seru & Game" dalam menu Media & Hiburan untuk mengisi waktu santai bersama anak dan pasangan.',
+    targetTab: 'media',
+    targetLabel: 'Buka Media & Hiburan',
+    steps: [
+      {
+        title: 'Buka tab "Seru & Game" di menu Media & Hiburan',
+        detail:
+          'Masuk ke menu "Media & Hiburan" lalu pilih tombol "Seru & Game" di pojok kanan bar sub-tab untuk mengakses 6 modul hiburan: Roda Putar, Mini-Game, Suara Santai, Nobar Film, Kocok Arisan, dan Tantangan.',
+      },
+      {
+        title: 'Putar Roda Keberuntungan & Kocok Arisan',
+        detail:
+          'Gunakan "Roda Putar" untuk mengundi menu makan malam, tugas rumah, atau ide akhir pekan (bisa menarik opsi langsung dari Menu Dapur). Untuk arisan, buka "Kocok Arisan" lalu tekan "Tarik Peserta Arisan" agar nama peserta belum menang otomatis terisi.',
+      },
+      {
+        title: 'Mainkan Mini-Game, Suara Santai, Nobar Film & Tantangan Hemat',
+        detail:
+          'Latih daya ingat dan literasi uang anak lewat "Memory Match" dan "Kuis Finansial". Atur suasana rumah dengan 6 saluran "Suara Santai" tanpa kuota streaming, simpan wishlist film keluarga di "Nobar Film", dan tandai misi harian di "Tantangan".',
+      },
+    ],
+    tips: [
+      'Seluruh rekor mini-game, daftar tontonan, dan riwayat putaran disimpan ringan di perangkat masing-masing tanpa mengubah saldo Buku Kas.',
+    ],
+  },
 ];
 
 

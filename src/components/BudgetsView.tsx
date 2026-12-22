@@ -47,6 +47,12 @@ import {
   SALARY_SPLIT_PRESETS,
 } from '../lib/sinkingFundsAndAllowances';
 import {
+  BudgetRolloverSettings,
+  computeBudgetRolloverByCategory,
+  getBudgetRolloverSettings,
+  saveBudgetRolloverSettings,
+} from '../lib/budgetRollover';
+import {
   CategoryBudget,
   LayoutMode,
   MemberAllowance,
@@ -205,6 +211,26 @@ export function BudgetsView({
 
   const isCompact = layout === 'compact';
 
+  const [rolloverSettings, setRolloverSettings] = useState<BudgetRolloverSettings>(() =>
+    getBudgetRolloverSettings(uid),
+  );
+
+  function updateRolloverSettings(next: BudgetRolloverSettings) {
+    setRolloverSettings(next);
+    saveBudgetRolloverSettings(uid, next);
+  }
+
+  const rolloverData = useMemo(
+    () =>
+      computeBudgetRolloverByCategory(
+        monthKey,
+        budgets,
+        allTransactions || monthTransactions,
+        rolloverSettings.includeDeficit,
+      ),
+    [monthKey, budgets, allTransactions, monthTransactions, rolloverSettings.includeDeficit],
+  );
+
   const budgetByCategory = new Map<string, CategoryBudget>();
   budgets.forEach((b) => budgetByCategory.set(b.category, b));
 
@@ -215,10 +241,17 @@ export function BudgetsView({
       .filter((t) => t.category === category)
       .reduce((sum, t) => sum + t.amount, 0);
     const budgetDoc = budgetByCategory.get(category);
-    const limit = budgetDoc?.monthlyLimit ?? 0;
+    const baseLimit = budgetDoc?.monthlyLimit ?? 0;
+    const carryAmount =
+      rolloverSettings.enabled && baseLimit > 0
+        ? rolloverData.byCategory[category]?.carryAmount || 0
+        : 0;
+    const limit = Math.max(0, baseLimit + carryAmount);
     return {
       category,
       spent,
+      baseLimit,
+      carryAmount,
       limit,
       budgetId: budgetDoc?.id,
     };
@@ -1164,14 +1197,59 @@ export function BudgetsView({
           </section>
 
           <section className="bg-surface border border-line rounded-xl overflow-hidden">
-            <div className={`${isCompact ? 'px-5 py-3.5' : 'px-6 py-4'} border-b border-line`}>
-              <h2 className="text-base font-semibold text-ink">
-                Target Anggaran Bulanan per Pos Pengeluaran
-              </h2>
-              <p className="text-xs text-ink-subtle mt-0.5">
-                Tetapkan batas bulanan untuk menjaga pengeluaran rumah tangga tetap terkendali.
-              </p>
+            <div className={`${isCompact ? 'px-5 py-3.5' : 'px-6 py-4'} border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+              <div>
+                <h2 className="text-base font-semibold text-ink">
+                  Target Anggaran Bulanan per Pos Pengeluaran
+                </h2>
+                <p className="text-xs text-ink-subtle mt-0.5">
+                  Tetapkan batas bulanan untuk menjaga pengeluaran rumah tangga tetap terkendali.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-ink cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={rolloverSettings.enabled}
+                    onChange={(e) =>
+                      updateRolloverSettings({
+                        ...rolloverSettings,
+                        enabled: e.target.checked,
+                      })
+                    }
+                    className="w-4 h-4 accent-brand rounded"
+                  />
+                  <span>Rollover sisa {formatMonthLabel(rolloverData.prevMonthKey)}</span>
+                </label>
+                {rolloverSettings.enabled && (
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-ink-muted cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={rolloverSettings.includeDeficit}
+                      onChange={(e) =>
+                        updateRolloverSettings({
+                          ...rolloverSettings,
+                          includeDeficit: e.target.checked,
+                        })
+                      }
+                      className="w-3.5 h-3.5 accent-brand rounded"
+                    />
+                    <span>Hitung defisit</span>
+                  </label>
+                )}
+              </div>
             </div>
+            {rolloverSettings.enabled && rolloverData.totalCarry !== 0 && (
+              <div className="px-6 py-2.5 bg-brand-soft/60 border-b border-line-subtle text-xs text-brand-ink flex items-center justify-between gap-2">
+                <span>
+                  Akumulasi carry-over dari <strong>{formatMonthLabel(rolloverData.prevMonthKey)}</strong>
+                </span>
+                <span className="font-mono font-semibold tabular-nums">
+                  {rolloverData.totalCarry >= 0 ? '+' : ''}
+                  {formatRupiah(rolloverData.totalCarry)}
+                </span>
+              </div>
+            )}
 
             <div className="divide-y divide-line-subtle">
               {rows.map((row) => {
@@ -1212,6 +1290,12 @@ export function BudgetsView({
                           <p className={`text-xs font-medium ${statusColor}`}>
                             {statusText}
                             {hasLimit && ` · ${ratio.toFixed(0)}% terpakai`}
+                            {rolloverSettings.enabled && row.carryAmount !== 0 && (
+                              <span className="ml-1.5 font-mono text-[11px] text-brand-ink">
+                                ({row.carryAmount > 0 ? '+' : ''}
+                                {formatRupiah(row.carryAmount)} rollover)
+                              </span>
+                            )}
                           </p>
                         </div>
                       </div>

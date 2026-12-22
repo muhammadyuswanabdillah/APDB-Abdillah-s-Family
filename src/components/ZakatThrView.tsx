@@ -1,12 +1,24 @@
 import { useMemo, useState } from 'react';
-import { Calculator, CheckCircle2, Receipt, Sparkles } from 'lucide-react';
-import { formatRupiah } from '../lib/constants';
+import { Calculator, CalendarClock, CheckCircle2, Receipt, RefreshCw, Sparkles } from 'lucide-react';
+import { formatRupiah, getTodayDateString } from '../lib/constants';
+import {
+  computeHaulProgress,
+  getZakatHaulRecord,
+  HIJRI_YEAR_DAYS,
+  saveZakatHaulRecord,
+  ZakatHaulRecord,
+} from '../lib/zakatHaulStorage';
+import { DebtReceivableItem, FamilyAssetItem } from '../types/finance';
 import { TransactionPrefill } from './TransactionModal';
 
 interface ZakatThrViewProps {
+  uid?: string;
   monthIncomeTotal: number;
   totalBalance: number;
   defaultSourceId: string;
+  assets?: FamilyAssetItem[];
+  debts?: DebtReceivableItem[];
+  goldPricePerGram?: number;
   onRecordToLedger: (prefill: TransactionPrefill) => void;
 }
 
@@ -26,15 +38,24 @@ const DEFAULT_THR_ALLOCATIONS: ThrAllocationItem[] = [
 ];
 
 export function ZakatThrView({
+  uid = 'default',
   monthIncomeTotal,
   totalBalance,
   defaultSourceId,
+  assets = [],
+  debts = [],
+  goldPricePerGram,
   onRecordToLedger,
 }: ZakatThrViewProps) {
   const [activeSubTab, setActiveSubTab] = useState<'zakat' | 'thr'>('zakat');
+  const [haulRecord, setHaulRecord] = useState<ZakatHaulRecord>(() => getZakatHaulRecord(uid));
 
   // Zakat states
-  const [goldPriceInput, setGoldPriceInput] = useState('1500000');
+  const [goldPriceInput, setGoldPriceInput] = useState(() =>
+    goldPricePerGram && goldPricePerGram >= 100_000
+      ? String(Math.round(goldPricePerGram))
+      : '1500000',
+  );
   const [monthlyIncomeInput, setMonthlyIncomeInput] = useState(() =>
     monthIncomeTotal > 0 ? String(Math.round(monthIncomeTotal)) : '',
   );
@@ -63,6 +84,47 @@ export function ZakatThrView({
   const netMalAssets = Math.max(0, malAssets - malDebt);
   const isMalZakatObligatory = netMalAssets >= nisabYearly;
   const malZakatAmount = isMalZakatObligatory ? Math.round(netMalAssets * 0.025) : 0;
+
+  const syncedZakatableBreakdown = useMemo(() => {
+    let goldValue = 0;
+    let liquidAssetValue = 0;
+    for (const a of assets) {
+      const cat = (a.category || '').toLowerCase();
+      const goldGrams = a.goldGrams ?? 0;
+      if (cat.includes('emas') || goldGrams > 0) {
+        goldValue += goldGrams > 0 ? Math.round(goldGrams * goldPrice) : a.estimatedValue;
+      } else if (
+        cat.includes('investasi') ||
+        cat.includes('tabungan') ||
+        cat.includes('deposito') ||
+        cat.includes('reksadana') ||
+        cat.includes('saham') ||
+        cat.includes('valas')
+      ) {
+        liquidAssetValue += a.estimatedValue;
+      }
+    }
+    const activeDebtTotal = debts
+      .filter((d) => d.kind === 'debt' && d.paidAmount < d.totalAmount)
+      .reduce((sum, d) => sum + Math.max(0, d.totalAmount - d.paidAmount), 0);
+    return {
+      cash: Math.max(0, Math.round(totalBalance)),
+      goldValue: Math.round(goldValue),
+      liquidAssetValue: Math.round(liquidAssetValue),
+      totalZakatable: Math.max(0, Math.round(totalBalance + goldValue + liquidAssetValue)),
+      activeDebtTotal: Math.round(activeDebtTotal),
+    };
+  }, [assets, debts, goldPrice, totalBalance]);
+
+  const haulProgress = useMemo(
+    () => computeHaulProgress(haulRecord.startDate),
+    [haulRecord.startDate],
+  );
+
+  function updateHaul(next: ZakatHaulRecord) {
+    setHaulRecord(next);
+    saveZakatHaulRecord(uid, next);
+  }
 
   const thrTotal = Number(thrTotalInput.replace(/[^\d]/g, '') || '0');
   const totalPercent = useMemo(
@@ -247,18 +309,53 @@ export function ZakatThrView({
 
             {/* Zakat Mal / Tabungan */}
             <section className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-4">
-              <div className="flex items-center justify-between gap-2 border-b border-line-subtle pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle pb-3">
                 <h3 className="text-base font-semibold text-ink">2. Zakat Tabungan / Mal (2,5%)</h3>
-                {totalBalance > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setMalAssetsInput(String(Math.round(totalBalance)))}
-                    className="text-xs font-medium text-brand-ink hover:underline"
-                  >
-                    Ambil Total Saldo ({formatRupiah(totalBalance)})
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMalAssetsInput(String(syncedZakatableBreakdown.totalZakatable));
+                    setMalDebtInput(String(syncedZakatableBreakdown.activeDebtTotal));
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-ink hover:underline"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>
+                    Tarik dari Aset, Kas & Utang ({formatRupiah(syncedZakatableBreakdown.totalZakatable)})
+                  </span>
+                </button>
               </div>
+
+              {(syncedZakatableBreakdown.goldValue > 0 ||
+                syncedZakatableBreakdown.liquidAssetValue > 0 ||
+                syncedZakatableBreakdown.activeDebtTotal > 0) && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-surface-muted/60 border border-line-subtle rounded-lg p-3">
+                  <div>
+                    <p className="text-ink-subtle">Saldo Kas</p>
+                    <p className="font-mono font-semibold text-ink tabular-nums">
+                      {formatRupiah(syncedZakatableBreakdown.cash)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-ink-subtle">Emas (x kurs)</p>
+                    <p className="font-mono font-semibold text-ink tabular-nums">
+                      {formatRupiah(syncedZakatableBreakdown.goldValue)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-ink-subtle">Investasi/Tabungan</p>
+                    <p className="font-mono font-semibold text-ink tabular-nums">
+                      {formatRupiah(syncedZakatableBreakdown.liquidAssetValue)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-ink-subtle">Utang Aktif</p>
+                    <p className="font-mono font-semibold text-red-600 dark:text-red-400 tabular-nums">
+                      -{formatRupiah(syncedZakatableBreakdown.activeDebtTotal)}
+                    </p>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
@@ -314,6 +411,87 @@ export function ZakatThrView({
                     {formatRupiah(malZakatAmount)}
                   </span>
                 </div>
+              </div>
+
+              {/* Pelacak Haul 1 Tahun (354 Hari Hijriyah) */}
+              <div className="p-4 rounded-xl bg-surface-muted/50 border border-line space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <CalendarClock className="w-4 h-4 text-brand shrink-0" />
+                    <span>Pelacak Haul ({HIJRI_YEAR_DAYS} Hari Hijriyah)</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="date"
+                      aria-label="Tanggal mulai haul zakat"
+                      value={haulRecord.startDate}
+                      onChange={(e) =>
+                        updateHaul({
+                          ...haulRecord,
+                          enabled: Boolean(e.target.value),
+                          startDate: e.target.value,
+                        })
+                      }
+                      className="px-2 py-1 text-[11px] font-mono bg-surface border border-line rounded-md text-ink"
+                    />
+                    {!haulRecord.startDate && isMalZakatObligatory && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateHaul({
+                            ...haulRecord,
+                            enabled: true,
+                            startDate: getTodayDateString(),
+                          })
+                        }
+                        className="px-2 py-1 text-[11px] font-medium rounded-md bg-brand-soft text-brand-ink hover:opacity-90"
+                      >
+                        Mulai Hari Ini
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {haulRecord.startDate ? (
+                  <div className="space-y-1.5">
+                    <div className="w-full h-2 bg-line rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          haulProgress.isDue ? 'bg-emerald-600' : 'bg-brand'
+                        }`}
+                        style={{ width: `${haulProgress.progressPercent}%` }}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-ink-muted">
+                      <span>
+                        Berjalan <strong className="font-mono text-ink">{haulProgress.elapsedDays}</strong>/{HIJRI_YEAR_DAYS} hari ({haulProgress.progressPercent}%)
+                      </span>
+                      <span className={haulProgress.isDue ? 'font-semibold text-emerald-700 dark:text-emerald-400' : ''}>
+                        {haulProgress.isDue
+                          ? 'Haul genap 1 tahun — siap ditunaikan!'
+                          : `Sisa ${haulProgress.remainingDays} hari (jatuh tempo ${haulProgress.dueDate})`}
+                      </span>
+                    </div>
+                    {haulProgress.isDue && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateHaul({
+                            enabled: true,
+                            startDate: getTodayDateString(),
+                            lastPaidDate: getTodayDateString(),
+                          })
+                        }
+                        className="text-[11px] font-medium text-brand-ink hover:underline"
+                      >
+                        Tandai sudah dibayar & reset haul tahun baru
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-ink-subtle">
+                    Pilih tanggal saat harta bersih keluarga pertama kali mencapai nisab untuk menghitung mundur 1 tahun haul otomatis.
+                  </p>
+                )}
               </div>
 
               {malZakatAmount > 0 && (

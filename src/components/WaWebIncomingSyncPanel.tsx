@@ -221,6 +221,12 @@ export function WaWebIncomingSyncPanel({
       </div>
 
       {/* Config Row */}
+      {!waConnected && (
+        <div className="px-3.5 py-2.5 rounded-lg bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+          <strong className="font-semibold">Sesi WhatsApp Web belum aktif.</strong>{' '}
+          Karena penyimpanan server bersifat sementara (<em>ephemeral</em>), jika server baru saja restart atau tidur, Anda cukup memindai ulang QR di panel atas untuk mengaktifkan kembali sinkronisasi pesan 2-arah. Fitur uji baca teks manual di bawah tetap dapat digunakan sekarang.
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
         <label className="inline-flex items-center gap-2 cursor-pointer">
           <input

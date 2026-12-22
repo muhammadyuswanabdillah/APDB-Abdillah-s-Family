@@ -1068,5 +1068,169 @@ service cloud.firestore {
           );
       }
     }
+
+    function isValidModuleKey(key) {
+      return key in [
+        'recurring',
+        'vehicleLog',
+        'mealPlanner',
+        'kidsMission',
+        'arisan',
+        'monthlyClosing',
+        'customCategories',
+        'subCategories',
+        'tags',
+        'templates',
+        'importRules',
+        'streak',
+        'budgetRollover',
+        'zakatHaul'
+      ];
+    }
+
+    function isValidUserLocalModule(data, userId, moduleKey) {
+      return data.keys().hasAll(['ownerId', 'moduleKey', 'payload', 'updatedAtMs', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'moduleKey', 'payload', 'updatedAtMs', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidModuleKey(moduleKey)
+        && data.moduleKey == moduleKey
+        && data.payload is string
+        && data.payload.size() >= 2
+        && data.payload.size() <= 200000
+        && data.updatedAtMs is number
+        && data.updatedAtMs > 0
+        && data.updatedAt is timestamp;
+    }
+
+    match /userModules/{userId}/modules/{moduleKey} {
+      allow get: if isValidId(userId)
+        && isValidId(moduleKey)
+        && isValidModuleKey(moduleKey)
+        && isOwner(userId);
+      allow list: if isValidId(userId)
+        && isOwner(userId)
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(moduleKey)
+        && isOwner(userId)
+        && isValidUserLocalModule(incoming(), userId, moduleKey)
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(moduleKey)
+        && isOwner(userId)
+        && existing().ownerId == request.auth.uid
+        && isValidUserLocalModule(incoming(), userId, moduleKey)
+        && incoming().ownerId == existing().ownerId
+        && incoming().moduleKey == existing().moduleKey
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAtMs', 'updatedAt']);
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(moduleKey)
+        && isOwner(userId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    function isValidHousehold(data, householdId) {
+      return data.keys().hasAll([
+          'householdId', 'name', 'ownerId', 'inviteCode',
+          'memberUids', 'memberRoles', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'householdId', 'name', 'ownerId', 'inviteCode',
+          'memberUids', 'memberRoles', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.householdId)
+        && data.householdId == householdId
+        && data.householdId.size() >= 4
+        && data.householdId.size() <= 64
+        && isValidString(data.name, 1, 80)
+        && isValidId(data.ownerId)
+        && isValidId(data.inviteCode)
+        && data.inviteCode.size() >= 4
+        && data.inviteCode.size() <= 64
+        && data.memberUids is list
+        && data.memberUids.size() >= 1
+        && data.memberUids.size() <= 15
+        && data.memberUids[0] is string
+        && isValidId(data.memberUids[0])
+        && data.ownerId in data.memberUids
+        && data.memberRoles is map
+        && data.memberRoles.size() == data.memberUids.size()
+        && data.ownerId in data.memberRoles
+        && data.memberRoles[data.ownerId] == 'admin'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /households/{householdId} {
+      allow get: if isSignedIn()
+        && isValidId(householdId)
+        && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn()
+        && request.auth.uid in existing().memberUids;
+      allow create: if isVerifiedUser()
+        && isValidId(householdId)
+        && isValidHousehold(incoming(), householdId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().inviteCode == householdId
+        && incoming().memberUids.size() == 1
+        && incoming().memberUids[0] == request.auth.uid
+        && incoming().memberRoles.keys().hasOnly([request.auth.uid])
+        && incoming().memberRoles[request.auth.uid] == 'admin'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(householdId)
+        && isValidHousehold(incoming(), householdId)
+        && incoming().householdId == existing().householdId
+        && incoming().ownerId == existing().ownerId
+        && incoming().inviteCode == existing().inviteCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Self-join via invite code (blind updateDoc, no read required)
+          (
+            request.auth.uid != existing().ownerId
+            && !(request.auth.uid in existing().memberUids)
+            && incoming().name == existing().name
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && request.auth.uid in incoming().memberUids
+            && incoming().memberRoles.keys().hasAll(existing().memberRoles.keys())
+            && incoming().memberRoles.diff(existing().memberRoles).affectedKeys().hasOnly([request.auth.uid])
+            && incoming().memberRoles[request.auth.uid] == 'member'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberRoles', 'updatedAt'])
+          )
+          // Self-leave (non-owner)
+          || (
+            request.auth.uid != existing().ownerId
+            && request.auth.uid in existing().memberUids
+            && incoming().name == existing().name
+            && incoming().memberUids.size() == existing().memberUids.size() - 1
+            && existing().memberUids.hasAll(incoming().memberUids)
+            && !(request.auth.uid in incoming().memberUids)
+            && existing().memberRoles.keys().hasAll(incoming().memberRoles.keys())
+            && incoming().memberRoles.diff(existing().memberRoles).affectedKeys().hasOnly([request.auth.uid])
+            && !(request.auth.uid in incoming().memberRoles)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberRoles', 'updatedAt'])
+          )
+          // Owner/admin rename or manage member roles
+          || (
+            (existing().ownerId == request.auth.uid || (request.auth.uid in existing().memberRoles && existing().memberRoles[request.auth.uid] == 'admin'))
+            && incoming().memberUids == existing().memberUids
+            && incoming().memberRoles.keys().hasAll(existing().memberRoles.keys())
+            && existing().memberRoles.keys().hasAll(incoming().memberRoles.keys())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'memberRoles', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(householdId)
+        && existing().ownerId == request.auth.uid;
+    }
   }
 }

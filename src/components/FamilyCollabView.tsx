@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
 import { GoogleOAuthGuideCard } from './GoogleOAuthGuideCard';
+import { HouseholdWorkspacePanel } from './HouseholdWorkspacePanel';
 import { WaWebIncomingSyncPanel } from './WaWebIncomingSyncPanel';
 import {
   EXPENSE_CATEGORIES,
@@ -51,6 +52,12 @@ import {
   updateSharedLedgerEntry,
 } from '../lib/firestoreService';
 import { FamilyExportPackage } from '../lib/familyCollab';
+import {
+  buildFullArchive,
+  downloadFullArchiveJson,
+  parseAndValidateFullArchive,
+  restoreLocalModulesFromArchive,
+} from '../lib/fullBackupService';
 import {
   buildAutoBillRemindersWaText,
   buildDailyExpenseWaText,
@@ -802,7 +809,7 @@ export function FamilyCollabView({
   }
 
   function handleExportPackage() {
-    const pkg: FamilyExportPackage = {
+    const corePackage: FamilyExportPackage = {
       schemaVersion: 1,
       exportedAt: new Date().toISOString(),
       familyName,
@@ -842,16 +849,12 @@ export function FamilyCollabView({
       assets,
     };
 
-    const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `paket-kas-keluarga-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    setSyncStatus('Paket cadangan & sinkronisasi keluarga (.json) berhasil diunduh.');
+    const archive = buildFullArchive(uid, familyName, corePackage);
+    const savedModules = Object.keys(archive.localModules).length;
+    downloadFullArchiveJson(archive);
+    setSyncStatus(
+      `Arsip penuh v2 (.json) berhasil diunduh (${transactions.length} transaksi, ${fundingSources.length} sumber dana, ${savedModules} modul lokal).`,
+    );
   }
 
   async function handleImportPackageFile(e: ChangeEvent<HTMLInputElement>) {
@@ -860,8 +863,8 @@ export function FamilyCollabView({
     setSyncError(null);
     setSyncStatus(null);
 
-    if (file.size > 5 * 1024 * 1024) {
-      setSyncError('Ukuran file paket cadangan maksimal 5 MB.');
+    if (file.size > 8 * 1024 * 1024) {
+      setSyncError('Ukuran file arsip cadangan maksimal 8 MB.');
       e.target.value = '';
       return;
     }
@@ -870,23 +873,16 @@ export function FamilyCollabView({
 
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as FamilyExportPackage;
-      if (parsed.schemaVersion !== 1 || !Array.isArray(parsed.transactions)) {
-        throw new Error('Format file paket keluarga tidak valid.');
-      }
-      if (parsed.transactions.length > 500) {
-        throw new Error('Jumlah transaksi dalam 1 file paket dibatasi maksimal 500 catatan.');
-      }
-      if (Array.isArray(parsed.fundingSources) && parsed.fundingSources.length > 50) {
-        throw new Error('Jumlah sumber dana dalam 1 file paket dibatasi maksimal 50 rekening.');
-      }
-      await onImportFamilyPackage(parsed);
+      const { corePackage, localModules, moduleCount } = parseAndValidateFullArchive(text);
+      await onImportFamilyPackage(corePackage);
+      const restoredModules =
+        moduleCount > 0 ? await restoreLocalModulesFromArchive(uid, localModules) : 0;
       setSyncStatus(
-        `Berhasil mengimpor ${parsed.fundingSources?.length || 0} sumber dana, ${parsed.transactions.length} transaksi, dan ${parsed.goals?.length || 0} target tabungan.`,
+        `Berhasil memulihkan ${corePackage.fundingSources?.length || 0} sumber dana, ${corePackage.transactions.length} transaksi, ${corePackage.goals?.length || 0} target tabungan${restoredModules > 0 ? `, dan ${restoredModules} modul lokal` : ''}.`,
       );
     } catch (err) {
       setSyncError(
-        err instanceof Error ? err.message : 'Gagal membaca file paket keluarga.',
+        err instanceof Error ? err.message : 'Gagal membaca file arsip cadangan.',
       );
     } finally {
       setImportingPkg(false);
@@ -1984,10 +1980,10 @@ export function FamilyCollabView({
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-4">
           <h3 className="text-base font-semibold text-ink">
-            Sinkronisasi Paket Data Keluarga (.JSON)
+            Backup &amp; Restore Penuh 1-File (.JSON)
           </h3>
           <p className="text-xs text-ink-muted leading-relaxed">
-            Bagikan seluruh catatan (sumber dana, transaksi, anggaran, pengingat, dan target tabungan) ke akun Google anggota keluarga lain atau buat cadangan penuh kapan saja.
+            Cadangkan atau pulihkan seluruh data inti (sumber dana, transaksi, anggaran, pengingat, tabungan, utang, aset) sekaligus 14 modul lokal (berulang, kendaraan, menu makan, misi anak, arisan, tutup buku, kategori/tag, template, streak, rollover &amp; haul zakat). Tetap mendukung file paket lama (v1).
           </p>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -1997,12 +1993,12 @@ export function FamilyCollabView({
               className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg"
             >
               <Download className="w-4 h-4" />
-              <span>Ekspor Paket Keluarga</span>
+              <span>Unduh Arsip Penuh (.JSON)</span>
             </button>
 
             <label className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-medium text-ink bg-surface border border-line hover:bg-surface-hover rounded-lg cursor-pointer">
               <Upload className="w-4 h-4 text-brand" />
-              <span>{importingPkg ? 'Mengimpor...' : 'Impor Paket dari Anggota'}</span>
+              <span>{importingPkg ? 'Memulihkan...' : 'Restore dari File .JSON'}</span>
               <input
                 type="file"
                 accept=".json,application/json"
@@ -2039,6 +2035,8 @@ export function FamilyCollabView({
           </ol>
         </div>
       </section>
+
+      <HouseholdWorkspacePanel uid={uid} defaultName={familyName} />
 
       <GoogleOAuthGuideCard context="collab" defaultOpen />
 

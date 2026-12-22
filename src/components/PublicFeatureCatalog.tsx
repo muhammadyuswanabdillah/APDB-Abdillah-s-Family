@@ -1,20 +1,14 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  BellRing,
   Check,
   ChevronDown,
   ChevronUp,
+  Clock,
   History,
-  PiggyBank,
   Search,
-  Sparkles,
-  UtensilsCrossed,
   X,
 } from 'lucide-react';
-import featWhatsappAlertsImg from '../assets/images/feat_whatsapp_alerts_1797486008678.jpg';
-import featKitchenPlannerImg from '../assets/images/feat_kitchen_planner_1797486008937.jpg';
-import featSavingsWrappedImg from '../assets/images/feat_savings_wrapped_1797486008760.jpg';
 import { formatShortDate } from '../lib/constants';
 import {
   FEATURE_GROUP_TABS,
@@ -22,81 +16,41 @@ import {
   FeatureDomainGroup,
   getSyncedFeatureCatalog,
 } from '../lib/featuresCatalog';
-
-interface EditorialIllustrationCardProps {
-  src: string;
-  alt: string;
-  kicker: string;
-  title: string;
-  description: string;
-  meta: string;
-  fallbackIcon: 'alerts' | 'kitchen' | 'savings';
-}
-
-function EditorialIllustrationCard({
-  src,
-  alt,
-  kicker,
-  title,
-  description,
-  meta,
-  fallbackIcon,
-}: EditorialIllustrationCardProps) {
-  const [imgFailed, setImgFailed] = useState(false);
-
-  return (
-    <article className="bg-surface border border-line rounded-xl overflow-hidden flex flex-col h-full">
-      <div className="relative aspect-[4/3] w-full bg-gradient-to-br from-brand-soft via-surface-muted to-surface overflow-hidden border-b border-line-subtle">
-        {!imgFailed ? (
-          <img
-            src={src}
-            alt={alt}
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover transition-transform duration-300 hover:scale-[1.02]"
-          />
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-6 text-center text-ink-muted">
-            {fallbackIcon === 'alerts' && <BellRing className="w-8 h-8 text-brand" aria-hidden="true" />}
-            {fallbackIcon === 'kitchen' && (
-              <UtensilsCrossed className="w-8 h-8 text-brand" aria-hidden="true" />
-            )}
-            {fallbackIcon === 'savings' && <PiggyBank className="w-8 h-8 text-brand" aria-hidden="true" />}
-            <span className="text-xs font-medium text-ink">{title}</span>
-          </div>
-        )}
-      </div>
-
-      <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-brand-ink">{kicker}</p>
-          <h3 className="text-base font-bold tracking-tight text-ink leading-snug">{title}</h3>
-          <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">{description}</p>
-        </div>
-
-        <p className="pt-3 border-t border-line-subtle text-xs text-ink-subtle font-mono tabular-nums">
-          {meta}
-        </p>
-      </div>
-    </article>
-  );
-}
+import { FEATURE_GROUP_ICON_MAP, getFeatureIcon } from '../lib/publicFeatureIcons';
 
 interface PublicFeatureCatalogProps {
   onStartLogin: () => void;
   signingIn?: boolean;
+  selectedGroup?: 'all' | FeatureDomainGroup;
+  onSelectGroup?: (group: 'all' | FeatureDomainGroup) => void;
+  onlyLatest?: boolean;
+  onSetOnlyLatest?: (value: boolean) => void;
+  searchQuery?: string;
+  onSearchQueryChange?: (value: string) => void;
 }
 
 export function PublicFeatureCatalog({
   onStartLogin,
   signingIn = false,
+  selectedGroup: controlledGroup,
+  onSelectGroup,
+  onlyLatest: controlledOnlyLatest,
+  onSetOnlyLatest,
+  searchQuery: controlledSearchQuery,
+  onSearchQueryChange,
 }: PublicFeatureCatalogProps) {
   const catalog = useMemo(() => getSyncedFeatureCatalog(), []);
-  const [selectedGroup, setSelectedGroup] = useState<'all' | FeatureDomainGroup>('all');
-  const [onlyLatest, setOnlyLatest] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [localGroup, setLocalGroup] = useState<'all' | FeatureDomainGroup>('all');
+  const [localOnlyLatest, setLocalOnlyLatest] = useState(false);
+  const [localSearchQuery, setLocalSearchQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string>(catalog.items[0]?.id || '');
+
+  const selectedGroup = controlledGroup ?? localGroup;
+  const setSelectedGroup = onSelectGroup ?? setLocalGroup;
+  const onlyLatest = controlledOnlyLatest ?? localOnlyLatest;
+  const setOnlyLatest = onSetOnlyLatest ?? setLocalOnlyLatest;
+  const searchQuery = controlledSearchQuery ?? localSearchQuery;
+  const setSearchQuery = onSearchQueryChange ?? setLocalSearchQuery;
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -160,41 +114,8 @@ export function PublicFeatureCatalog({
         </button>
       </div>
 
-      {/* Editorial Lifestyle Illustrations Showcase */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
-        <EditorialIllustrationCard
-          src={featWhatsappAlertsImg}
-          alt="Ilustrasi pengingat tagihan bulanan, dokumen penting, dan laporan otomatis ke WhatsApp"
-          kicker="01 · Otomasi Pengingat & WhatsApp Web"
-          title="Laporan harian dan pengingat tagihan langsung masuk ke WhatsApp."
-          description="Cukup pindai QR sekali di menu Keluarga & Akun. Ringkasan pengeluaran harian, tagihan jatuh tempo, dan dokumen penting < 30 hari dikirim otomatis."
-          meta="WhatsApp Web QR · Jadwal Harian"
-          fallbackIcon="alerts"
-        />
-
-        <EditorialIllustrationCard
-          src={featKitchenPlannerImg}
-          alt="Ilustrasi perencana menu masakan mingguan keluarga dan daftar belanja dapur otomatis"
-          kicker="02 · Menu Makan & Anggaran Dapur"
-          title="Rencanakan menu 7 hari sambil menyusun daftar belanja dapur."
-          description="Tentukan menu sarapan hingga makan malam, kirim daftar bahan yang belum ada ke Daftar Belanja dalam satu klik, lalu putar musik atau radio pagi."
-          meta="Menu 7 Hari · Terhubung ke Daftar Belanja"
-          fallbackIcon="kitchen"
-        />
-
-        <EditorialIllustrationCard
-          src={featSavingsWrappedImg}
-          alt="Ilustrasi celengan kaca impian, rekor streak hemat, dan ringkasan Keuangan Wrapped"
-          kicker="03 · Streak Hemat & Wrapped Bulanan"
-          title="Bangun kebiasaan bebas belanja impulsif dengan celengan target impian."
-          description="Pantau rekor No-Spend Day keluarga, kumpulkan lencana pencapaian, setor ke celengan visual, dan buka rangkuman slide Keuangan Wrapped setiap akhir bulan."
-          meta="No-Spend Streak · 6 Slide Wrapped"
-          fallbackIcon="savings"
-        />
-      </div>
-
       {/* Interactive Feature Directory Toolbar */}
-      <div className="bg-surface border border-line rounded-xl p-5 sm:p-6 space-y-6">
+      <div className="bg-surface border border-line rounded-2xl p-4 sm:p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-line-subtle pb-5">
           {/* Interactive Segmented Domain Tabs */}
           <div
@@ -204,6 +125,7 @@ export function PublicFeatureCatalog({
           >
             {FEATURE_GROUP_TABS.map((tab) => {
               const active = selectedGroup === tab.id;
+              const TabIcon = FEATURE_GROUP_ICON_MAP[tab.id];
               return (
                 <button
                   key={tab.id}
@@ -211,13 +133,17 @@ export function PublicFeatureCatalog({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setSelectedGroup(tab.id)}
-                  className={`px-3 py-2 min-h-[36px] text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'bg-surface text-ink shadow-xs font-semibold'
                       : 'text-ink-muted hover:text-ink'
                   }`}
                 >
-                  {tab.label}
+                  <TabIcon
+                    className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-brand' : 'text-ink-subtle'}`}
+                    aria-hidden="true"
+                  />
+                  <span>{tab.label}</span>
                 </button>
               );
             })}
@@ -228,15 +154,15 @@ export function PublicFeatureCatalog({
             <button
               type="button"
               aria-pressed={onlyLatest}
-              onClick={() => setOnlyLatest((prev) => !prev)}
+              onClick={() => setOnlyLatest(!onlyLatest)}
               className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 onlyLatest
                   ? 'bg-brand-soft border-brand/40 text-brand-ink font-semibold'
                   : 'bg-surface border-line text-ink-muted hover:text-ink hover:bg-surface-hover'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Hanya Update Terbaru ({newUpdatesCount})</span>
+              <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Terbaru Saja ({newUpdatesCount})</span>
             </button>
 
             {/* Search Input */}
@@ -289,22 +215,34 @@ export function PublicFeatureCatalog({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
             {filteredItems.map((feature: FeatureCatalogItem, idx) => {
               const isExpanded = expandedId === feature.id;
+              const FeatureIcon = getFeatureIcon(feature);
               return (
                 <div
                   key={feature.id}
                   className={`rounded-xl border transition-colors ${
                     isExpanded
-                      ? 'bg-brand-soft/35 border-brand/35'
-                      : 'bg-surface-hover/60 border-line-subtle hover:border-line'
+                      ? 'bg-brand-soft/30 border-brand/35'
+                      : 'bg-surface border-line-subtle hover:border-line hover:bg-surface-hover/50'
                   }`}
                 >
                   <button
                     type="button"
                     aria-expanded={isExpanded}
                     onClick={() => setExpandedId(isExpanded ? '' : feature.id)}
-                    className="w-full text-left p-4 sm:p-5 flex items-start justify-between gap-3 cursor-pointer"
+                    className="w-full text-left p-4 sm:p-5 flex items-start gap-3.5 cursor-pointer"
                   >
-                    <div className="space-y-1.5 min-w-0">
+                    <span
+                      className={`w-10 h-10 rounded-lg inline-flex items-center justify-center shrink-0 border transition-colors mt-0.5 ${
+                        isExpanded
+                          ? 'bg-brand text-white border-brand'
+                          : 'bg-surface-muted text-brand border-line-subtle'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      <FeatureIcon className="w-4.5 h-4.5" />
+                    </span>
+
+                    <div className="space-y-1.5 min-w-0 flex-1">
                       {/* Zero-pill unboxed metadata */}
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-subtle">
                         <span className="font-mono font-semibold text-ink-muted tabular-nums">
@@ -317,7 +255,7 @@ export function PublicFeatureCatalog({
                         {feature.isNewUpdate && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="font-semibold text-brand-ink">Pembaruan Baru</span>
+                            <span className="font-semibold text-brand-ink">Terbaru</span>
                           </>
                         )}
                       </div>
@@ -329,7 +267,7 @@ export function PublicFeatureCatalog({
                       <p className="text-xs text-ink-muted leading-relaxed">{feature.summary}</p>
                     </div>
 
-                    <span className="mt-1 p-1.5 text-ink-subtle shrink-0" aria-hidden="true">
+                    <span className="mt-1 p-1 text-ink-subtle shrink-0" aria-hidden="true">
                       {isExpanded ? (
                         <ChevronUp className="w-4 h-4 text-brand" />
                       ) : (

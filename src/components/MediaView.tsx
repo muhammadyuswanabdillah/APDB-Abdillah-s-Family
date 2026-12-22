@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Film,
   FolderOpen,
+  Gamepad2,
   Loader2,
   Music,
   Pause,
@@ -30,6 +31,7 @@ import {
 import { auth } from '../lib/firebase';
 import { AudioEqualizerPanel } from './AudioEqualizerPanel';
 import { DeviceMediaPlayer } from './DeviceMediaPlayer';
+import { FamilyFunHub } from './FamilyFunHub';
 import { SleepTimerBar } from './SleepTimerBar';
 import {
   buildYouTubeEmbedUrl,
@@ -801,18 +803,28 @@ export function MediaView({
             <button
               type="button"
               onClick={() => setSubTab('tv_film')}
-              className={`col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 subTab === 'tv_film' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted hover:text-ink'
               }`}
             >
               <Tv className="w-3.5 h-3.5 shrink-0" />
               <span>TV & Film</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('fun')}
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                subTab === 'fun' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Seru & Game</span>
+            </button>
           </div>
         </div>
 
         {/* Now Playing Console */}
-        {(subTab !== 'device' || audioState.sourceKind !== null) && (
+        {((subTab !== 'device' && subTab !== 'fun') || audioState.sourceKind !== null) && (
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-surface-hover border border-line rounded-xl p-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="w-11 h-11 rounded-lg bg-brand-soft text-brand flex items-center justify-center shrink-0">
@@ -1957,6 +1969,8 @@ export function MediaView({
           </p>
         </section>
       )}
+
+      {subTab === 'fun' && <FamilyFunHub uid={auth.currentUser?.uid || 'default'} />}
     </div>
   );
 }

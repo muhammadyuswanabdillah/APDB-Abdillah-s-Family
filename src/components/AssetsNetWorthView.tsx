@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { ASSET_CATEGORIES } from '../lib/assetsStorage';
+import { auth } from '../lib/firebase';
 import { formatRupiah, formatShortDate, getTodayDateString, SCHEMA_LIMITS } from '../lib/constants';
 import { computeFundingSourceStats } from '../lib/transfersStorage';
 import {
@@ -456,15 +457,23 @@ export function AssetsNetWorthView({
     setFetchingRates(true);
     setFxNotice(null);
     try {
-      const res = await fetch('https://open.er-api.com/v6/latest/IDR');
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      if (!idToken) throw new Error('Belum masuk akun.');
+      const res = await fetch('/api/fx-rates', {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
       if (!res.ok) throw new Error('Gagal mengambil data kurs.');
-      const data = (await res.json()) as { result?: string; rates?: Record<string, number> };
+      const data = (await res.json()) as {
+        rates?: Record<string, number>;
+        source?: string;
+        updatedAt?: string;
+      };
       if (!data.rates) throw new Error('Data kurs tidak tersedia.');
       const next = { ...rates };
       for (const cur of SUPPORTED_FOREIGN_CURRENCIES) {
-        const perIdr = data.rates[cur.code];
-        if (typeof perIdr === 'number' && perIdr > 0) {
-          next[cur.code] = Math.max(1, Math.round(1 / perIdr));
+        const liveVal = Number(data.rates[cur.code]);
+        if (Number.isFinite(liveVal) && liveVal > 0) {
+          next[cur.code] = cur.code === 'JPY' ? Math.round(liveVal * 100) / 100 : Math.round(liveVal);
         }
       }
       if (onUpdateFxRates) {
@@ -473,7 +482,9 @@ export function AssetsNetWorthView({
         setLocalRates(next);
         saveCurrencyRates(uid, next);
       }
-      setFxNotice('Kurs pasar terkini berhasil diperbarui.');
+      setFxNotice(
+        `Kurs pasar terkini berhasil diperbarui${data.source ? ` (${data.source})` : ''}.`,
+      );
     } catch {
       setFxNotice('Tidak dapat memuat kurs online saat ini. Menggunakan kurs tersimpan/manual.');
     } finally {

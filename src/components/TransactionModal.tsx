@@ -48,6 +48,7 @@ import {
 } from '../lib/txSpecialFlags';
 import { FundingSource, TransactionItem, TransactionType } from '../types/finance';
 import { TransactionInput } from '../lib/firestoreService';
+import { CurrencyRatesToIdr, getDefaultCurrencyRates } from '../lib/warrantyStorage';
 
 export interface ScannedLineItem {
   name: string;
@@ -79,6 +80,7 @@ interface TransactionModalProps {
   memberOptions?: string[];
   expenseCategories?: string[];
   incomeCategories?: string[];
+  fxRates?: CurrencyRatesToIdr;
   onAddCustomCategory?: (name: string, type: TransactionType, color: string) => void;
   onClose: () => void;
   onSave: (input: TransactionInput) => Promise<void>;
@@ -151,10 +153,17 @@ export function TransactionModal({
   memberOptions,
   expenseCategories,
   incomeCategories,
+  fxRates,
   onAddCustomCategory,
   onClose,
   onSave,
 }: TransactionModalProps) {
+  const effectiveFxRates = useMemo(
+    () => fxRates || getDefaultCurrencyRates(),
+    [fxRates],
+  );
+  const [inputCurrency, setInputCurrency] = useState<'IDR' | keyof CurrencyRatesToIdr>('IDR');
+  const [foreignAmountRaw, setForeignAmountRaw] = useState('');
   const effectiveExpenseCategories = useMemo(
     () =>
       expenseCategories && expenseCategories.length > 0
@@ -819,9 +828,20 @@ export function TransactionModal({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    const numericAmount = Number(amountInput.replace(/[^\d]/g, '') || '0');
+    const convertedFromForeign =
+      inputCurrency !== 'IDR'
+        ? Math.round((Number(foreignAmountRaw.replace(',', '.')) || 0) * (effectiveFxRates[inputCurrency] || 0))
+        : 0;
+    const numericAmount =
+      inputCurrency !== 'IDR'
+        ? convertedFromForeign
+        : Number(amountInput.replace(/[^\d]/g, '') || '0');
     if (Number.isNaN(numericAmount) || numericAmount <= 0) {
-      setErrorMsg('Nominal harus lebih besar dari Rp 0.');
+      setErrorMsg(
+        inputCurrency !== 'IDR'
+          ? `Masukkan nominal ${inputCurrency} yang valid.`
+          : 'Nominal harus lebih besar dari Rp 0.',
+      );
       return;
     }
     if (!SCHEMA_LIMITS.DATE_PATTERN.test(transactionDate)) {
@@ -832,13 +852,23 @@ export function TransactionModal({
     const selectedSource = fundingSources.find((s) => s.id === fundingSourceId);
     const sourceIdToSave = selectedSource ? selectedSource.id : '';
     const sourceNameToSave = selectedSource ? selectedSource.name : 'Kas Umum';
-    const trimmedDesc = description.trim() || category;
+    const fxSuffix =
+      inputCurrency !== 'IDR' ? ` (${foreignAmountRaw.trim()} ${inputCurrency})` : '';
+    const baseDesc = description.trim() || category;
+    const trimmedDesc =
+      inputCurrency !== 'IDR' && !baseDesc.includes(inputCurrency)
+        ? `${baseDesc}${fxSuffix}`
+        : baseDesc;
     const cleanSubCat = subCategory.trim().slice(0, 60);
+    const finalTags =
+      inputCurrency !== 'IDR'
+        ? mergeTags(tags, [`valas-${inputCurrency.toLowerCase()}`])
+        : tags;
 
     setSaving(true);
     setErrorMsg(null);
     try {
-      const nonSpecialTags = tags.filter(
+      const nonSpecialTags = finalTags.filter(
         (t) =>
           t !== REIMBURSE_PENDING_TAG &&
           t !== REIMBURSE_SETTLED_TAG &&
@@ -851,7 +881,7 @@ export function TransactionModal({
         type,
         category,
         subCategory: cleanSubCat,
-        tags,
+        tags: finalTags,
         amount: numericAmount,
         fundingSourceId: sourceIdToSave,
         fundingSourceName: sourceNameToSave,
@@ -859,6 +889,8 @@ export function TransactionModal({
         transactionDate,
         memberName: memberName.trim().slice(0, SCHEMA_LIMITS.MEMBER_MAX) || 'Bersama',
       });
+      setInputCurrency('IDR');
+      setForeignAmountRaw('');
       onClose();
     } catch (error) {
       console.error(error);
@@ -871,6 +903,10 @@ export function TransactionModal({
   const formattedPreview = amountInput
     ? new Intl.NumberFormat('id-ID').format(Number(amountInput.replace(/[^\d]/g, '') || '0'))
     : '';
+  const foreignPreviewIdr =
+    inputCurrency !== 'IDR'
+      ? Math.round((Number(foreignAmountRaw.replace(',', '.')) || 0) * (effectiveFxRates[inputCurrency] || 0))
+      : 0;
 
   return (
     <AnimatePresence>
@@ -1309,19 +1345,60 @@ export function TransactionModal({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label htmlFor="tx-amount" className="block text-xs font-medium text-ink-muted">
-                    Nominal (Rp)
-                  </label>
-                  <input
-                    id="tx-amount"
-                    type="text"
-                    inputMode="numeric"
-                    value={formattedPreview}
-                    onChange={(e) => setAmountInput(e.target.value.replace(/[^\d]/g, ''))}
-                    placeholder="Contoh: 250.000"
-                    className="w-full px-3 py-2.5 min-h-[44px] text-sm font-mono tabular-nums text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
-                    required
-                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="tx-amount" className="block text-xs font-medium text-ink-muted">
+                      Nominal ({inputCurrency})
+                    </label>
+                    <select
+                      aria-label="Pilih mata uang"
+                      value={inputCurrency}
+                      onChange={(e) => {
+                        const next = e.target.value as 'IDR' | keyof CurrencyRatesToIdr;
+                        setInputCurrency(next);
+                        setForeignAmountRaw('');
+                      }}
+                      className="text-[11px] font-mono px-1.5 py-0.5 rounded border border-line bg-surface-muted text-ink focus:outline-none"
+                    >
+                      <option value="IDR">IDR (Rp)</option>
+                      {(Object.keys(effectiveFxRates) as Array<keyof CurrencyRatesToIdr>).map(
+                        (code) => (
+                          <option key={code} value={code}>
+                            {code}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </div>
+                  {inputCurrency === 'IDR' ? (
+                    <input
+                      id="tx-amount"
+                      type="text"
+                      inputMode="numeric"
+                      value={formattedPreview}
+                      onChange={(e) => setAmountInput(e.target.value.replace(/[^\d]/g, ''))}
+                      placeholder="Contoh: 250.000"
+                      className="w-full px-3 py-2.5 min-h-[44px] text-sm font-mono tabular-nums text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
+                      required
+                    />
+                  ) : (
+                    <div className="space-y-1">
+                      <input
+                        id="tx-amount"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={foreignAmountRaw}
+                        onChange={(e) => setForeignAmountRaw(e.target.value)}
+                        placeholder={`Contoh: 100 ${inputCurrency}`}
+                        className="w-full px-3 py-2.5 min-h-[44px] text-sm font-mono tabular-nums text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
+                        required
+                      />
+                      <p className="text-[11px] font-mono tabular-nums text-brand-ink">
+                        ≈ {formatRupiah(foreignPreviewIdr)} (kurs 1 {inputCurrency} ={' '}
+                        {formatRupiah(effectiveFxRates[inputCurrency])})
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">

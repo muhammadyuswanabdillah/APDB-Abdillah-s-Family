@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { collection, doc, limit, onSnapshot, query, where } from 'firebase/firestore';
@@ -119,12 +119,18 @@ import {
   getSavedBannerSettings,
   getSavedBranding,
   getSavedLayout,
+  getSavedSimpleMode,
   getSavedTheme,
   saveBannerSettings,
   saveBrandingPreference,
   saveLayoutPreference,
+  saveSimpleMode,
   saveThemePreference,
 } from './lib/preferences';
+import {
+  attachLocalModulesAutoCloudSync,
+  syncAllLocalModulesWithCloud,
+} from './lib/localModulesCloudSync';
 import {
   BUILTIN_MUSIC_TRACKS,
   BUILTIN_RADIO_STATIONS,
@@ -291,26 +297,14 @@ import { MarketplaceMenuSheet } from './components/MarketplaceMenu';
 import { OverviewView } from './components/OverviewView';
 import { LedgerView } from './components/LedgerView';
 import { FundingSourcesView } from './components/FundingSourcesView';
-import { GoalsView } from './components/GoalsView';
 import { RemindersView, ReminderSubTab } from './components/RemindersView';
 import { BudgetsView } from './components/BudgetsView';
-import { ReportsView } from './components/ReportsView';
-import { GoogleSheetsView } from './components/GoogleSheetsView';
-import { DocumentVaultView } from './components/DocumentVaultView';
-import { FamilyCollabView } from './components/FamilyCollabView';
-import { FamilyChatView } from './components/FamilyChatView';
-import { ShoppingWishlistView } from './components/ShoppingWishlistView';
-import { DebtsView } from './components/DebtsView';
-import { AssetsNetWorthView } from './components/AssetsNetWorthView';
-import { ZakatThrView } from './components/ZakatThrView';
 import {
   ActiveAudioState,
   DeviceMediaBackgroundState,
   DeviceMediaController,
   MediaView,
 } from './components/MediaView';
-import { GuideView } from './components/GuideView';
-import { ChangelogView } from './components/ChangelogView';
 import { TransactionModal, TransactionPrefill } from './components/TransactionModal';
 import { TransferModal } from './components/TransferModal';
 import { ImportModal } from './components/ImportModal';
@@ -325,9 +319,50 @@ import {
   MonthlyPdfReportModal,
   MonthlyReportPrintSheet,
 } from './components/MonthlyPdfReportModal';
-import { StreakHematView } from './components/StreakHematView';
-import { MealPlannerView } from './components/MealPlannerView';
 import { FinanceWrappedModal } from './components/FinanceWrappedModal';
+
+const GoalsView = lazy(() =>
+  import('./components/GoalsView').then((m) => ({ default: m.GoalsView })),
+);
+const ReportsView = lazy(() =>
+  import('./components/ReportsView').then((m) => ({ default: m.ReportsView })),
+);
+const GoogleSheetsView = lazy(() =>
+  import('./components/GoogleSheetsView').then((m) => ({ default: m.GoogleSheetsView })),
+);
+const DocumentVaultView = lazy(() =>
+  import('./components/DocumentVaultView').then((m) => ({ default: m.DocumentVaultView })),
+);
+const FamilyCollabView = lazy(() =>
+  import('./components/FamilyCollabView').then((m) => ({ default: m.FamilyCollabView })),
+);
+const FamilyChatView = lazy(() =>
+  import('./components/FamilyChatView').then((m) => ({ default: m.FamilyChatView })),
+);
+const ShoppingWishlistView = lazy(() =>
+  import('./components/ShoppingWishlistView').then((m) => ({ default: m.ShoppingWishlistView })),
+);
+const DebtsView = lazy(() =>
+  import('./components/DebtsView').then((m) => ({ default: m.DebtsView })),
+);
+const AssetsNetWorthView = lazy(() =>
+  import('./components/AssetsNetWorthView').then((m) => ({ default: m.AssetsNetWorthView })),
+);
+const ZakatThrView = lazy(() =>
+  import('./components/ZakatThrView').then((m) => ({ default: m.ZakatThrView })),
+);
+const GuideView = lazy(() =>
+  import('./components/GuideView').then((m) => ({ default: m.GuideView })),
+);
+const ChangelogView = lazy(() =>
+  import('./components/ChangelogView').then((m) => ({ default: m.ChangelogView })),
+);
+const StreakHematView = lazy(() =>
+  import('./components/StreakHematView').then((m) => ({ default: m.StreakHematView })),
+);
+const MealPlannerView = lazy(() =>
+  import('./components/MealPlannerView').then((m) => ({ default: m.MealPlannerView })),
+);
 import {
   mainPageReducedMotionVariants,
   mainPageTransitionVariants,
@@ -416,6 +451,7 @@ function FinanceWorkspace() {
 
   const [theme, setTheme] = useState<ThemeId>(() => getSavedTheme());
   const [layout, setLayout] = useState<LayoutMode>(() => getSavedLayout());
+  const [simpleMode, setSimpleMode] = useState<boolean>(() => getSavedSimpleMode());
   const [branding, setBranding] = useState<AppBrandingConfig>(() => getSavedBranding());
   const [bannerSettings, setBannerSettings] = useState<BannerSettings>(() =>
     getSavedBannerSettings(),
@@ -423,6 +459,11 @@ function FinanceWorkspace() {
   const [appearanceModalOpen, setAppearanceModalOpen] = useState(false);
   const [appearanceInitialSection, setAppearanceInitialSection] =
     useState<AppearanceSectionTab>('appearance');
+
+  const handleToggleSimpleMode = useCallback((enabled: boolean) => {
+    setSimpleMode(enabled);
+    saveSimpleMode(enabled);
+  }, []);
 
   const shouldReduceMotion = Boolean(useReducedMotion());
   const [{ tab: activeTab, direction: tabDirection }, setTabState] = useState<{
@@ -856,6 +897,24 @@ function FinanceWorkspace() {
     setGithubConfig(loadGithubSyncConfig(uid));
     setGithubStatus(null);
     setGithubError(null);
+  }, [uid]);
+
+  useEffect(() => {
+    if (!uid) return;
+    let cancelled = false;
+    const detachAutoSync = attachLocalModulesAutoCloudSync(uid);
+
+    void syncAllLocalModulesWithCloud(uid).then((result) => {
+      if (cancelled || result.pulledCount === 0) return;
+      setRecurringRules(getSavedRecurringRules(uid));
+      setCustomCategoriesConfig(getSavedCustomCategoriesConfig(uid));
+      setClosedMonths(getSavedClosedMonths(uid));
+    });
+
+    return () => {
+      cancelled = true;
+      detachAutoSync();
+    };
   }, [uid]);
 
   async function runGithubSyncCheck(overrideConfig?: GithubSyncConfig) {
@@ -3478,13 +3537,24 @@ function FinanceWorkspace() {
     };
   }
 
+  const SIMPLE_MODE_TABS: ActiveTab[] = [
+    'overview',
+    'ledger',
+    'sources',
+    'reminders',
+    'budgets',
+    'shopping',
+  ];
+  const visibleNavItems = simpleMode
+    ? NAV_ITEMS.filter((i) => SIMPLE_MODE_TABS.includes(i.id))
+    : NAV_ITEMS;
   const activeNavLabel = NAV_ITEMS.find((n) => n.id === activeTab)?.label || 'Ringkasan';
   const showDesktopSidebar = layout === 'sidebar';
   const activeNotifCount = activeNotifications.length;
-  const financeNavItems = NAV_ITEMS.filter((i) => i.group === 'finance');
-  const utilityNavItems = NAV_ITEMS.filter((i) => i.group === 'utility');
-  const topNavPrimaryItems = NAV_ITEMS.filter((i) => TOPNAV_PRIMARY_TABS.includes(i.id));
-  const topNavMoreItems = NAV_ITEMS.filter((i) => TOPNAV_MORE_TABS.includes(i.id));
+  const financeNavItems = visibleNavItems.filter((i) => i.group === 'finance');
+  const utilityNavItems = visibleNavItems.filter((i) => i.group === 'utility');
+  const topNavPrimaryItems = visibleNavItems.filter((i) => TOPNAV_PRIMARY_TABS.includes(i.id));
+  const topNavMoreItems = visibleNavItems.filter((i) => TOPNAV_MORE_TABS.includes(i.id));
   const activeTopNavMoreItem = topNavMoreItems.find((i) => i.id === activeTab) || null;
   const activeTabletMoreMeta = !TOPNAV_PRIMARY_TABS.includes(activeTab)
     ? NAV_ITEMS.find((i) => i.id === activeTab) || null
@@ -4149,6 +4219,13 @@ function FinanceWorkspace() {
                 animate="center"
                 exit="exit"
               >
+              <Suspense
+                fallback={
+                  <div className="bg-surface border border-line rounded-xl p-10 text-center text-sm text-ink-subtle">
+                    Memuat halaman...
+                  </div>
+                }
+              >
               {activeTab === 'overview' && (
                 <OverviewView
                   layout={layout}
@@ -4233,6 +4310,7 @@ function FinanceWorkspace() {
                   onEditSource={openEditSource}
                   onDeleteSource={setDeletingSource}
                   onDeleteTransfer={handleDeleteTransfer}
+                  onReconcileAdjustment={handleRecordZakatOrThrToLedger}
                 />
               )}
 
@@ -4440,9 +4518,13 @@ function FinanceWorkspace() {
 
               {activeTab === 'zakat' && (
                 <ZakatThrView
+                  uid={uid || 'default'}
                   monthIncomeTotal={monthIncomeTotal}
                   totalBalance={totalCurrentBalance}
                   defaultSourceId={fundingSources[0]?.id || ''}
+                  assets={assets}
+                  debts={debts}
+                  goldPricePerGram={goldPricePerGram}
                   onRecordToLedger={handleRecordZakatOrThrToLedger}
                 />
               )}
@@ -4533,6 +4615,7 @@ function FinanceWorkspace() {
                   onMarkGithubSynced={handleMarkGithubSynced}
                 />
               )}
+              </Suspense>
               </motion.div>
             )}
           </AnimatePresence>
@@ -4855,6 +4938,8 @@ function FinanceWorkspace() {
         layout={layout}
         branding={branding}
         bannerSettings={bannerSettings}
+        simpleMode={simpleMode}
+        onToggleSimpleMode={handleToggleSimpleMode}
         onSelectTheme={setTheme}
         onSelectLayout={setLayout}
         onSaveBranding={setBranding}
@@ -4871,6 +4956,7 @@ function FinanceWorkspace() {
         memberOptions={memberOptions}
         expenseCategories={effectiveCategories.expenseCategories}
         incomeCategories={effectiveCategories.incomeCategories}
+        fxRates={fxRates}
         onAddCustomCategory={handleAddCustomCategory}
         onClose={() => {
           setTxModalOpen(false);
@@ -4896,6 +4982,8 @@ function FinanceWorkspace() {
         initialTab={importInitialTab}
         fundingSources={fundingSources}
         memberOptions={memberOptions}
+        reminders={reminders}
+        debts={debts}
         onImportBatch={handleImportBatchTransactions}
         onAutoCheckShoppingItems={handleAutoCheckShoppingItems}
         onClose={() => setImportModalOpen(false)}

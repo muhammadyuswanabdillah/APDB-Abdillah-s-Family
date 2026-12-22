@@ -254,3 +254,21 @@ export function saveBannerSettings(settings: BannerSettings): void {
     // ignore storage errors
   }
 }
+
+const SIMPLE_MODE_STORAGE_KEY = 'kas_keluarga_simple_mode_v1';
+
+export function getSavedSimpleMode(): boolean {
+  try {
+    return window.localStorage.getItem(SIMPLE_MODE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveSimpleMode(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(SIMPLE_MODE_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+}

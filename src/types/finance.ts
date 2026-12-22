@@ -99,7 +99,7 @@ export interface BannerSettings {
   slides: BannerSlide[];
 }
 
-export type MediaTabKind = 'device' | 'music' | 'radio' | 'youtube' | 'tv_film';
+export type MediaTabKind = 'device' | 'music' | 'radio' | 'youtube' | 'tv_film' | 'fun';
 
 export type DeviceMediaKind = 'audio' | 'video';
 

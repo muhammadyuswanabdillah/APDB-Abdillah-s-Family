@@ -31,6 +31,143 @@ export const FEATURE_GROUP_TABS: ReadonlyArray<{
 
 export const FEATURE_CATALOG_ITEMS: readonly FeatureCatalogItem[] = [
   {
+    id: 'family-fun-games-wheel-raffle',
+    name: 'Roda Putar, Mini-Game & Kocok Arisan Keluarga',
+    group: 'keamanan_media',
+    groupLabel: 'Keamanan & Media',
+    summary:
+      'Hiburan interaktif keluarga di tab Seru & Game: roda keberuntungan SVG, Memory Match, kuis finansial anak dengan rekor lokal, serta mesin kocok arisan beranimasi.',
+    highlights: [
+      'Roda putar 2–12 opsi dengan tarik otomatis dari jadwal Menu Dapur',
+      'Memory Match 4×4 & Kuis Finansial Anak 8 soal dengan penjelasan dan skor terbaik',
+      'Kocok undian bergulir terhubung ke daftar peserta Arisan yang belum menang',
+    ],
+    addedVersion: 'v3.10.0',
+    updatedDate: '2026-12-22',
+    isNewUpdate: true,
+  },
+  {
+    id: 'family-fun-ambient-movie-challenge',
+    name: 'Suara Santai, Nobar Film & Kartu Tantangan Hemat',
+    group: 'keamanan_media',
+    groupLabel: 'Keamanan & Media',
+    summary:
+      'Lengkapi waktu santai di rumah dengan mixer suara relaksasi offline (Web Audio API), pencatat & pengacak tontonan keluarga, serta quote & tantangan hemat harian.',
+    highlights: [
+      '6 saluran suara latar tanpa kuota streaming + 3 preset suasana instan',
+      'Wishlist Nobar Film dengan filter mood, rating bintang, dan pengacak malam ini',
+      'Quote keuangan harian siap salin & misi hemat ringan dengan penghitung selesai',
+    ],
+    addedVersion: 'v3.10.0',
+    updatedDate: '2026-12-22',
+    isNewUpdate: true,
+  },
+  {
+    id: 'reconcile-balance-live-fx',
+    name: 'Cocokkan Saldo Nyata & Kurs Valas Ter-cache Server',
+    group: 'keuangan_harian',
+    groupLabel: 'Keuangan Harian',
+    summary:
+      'Samakan saldo tercatat aplikasi dengan saldo riil rekening/dompet beserta penyesuaian 1-klik, dan perbarui kurs 8 mata uang asing lewat endpoint server ter-cache 30 menit.',
+    highlights: [
+      'Hitung selisih saldo otomatis per kartu rekening di menu Sumber Dana',
+      'Tombol 1-klik buka Catat Transaksi penyesuaian pemasukan/pengeluaran',
+      'Pengambilan kurs live melalui /api/fx-rates terautentikasi & rate-limited',
+    ],
+    addedVersion: 'v3.9.0',
+    updatedDate: '2026-12-22',
+  },
+  {
+    id: 'full-backup-v2-archive',
+    name: 'Backup & Restore Arsip Penuh v2 (1-File .JSON)',
+    group: 'keamanan_media',
+    groupLabel: 'Keamanan & Media',
+    summary:
+      'Cadangkan dan pulihkan seluruh data keuangan inti sekaligus 14 modul lokal keluarga dalam satu file .json dengan dukungan penuh file paket lama (v1).',
+    highlights: [
+      'Menyimpan transaksi, rekening, anggaran, tabungan, utang, aset & 14 modul lokal',
+      'Validasi ukuran dan skema otomatis sebelum memulihkan data ke perangkat & cloud',
+      'Kompatibel mundur dengan ekspor paket keluarga versi sebelumnya (v1)',
+    ],
+    addedVersion: 'v3.9.0',
+    updatedDate: '2026-12-22',
+  },
+  {
+    id: 'shared-household-workspace',
+    name: 'Shared Household Workspace (Multi-Akun Opt-In)',
+    group: 'otomasi_kolaborasi',
+    groupLabel: 'Otomasi & Kolaborasi',
+    summary:
+      'Hubungkan beberapa akun Google anggota keluarga ke satu identitas rumah tangga melalui kode undangan HH-XXXX dengan manajemen peran admin dan member yang aman.',
+    highlights: [
+      'Bersifat opt-in sehingga data pribadi lama setiap akun tetap aman utuh',
+      'Gabung cepat via kode undangan tanpa membuka akses baca ke non-anggota',
+      'Atur peran admin/member dan dukung keluar mandiri atau hapus oleh pemilik',
+    ],
+    addedVersion: 'v3.9.0',
+    updatedDate: '2026-12-22',
+  },
+  {
+    id: 'cloud-sync-local-modules',
+    name: 'Sinkronisasi Cloud Otomatis Modul Lokal',
+    group: 'otomasi_kolaborasi',
+    groupLabel: 'Otomasi & Kolaborasi',
+    summary:
+      'Cadangkan dan sinkronkan 14 modul lokal keluarga (Transaksi Berulang, Log Kendaraan, Menu Makan, Misi Anak, Arisan, Tutup Buku, Kategori/Tag Kustom, Template, Aturan Impor, Streak Hemat, Rollover & Haul Zakat) langsung ke Cloud Firestore.',
+    highlights: [
+      'Hydrate otomatis saat login Google dengan aturan konflik berbasis timestamp terbaru',
+      'Pengiriman perubahan otomatis di latar belakang (debounced) hemat kuota',
+      'Aturan keamanan Firestore terisolasi ketat per akun pemilik',
+    ],
+    addedVersion: 'v3.8.0',
+    updatedDate: '2026-12-22',
+  },
+  {
+    id: 'csv-automatch-multicurrency',
+    name: 'Auto-Match Impor CSV & Transaksi Multi-Mata Uang',
+    group: 'keuangan_harian',
+    groupLabel: 'Keuangan Harian',
+    summary:
+      'Cegah pencatatan dobel transfer internal serta kenali pembayaran tagihan dan cicilan otomatis saat impor mutasi CSV, plus input transaksi langsung dalam mata uang asing.',
+    highlights: [
+      'Deteksi pasangan debit/kredit & nama rekening sendiri dengan tombol lewati 1-klik',
+      'Badge kecocokan otomatis terhadap Pengingat Tagihan dan Hutang/Piutang aktif',
+      'Konversi otomatis valas (USD, SAR, SGD, MYR, JPY, EUR, GBP, AUD) ke Rupiah',
+    ],
+    addedVersion: 'v3.8.0',
+    updatedDate: '2026-12-22',
+  },
+  {
+    id: 'budget-rollover-zakat-haul',
+    name: 'Budget Rollover, Zakat Mal Terintegrasi & Pelacak Haul',
+    group: 'perencanaan_kebiasaan',
+    groupLabel: 'Rencana & Kebiasaan',
+    summary:
+      'Teruskan sisa anggaran bulan lalu ke bulan berikutnya, tarik langsung saldo kas, emas, investasi, & utang ke Zakat Mal, serta pantau hitung mundur Haul 354 hari Hijriyah.',
+    highlights: [
+      'Carry-over surplus anggaran per kategori dengan opsi hitung defisit',
+      'Tarik data Aset, harga emas terbaru, Kas, dan Utang aktif ke Zakat Mal dalam 1 klik',
+      'Progres visual masa Haul 1 tahun Hijriyah beserta reset tahun baru',
+    ],
+    addedVersion: 'v3.8.0',
+    updatedDate: '2026-12-22',
+  },
+  {
+    id: 'simple-mode-perf-wa-guide',
+    name: 'Mode Ringkas Keluarga, Lazy-Loading & Panduan Reconnect WA',
+    group: 'keamanan_media',
+    groupLabel: 'Keamanan & Media',
+    summary:
+      'Sederhanakan navigasi hanya ke 6 menu inti untuk anggota keluarga baru, percepat loading awal dengan lazy-loading 14 halaman, serta tampilkan panduan scan ulang QR WA Web yang jelas.',
+    highlights: [
+      'Sakelar Simple Mode instan di Pengaturan Tampilan',
+      'Pemisahan bundle otomatis (React.lazy) agar lebih ringan di perangkat seluler',
+      'Banner status koneksi & panduan scan ulang QR bila sesi WA Web terputus',
+    ],
+    addedVersion: 'v3.8.0',
+    updatedDate: '2026-12-22',
+  },
+  {
     id: 'whatsapp-web-2way-capture',
     name: 'Catat Transaksi 2-Arah via WhatsApp Web',
     group: 'otomasi_kolaborasi',

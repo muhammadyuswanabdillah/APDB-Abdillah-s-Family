@@ -17,6 +17,8 @@ import makeWASocket, {
   type WASocket,
 } from '@whiskeysockets/baileys';
 import QRCode from 'qrcode';
+import { registerFxRatesRoute } from './server/routes/fxRates.ts';
+import { loadFirebaseConfig } from './server/utils.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -85,24 +87,7 @@ function sanitizeAiTags(tags: unknown): string[] {
   return out;
 }
 
-interface FirebaseConfigFile {
-  apiKey?: string;
-  projectId?: string;
-}
-
-function loadFirebaseConfig(): FirebaseConfigFile {
-  try {
-    const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
-    if (fs.existsSync(configPath)) {
-      return JSON.parse(fs.readFileSync(configPath, 'utf-8')) as FirebaseConfigFile;
-    }
-  } catch {
-    // ignore config load error
-  }
-  return {};
-}
-
-const firebaseConfig = loadFirebaseConfig();
+const firebaseConfig = loadFirebaseConfig(__dirname);
 
 // Sliding-window rate limiter store (in-memory, bounded cleanup)
 interface RateBucket {
@@ -261,6 +246,8 @@ async function startServer() {
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
   });
+
+  registerFxRatesRoute(app, verifyFirebaseIdToken);
 
   app.get('/api/free-movies', async (req, res) => {
     const authUser = await verifyFirebaseIdToken(req.headers.authorization);

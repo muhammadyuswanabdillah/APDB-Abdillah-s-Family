@@ -9,14 +9,15 @@ import {
   ChevronRight,
   FileSpreadsheet,
   Lock,
+  NotebookPen,
   Pause,
   Play,
   Receipt,
   ShieldCheck,
-  Sparkles,
   Users,
 } from 'lucide-react';
 import { MOTION_EASE_OUT } from '../lib/motionPresets';
+import { SLIDE_ICON_MAP } from '../lib/publicFeatureIcons';
 
 export interface FeatureSlideItem {
   id: string;
@@ -207,7 +208,7 @@ function SlideVisualPreview({ slideId }: { slideId: string }) {
         <div className="rounded-lg bg-brand-soft/80 border border-brand/25 p-3 space-y-2">
           <div className="flex items-center justify-between text-[11px] text-brand-ink font-medium">
             <span className="inline-flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <NotebookPen className="w-3.5 h-3.5" aria-hidden="true" />
               Catat Cepat Cerdas
             </span>
             <span>Otomatis terklasifikasi</span>
@@ -552,6 +553,7 @@ export function LandingFeatureSlideshow({
           >
             {slides.map((slide, idx) => {
               const selected = idx === activeIndex;
+              const SlideIcon = SLIDE_ICON_MAP[slide.id] || BarChart3;
               return (
                 <button
                   key={slide.id}
@@ -559,13 +561,16 @@ export function LandingFeatureSlideshow({
                   role="tab"
                   aria-selected={selected}
                   onClick={() => goToIndex(idx)}
-                  className={`px-2.5 py-1.5 min-h-[34px] text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     selected
                       ? 'bg-brand text-white'
                       : 'text-ink-muted hover:text-ink hover:bg-surface-hover'
                   }`}
                 >
-                  <span className="font-mono opacity-80 mr-1 tabular-nums">{slide.indexLabel}.</span>
+                  <SlideIcon
+                    className={`w-3.5 h-3.5 shrink-0 ${selected ? 'text-white' : 'text-ink-subtle'}`}
+                    aria-hidden="true"
+                  />
                   <span>{slide.tabLabel}</span>
                 </button>
               );

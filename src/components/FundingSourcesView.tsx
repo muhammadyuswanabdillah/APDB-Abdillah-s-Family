@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowRightLeft, Pencil, Plus, Trash2, Wallet } from 'lucide-react';
+import { ArrowRightLeft, CheckCircle2, Pencil, Plus, Scale, Trash2, Wallet } from 'lucide-react';
 import { ACCOUNT_TYPE_LABELS, formatRupiah, formatShortDate } from '../lib/constants';
 import { computeFundingSourceStats } from '../lib/transfersStorage';
 import { FundingSource, TransactionItem, TransferRecord } from '../types/finance';
 import { AnimatedRupiah } from './AnimatedRupiah';
+import { TransactionPrefill } from './TransactionModal';
 
 interface FundingSourcesViewProps {
   fundingSources: FundingSource[];
@@ -14,6 +16,7 @@ interface FundingSourcesViewProps {
   onEditSource: (source: FundingSource) => void;
   onDeleteSource: (source: FundingSource) => void;
   onDeleteTransfer: (id: string) => void;
+  onReconcileAdjustment?: (prefill: TransactionPrefill) => void;
 }
 
 export function FundingSourcesView({
@@ -25,7 +28,11 @@ export function FundingSourcesView({
   onEditSource,
   onDeleteSource,
   onDeleteTransfer,
+  onReconcileAdjustment,
 }: FundingSourcesViewProps) {
+  const [reconcileSourceId, setReconcileSourceId] = useState<string | null>(null);
+  const [actualBalanceInput, setActualBalanceInput] = useState('');
+
   const enrichedSources = fundingSources.map((src) => ({
     ...src,
     ...computeFundingSourceStats(src, transactions, transfers),
@@ -85,75 +92,182 @@ export function FundingSourcesView({
         </section>
       ) : (
         <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {enrichedSources.map((src, idx) => (
-            <motion.div
-              key={src.id}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, delay: idx * 0.04, ease: [0.16, 1, 0.3, 1] }}
-              whileHover={{ y: -2 }}
-              className="bg-surface border border-line rounded-xl p-5 flex flex-col justify-between space-y-5 transition-shadow hover:shadow-xs"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h3 className="text-base font-semibold text-ink truncate">{src.name}</h3>
-                  <p className="text-xs text-ink-subtle mt-0.5">
-                    {ACCOUNT_TYPE_LABELS[src.accountType]} · {src.txCount} mutasi
-                  </p>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onEditSource(src)}
-                    className="min-h-[40px] min-w-[40px] flex items-center justify-center text-ink-subtle hover:text-ink rounded-lg transition-colors"
-                    aria-label={`Ubah ${src.name}`}
-                  >
-                    <Pencil className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteSource(src)}
-                    className="min-h-[40px] min-w-[40px] flex items-center justify-center text-ink-subtle hover:text-red-600 dark:hover:text-red-400 rounded-lg transition-colors"
-                    aria-label={`Hapus ${src.name}`}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
+          {enrichedSources.map((src, idx) => {
+            const isReconciling = reconcileSourceId === src.id;
+            const parsedActual =
+              actualBalanceInput.trim() !== ''
+                ? Number(actualBalanceInput.replace(/[^\d]/g, '') || '0')
+                : null;
+            const diff = parsedActual !== null ? parsedActual - src.currentBalance : null;
 
-              <div>
-                <p className="text-xs text-ink-subtle">Saldo Saat Ini</p>
-                <p
-                  className={`text-xl font-bold font-mono tabular-nums mt-0.5 ${
-                    src.currentBalance >= 0 ? 'text-ink' : 'text-red-600 dark:text-red-400'
-                  }`}
-                >
-                  {formatRupiah(src.currentBalance)}
-                </p>
-              </div>
+            return (
+              <motion.div
+                key={src.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22, delay: idx * 0.04, ease: [0.16, 1, 0.3, 1] }}
+                whileHover={{ y: -2 }}
+                className="bg-surface border border-line rounded-xl p-5 flex flex-col justify-between space-y-5 transition-shadow hover:shadow-xs"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-base font-semibold text-ink truncate">{src.name}</h3>
+                    <p className="text-xs text-ink-subtle mt-0.5">
+                      {ACCOUNT_TYPE_LABELS[src.accountType]} · {src.txCount} mutasi
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {onReconcileAdjustment && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isReconciling) {
+                            setReconcileSourceId(null);
+                            setActualBalanceInput('');
+                          } else {
+                            setReconcileSourceId(src.id);
+                            setActualBalanceInput(String(Math.max(0, Math.round(src.currentBalance))));
+                          }
+                        }}
+                        className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg transition-colors ${
+                          isReconciling
+                            ? 'text-brand-ink bg-brand-soft'
+                            : 'text-ink-subtle hover:text-ink'
+                        }`}
+                        title="Cocokkan saldo nyata m-banking / dompet"
+                        aria-label={`Cocokkan saldo ${src.name}`}
+                      >
+                        <Scale className="w-4 h-4" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onEditSource(src)}
+                      className="min-h-[40px] min-w-[40px] flex items-center justify-center text-ink-subtle hover:text-ink rounded-lg transition-colors"
+                      aria-label={`Ubah ${src.name}`}
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSource(src)}
+                      className="min-h-[40px] min-w-[40px] flex items-center justify-center text-ink-subtle hover:text-red-600 dark:hover:text-red-400 rounded-lg transition-colors"
+                      aria-label={`Hapus ${src.name}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
 
-              <div className="pt-3 border-t border-line-subtle grid grid-cols-3 gap-2 text-xs">
                 <div>
-                  <p className="text-ink-subtle">Saldo Awal</p>
-                  <p className="font-mono tabular-nums text-ink-muted font-medium mt-0.5">
-                    {formatRupiah(src.initialBalance)}
+                  <p className="text-xs text-ink-subtle">Saldo Saat Ini</p>
+                  <p
+                    className={`text-xl font-bold font-mono tabular-nums mt-0.5 ${
+                      src.currentBalance >= 0 ? 'text-ink' : 'text-red-600 dark:text-red-400'
+                    }`}
+                  >
+                    {formatRupiah(src.currentBalance)}
                   </p>
                 </div>
-                <div>
-                  <p className="text-ink-subtle">Masuk</p>
-                  <p className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-medium mt-0.5">
-                    +{formatRupiah(src.totalIn + src.transferIn)}
-                  </p>
+
+                {isReconciling && onReconcileAdjustment && (
+                  <div className="p-3 rounded-lg bg-surface-muted/70 border border-line space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-ink">Cocokkan Saldo Nyata</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReconcileSourceId(null);
+                          setActualBalanceInput('');
+                        }}
+                        className="text-ink-subtle hover:text-ink"
+                      >
+                        Tutup
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      aria-label={`Saldo nyata ${src.name}`}
+                      value={
+                        actualBalanceInput
+                          ? new Intl.NumberFormat('id-ID').format(
+                              Number(actualBalanceInput.replace(/[^\d]/g, '') || '0'),
+                            )
+                          : ''
+                      }
+                      onChange={(e) => setActualBalanceInput(e.target.value.replace(/[^\d]/g, ''))}
+                      placeholder="Masukkan saldo asli m-banking..."
+                      className="w-full px-2.5 py-2 text-xs font-mono tabular-nums bg-surface border border-line rounded-md text-ink"
+                    />
+                    {diff !== null && diff === 0 && (
+                      <p className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Saldo cocok! Tidak ada selisih.
+                      </p>
+                    )}
+                    {diff !== null && diff !== 0 && (
+                      <div className="space-y-2">
+                        <p className="text-ink-muted">
+                          Selisih:{' '}
+                          <strong
+                            className={`font-mono tabular-nums ${
+                              diff > 0
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-red-600 dark:text-red-400'
+                            }`}
+                          >
+                            {diff > 0 ? '+' : ''}
+                            {formatRupiah(diff)}
+                          </strong>
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onReconcileAdjustment({
+                              type: diff > 0 ? 'income' : 'expense',
+                              category: diff > 0 ? 'Sumber Dana Lainnya' : 'Keperluan Rumah Tangga',
+                              amount: Math.abs(diff),
+                              fundingSourceId: src.id,
+                              description: `Penyesuaian saldo ${src.name} (${
+                                diff > 0 ? 'bunga / selisih lebih' : 'biaya admin / selisih kurang'
+                              })`,
+                            });
+                            setReconcileSourceId(null);
+                            setActualBalanceInput('');
+                          }}
+                          className="w-full px-3 py-2 text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-md transition-colors"
+                        >
+                          Catat Penyesuaian {diff > 0 ? 'Pemasukan' : 'Pengeluaran'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="pt-3 border-t border-line-subtle grid grid-cols-3 gap-2 text-xs">
+                  <div>
+                    <p className="text-ink-subtle">Saldo Awal</p>
+                    <p className="font-mono tabular-nums text-ink-muted font-medium mt-0.5">
+                      {formatRupiah(src.initialBalance)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-ink-subtle">Masuk</p>
+                    <p className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-medium mt-0.5">
+                      +{formatRupiah(src.totalIn + src.transferIn)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-ink-subtle">Keluar</p>
+                    <p className="font-mono tabular-nums text-red-600 dark:text-red-400 font-medium mt-0.5">
+                      -{formatRupiah(src.totalOut + src.transferOut)}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-ink-subtle">Keluar</p>
-                  <p className="font-mono tabular-nums text-red-600 dark:text-red-400 font-medium mt-0.5">
-                    -{formatRupiah(src.totalOut + src.transferOut)}
-                  </p>
-                </div>
-              </div>
-            </motion.div>
-          ))}
+              </motion.div>
+            );
+          })}
         </section>
       )}
 

@@ -115,6 +115,17 @@
   h1, h2, h3 {
     text-wrap: balance;
   }
+
+  body {
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
 }
 
 .tabular-nums {
@@ -128,6 +139,18 @@
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pb-safe-sheet {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
 }
 
 @page {

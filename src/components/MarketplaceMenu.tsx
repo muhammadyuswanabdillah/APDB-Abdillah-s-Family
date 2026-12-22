@@ -553,7 +553,7 @@ export function MarketplaceMenuSheet({
             </div>
 
             {/* Bottom Utility Bar */}
-            <div className="px-4 sm:px-6 py-3 border-t border-line-subtle grid grid-cols-2 gap-2 shrink-0">
+            <div className="px-4 sm:px-6 pt-3 pb-safe-sheet border-t border-line-subtle grid grid-cols-2 gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {

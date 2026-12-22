@@ -3,6 +3,7 @@ import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { collection, doc, limit, onSnapshot, query, where } from 'firebase/firestore';
 import {
+  ArrowLeft,
   BarChart3,
   Bell,
   BellRing,
@@ -313,6 +314,7 @@ import { FundingSourceModal } from './components/FundingSourceModal';
 import { ReminderModal } from './components/ReminderModal';
 import { NotificationsModal } from './components/NotificationsModal';
 import { QuickCommandModal } from './components/QuickCommandModal';
+import { AppTourOverlay } from './components/AppTourOverlay';
 import { ConfirmModal } from './components/ConfirmModal';
 import { AppearanceModal, AppearanceSectionTab } from './components/AppearanceModal';
 import { PinLockScreen, PinSettingsModal } from './components/PinLockModal';
@@ -397,7 +399,7 @@ const NAV_ITEMS: NavItemConfig[] = [
   { id: 'sheets', label: 'Google Sheets', mobileLabel: 'Sheets', group: 'finance', icon: FileSpreadsheet },
   { id: 'documents', label: 'Arsip Dokumen', mobileLabel: 'Dokumen', group: 'finance', icon: FolderLock },
   { id: 'collab', label: 'Keluarga & Akun', mobileLabel: 'Keluarga', group: 'utility', icon: Users },
-  { id: 'chat', label: 'Obrolan Akun', mobileLabel: 'Chat', group: 'utility', icon: MessageCircle },
+  { id: 'chat', label: 'Obrolan & Catatan', mobileLabel: 'Chat', group: 'utility', icon: MessageCircle },
   { id: 'media', label: 'Musik, Video & Media', mobileLabel: 'Media', group: 'utility', icon: Music },
   { id: 'guide', label: 'Panduan', mobileLabel: 'Panduan', group: 'utility', icon: BookOpenCheck },
   { id: 'changelog', label: 'Log Update', mobileLabel: 'Update', group: 'utility', icon: History },
@@ -625,6 +627,14 @@ function FinanceWorkspace() {
   const autoPostedSessionRef = useRef<Set<string>>(new Set());
   const [wrappedModalOpen, setWrappedModalOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourSeen, setTourSeen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('apdb_app_tour_seen_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [waAutoNotice, setWaAutoNotice] = useState<string | null>(null);
   const waAutoDispatchBusyRef = useRef(false);
   const [goldPricePerGram, setGoldPricePerGram] = useState<number>(1_550_000);
@@ -3744,26 +3754,41 @@ function FinanceWorkspace() {
           showDesktopSidebar ? 'lg:pl-64 print:lg:pl-0' : ''
         } ${pdfReportModalOpen ? 'print:hidden' : ''}`}
       >
-        {/* Top Bar (56px on mobile, 64px on desktop) */}
-        <header className="h-14 lg:h-16 bg-surface/95 backdrop-blur-md border-b border-line sticky top-0 z-30 print:hidden">
+        {/* Top Bar (52px native app bar on mobile, 64px on desktop) */}
+        <header className="h-[52px] lg:h-16 bg-surface/92 backdrop-blur-xl border-b border-line/80 sticky top-0 z-30 print:hidden">
           <div
-            className={`h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-2.5 lg:gap-3 ${
+            className={`h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-2.5 lg:gap-3 ${
               showDesktopSidebar ? '' : 'max-w-7xl mx-auto w-full'
             }`}
           >
-            <div className="flex items-center gap-2 text-sm min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 text-sm min-w-0">
+              {activeTab !== 'overview' && (
+                <button
+                  type="button"
+                  onClick={() => navigateToTab('overview')}
+                  aria-label="Kembali ke Ringkasan"
+                  className="md:hidden -ml-1.5 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-ink hover:bg-surface-hover active:scale-95 transition-all shrink-0"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+              )}
+              {activeTab !== 'overview' && (
+                <h1 className="md:hidden text-base font-semibold tracking-tight text-ink truncate">
+                  {activeNavLabel}
+                </h1>
+              )}
               <button
                 type="button"
                 onClick={() => openAppearance('branding')}
                 title="Klik untuk ganti nama header"
-                className={`${
+                className={`${activeTab !== 'overview' ? 'hidden md:flex' : 'flex'} ${
                   showDesktopSidebar ? 'lg:hidden' : ''
-                } group flex items-center gap-1.5 text-base sm:text-lg font-bold tracking-tight text-ink whitespace-nowrap shrink-0 min-w-0`}
+                } group items-center gap-1.5 text-[17px] sm:text-lg font-bold tracking-tight text-ink whitespace-nowrap shrink-0 min-w-0 min-h-[40px] px-1 md:px-0`}
               >
-                <span className="truncate max-w-[165px] sm:max-w-[200px] lg:max-w-[260px]">
+                <span className="truncate max-w-[190px] sm:max-w-[200px] lg:max-w-[260px]">
                   {branding.appName}
                 </span>
-                <Pencil className="w-3.5 h-3.5 text-ink-subtle opacity-60 group-hover:opacity-100 shrink-0" />
+                <Pencil className="hidden md:inline w-3.5 h-3.5 text-ink-subtle opacity-60 group-hover:opacity-100 shrink-0" />
               </button>
               {showDesktopSidebar && (
                 <>
@@ -3808,12 +3833,13 @@ function FinanceWorkspace() {
 
               <button
                 type="button"
+                data-tour="header-search"
                 onClick={() => setCommandPaletteOpen(true)}
-                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] xl:px-3 text-xs font-medium text-ink-muted bg-surface border border-line hover:text-ink hover:bg-surface-hover rounded-lg transition-colors shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] xl:px-3 text-xs font-medium text-ink-muted sm:bg-surface sm:border sm:border-line hover:text-ink hover:bg-surface-hover active:scale-95 rounded-full sm:rounded-lg transition-all shrink-0"
                 aria-label="Cari cepat menu dan transaksi (Ctrl+K)"
                 title="Cari Cepat (Ctrl+K)"
               >
-                <Search className="w-4 h-4 shrink-0" />
+                <Search className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
                 <span className="hidden xl:inline">Cari</span>
                 <span className="hidden xl:inline font-mono text-[10px] text-ink-subtle border border-line-subtle rounded px-1">
                   Ctrl+K
@@ -3823,15 +3849,15 @@ function FinanceWorkspace() {
               <button
                 type="button"
                 onClick={handleTogglePrivacyMask}
-                className={`inline-flex items-center justify-center min-h-[40px] min-w-[40px] border rounded-lg transition-colors shrink-0 ${
+                className={`inline-flex items-center justify-center min-h-[40px] min-w-[40px] sm:border rounded-full sm:rounded-lg active:scale-95 transition-all shrink-0 ${
                   privacyMasked
-                    ? 'bg-brand-soft text-brand-ink border-brand/30'
-                    : 'text-ink-muted bg-surface border-line hover:text-ink hover:bg-surface-hover'
+                    ? 'bg-brand-soft text-brand-ink sm:border-brand/30'
+                    : 'text-ink-muted sm:bg-surface sm:border-line hover:text-ink hover:bg-surface-hover'
                 }`}
                 aria-label={privacyMasked ? 'Tampilkan nominal saldo' : 'Samarkan nominal saldo'}
                 title={privacyMasked ? 'Tampilkan Nominal (Privasi Aktif)' : 'Samarkan Nominal (Mode Privasi)'}
               >
-                {privacyMasked ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                {privacyMasked ? <EyeOff className="w-5 h-5 sm:w-4 sm:h-4" /> : <Eye className="w-5 h-5 sm:w-4 sm:h-4" />}
               </button>
 
               <button
@@ -3850,8 +3876,9 @@ function FinanceWorkspace() {
 
               <button
                 type="button"
+                data-tour="header-notifications"
                 onClick={() => setNotificationsOpen(true)}
-                className="relative inline-flex items-center justify-center min-h-[40px] min-w-[40px] text-ink-muted bg-surface border border-line hover:text-ink hover:bg-surface-hover rounded-lg transition-colors shrink-0"
+                className="relative inline-flex items-center justify-center min-h-[40px] min-w-[40px] text-ink-muted sm:bg-surface sm:border sm:border-line hover:text-ink hover:bg-surface-hover active:scale-95 rounded-full sm:rounded-lg transition-all shrink-0"
                 aria-label={
                   activeNotifCount > 0
                     ? `Buka notifikasi (${activeNotifCount} pengingat)`
@@ -3859,9 +3886,9 @@ function FinanceWorkspace() {
                 }
                 title="Notifikasi & Pengingat"
               >
-                <Bell className="w-4 h-4" />
+                <Bell className="w-5 h-5 sm:w-4 sm:h-4" />
                 {activeNotifCount > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-600 text-white text-[10px] font-mono font-semibold tabular-nums leading-none">
+                  <span className="absolute top-0.5 right-0.5 sm:-top-1.5 sm:-right-1.5 min-w-[17px] h-[17px] sm:min-w-[18px] sm:h-[18px] px-1 flex items-center justify-center rounded-full bg-red-600 text-white text-[10px] font-mono font-semibold tabular-nums leading-none ring-2 ring-surface sm:ring-0">
                     {activeNotifCount > 9 ? '9+' : activeNotifCount}
                   </span>
                 )}
@@ -3899,6 +3926,7 @@ function FinanceWorkspace() {
 
               <motion.button
                 type="button"
+                data-tour="quick-add-btn"
                 whileTap={{ scale: 0.97 }}
                 onClick={() => openNewTransaction('expense')}
                 className="hidden lg:inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] text-sm font-medium text-white bg-brand rounded-lg hover:bg-brand-hover transition-colors whitespace-nowrap shrink-0 shadow-xs"
@@ -4144,8 +4172,8 @@ function FinanceWorkspace() {
         </nav>
 
         <main
-          className={`flex-1 max-w-7xl w-full mx-auto px-3 sm:px-8 pb-24 md:pb-8 overflow-x-clip ${
-            layout === 'compact' ? 'py-4 sm:py-5' : 'py-4 sm:py-8'
+          className={`flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-8 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-8 overflow-x-clip ${
+            layout === 'compact' ? 'py-3.5 sm:py-5' : 'py-3.5 sm:py-8'
           }`}
         >
           {autoPostNotice && (
@@ -4211,11 +4239,11 @@ function FinanceWorkspace() {
             </div>
           )}
           {!TABS_WITHOUT_MONTH_FILTER.includes(activeTab) && (
-            <div className="sm:hidden mb-4 flex items-center justify-between bg-surface border border-line rounded-xl p-1 print:hidden">
+            <div className="sm:hidden mb-3.5 flex items-center justify-between bg-surface border border-line/90 rounded-2xl px-1 py-0.5 shadow-[0_1px_4px_rgba(15,23,42,0.04)] print:hidden">
               <button
                 type="button"
                 onClick={() => setMonthKey((prev) => shiftMonthKey(prev, -1))}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-ink-muted hover:text-ink rounded-lg transition-colors"
+                className="min-h-[42px] min-w-[42px] flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-hover active:scale-95 rounded-full transition-all"
                 aria-label="Bulan sebelumnya"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -4226,7 +4254,7 @@ function FinanceWorkspace() {
               <button
                 type="button"
                 onClick={() => setMonthKey((prev) => shiftMonthKey(prev, 1))}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-ink-muted hover:text-ink rounded-lg transition-colors"
+                className="min-h-[42px] min-w-[42px] flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-hover active:scale-95 rounded-full transition-all"
                 aria-label="Bulan berikutnya"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -4307,6 +4335,19 @@ function FinanceWorkspace() {
                   onOpenMonthlyPdfReport={openMonthlyPdfReport}
                   onOpenWrapped={() => setWrappedModalOpen(true)}
                   onApplyBudgetSuggestion={handleSaveBudget}
+                  showTourPrompt={!tourSeen && !tourOpen}
+                  onStartTour={() => {
+                    setActiveTab('overview');
+                    setTourOpen(true);
+                  }}
+                  onDismissTourPrompt={() => {
+                    setTourSeen(true);
+                    try {
+                      window.localStorage.setItem('apdb_app_tour_seen_v1', '1');
+                    } catch {
+                      // ignore storage errors
+                    }
+                  }}
                 />
               )}
 
@@ -4638,7 +4679,13 @@ function FinanceWorkspace() {
               )}
 
               {activeTab === 'guide' && (
-                <GuideView onNavigateTab={navigateToTab} />
+                <GuideView
+                  onNavigateTab={navigateToTab}
+                  onStartTour={() => {
+                    setActiveTab('overview');
+                    window.setTimeout(() => setTourOpen(true), 60);
+                  }}
+                />
               )}
 
               {activeTab === 'changelog' && (
@@ -4733,7 +4780,7 @@ function FinanceWorkspace() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 12 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed bottom-18 md:bottom-5 right-3 left-3 md:left-auto md:w-96 z-30 bg-surface border border-line rounded-xl px-3.5 py-2.5 shadow-lg flex items-center justify-between gap-2.5 print:hidden"
+            className="fixed bottom-[calc(5.1rem+env(safe-area-inset-bottom))] md:bottom-5 right-3 left-3 md:left-auto md:w-96 z-30 bg-surface/95 backdrop-blur-lg border border-line rounded-2xl md:rounded-xl px-3.5 py-2.5 shadow-lg flex items-center justify-between gap-2.5 print:hidden"
           >
             <button
               type="button"
@@ -4827,104 +4874,112 @@ function FinanceWorkspace() {
         )}
       </AnimatePresence>
 
-      {/* Mobile Fixed Bottom Thumb-Zone Marketplace Navigation (64px) */}
+      {/* Mobile Native Bottom Thumb-Zone Navigation (64px + safe-area inset) */}
       <nav
         aria-label="Navigasi utama mobile"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-surface/95 backdrop-blur-md border-t border-line grid grid-cols-5 items-center print:hidden"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface/92 backdrop-blur-xl border-t border-line/80 pb-safe shadow-[0_-4px_20px_-8px_rgba(15,23,42,0.1)] print:hidden"
       >
-        {mobilePrimaryNavItems.slice(0, 2).map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => navigateToTab(item.id)}
-              className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-1 px-1 transition-colors ${
-                active ? 'text-brand-ink font-semibold' : 'text-ink-subtle hover:text-ink'
-              }`}
-            >
-              {active && (
-                <motion.span
-                  layoutId="mobileNavIndicator"
-                  transition={NAV_INDICATOR_SPRING}
-                  className="absolute top-0 inset-x-3 h-0.5 bg-brand rounded-full"
-                />
-              )}
-              <Icon className="w-5 h-5" />
-              <span className="text-[10px] leading-none whitespace-nowrap truncate max-w-full">
-                {item.mobileLabel}
-              </span>
-            </button>
-          );
-        })}
+        <div className="h-16 grid grid-cols-5 items-center px-1">
+          {mobilePrimaryNavItems.slice(0, 2).map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateToTab(item.id)}
+                className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 px-1 active:scale-95 transition-all ${
+                  active ? 'text-brand-ink font-semibold' : 'text-ink-subtle hover:text-ink'
+                }`}
+              >
+                <span className="relative inline-flex items-center justify-center w-12 h-7 rounded-full">
+                  {active && (
+                    <motion.span
+                      layoutId="mobileNavIndicator"
+                      transition={NAV_INDICATOR_SPRING}
+                      className="absolute inset-0 bg-brand-soft rounded-full"
+                    />
+                  )}
+                  <Icon className={`relative w-[19px] h-[19px] ${active ? 'text-brand' : ''}`} />
+                </span>
+                <span className="text-[10px] leading-none whitespace-nowrap truncate max-w-full">
+                  {item.mobileLabel}
+                </span>
+              </button>
+            );
+          })}
 
-        {/* Center Highlighted Marketplace Quick-Add Action */}
-        <div className="flex items-center justify-center h-full">
-          <motion.button
+          {/* Center Raised Native App Quick-Add FAB */}
+          <div className="flex flex-col items-center justify-end h-full pb-1.5">
+            <motion.button
+              type="button"
+              data-tour="quick-add-btn"
+              whileTap={{ scale: 0.92 }}
+              onClick={() => openNewTransaction('expense')}
+              aria-label="Catat transaksi baru"
+              className="-mt-5 flex items-center justify-center w-[52px] h-[52px] rounded-2xl bg-brand text-white shadow-[0_8px_18px_-4px_rgba(15,118,110,0.5)] ring-4 ring-surface hover:bg-brand-hover transition-colors"
+            >
+              <Plus className="w-6 h-6" strokeWidth={2.4} />
+            </motion.button>
+            <span className="text-[10px] font-medium text-ink-subtle leading-none mt-1">Catat</span>
+          </div>
+
+          {mobilePrimaryNavItems.slice(2, 3).map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateToTab(item.id)}
+                className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 px-1 active:scale-95 transition-all ${
+                  active ? 'text-brand-ink font-semibold' : 'text-ink-subtle hover:text-ink'
+                }`}
+              >
+                <span className="relative inline-flex items-center justify-center w-12 h-7 rounded-full">
+                  {active && (
+                    <motion.span
+                      layoutId="mobileNavIndicator"
+                      transition={NAV_INDICATOR_SPRING}
+                      className="absolute inset-0 bg-brand-soft rounded-full"
+                    />
+                  )}
+                  <Icon className={`relative w-[19px] h-[19px] ${active ? 'text-brand' : ''}`} />
+                  {item.id === 'reminders' && activeNotifCount > 0 && (
+                    <span className="absolute -top-0.5 right-1 min-w-[16px] h-[16px] px-1 flex items-center justify-center rounded-full bg-red-600 text-white text-[9px] font-mono font-semibold tabular-nums leading-none ring-2 ring-surface">
+                      {activeNotifCount > 9 ? '9+' : activeNotifCount}
+                    </span>
+                  )}
+                </span>
+                <span className="text-[10px] leading-none whitespace-nowrap truncate max-w-full">
+                  {item.mobileLabel}
+                </span>
+              </button>
+            );
+          })}
+
+          <button
             type="button"
-            whileTap={{ scale: 0.94 }}
-            onClick={() => openNewTransaction('expense')}
-            aria-label="Catat transaksi baru"
-            className="flex flex-col items-center justify-center w-12 h-11 rounded-2xl bg-brand text-white shadow-md hover:bg-brand-hover transition-colors"
+            data-tour="mobile-more-btn"
+            onClick={() => setMobileMoreOpen(true)}
+            className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 px-1 active:scale-95 transition-all ${
+              isMobileMoreTabActive ? 'text-brand-ink font-semibold' : 'text-ink-subtle hover:text-ink'
+            }`}
+            aria-label="Semua menu layanan"
           >
-            <Plus className="w-5 h-5" />
-            <span className="text-[9px] font-semibold leading-none mt-0.5">Catat</span>
-          </motion.button>
-        </div>
-
-        {mobilePrimaryNavItems.slice(2, 3).map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => navigateToTab(item.id)}
-              className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-1 px-1 transition-colors ${
-                active ? 'text-brand-ink font-semibold' : 'text-ink-subtle hover:text-ink'
-              }`}
-            >
-              {active && (
+            <span className="relative inline-flex items-center justify-center w-12 h-7 rounded-full">
+              {isMobileMoreTabActive && (
                 <motion.span
                   layoutId="mobileNavIndicator"
                   transition={NAV_INDICATOR_SPRING}
-                  className="absolute top-0 inset-x-3 h-0.5 bg-brand rounded-full"
+                  className="absolute inset-0 bg-brand-soft rounded-full"
                 />
               )}
-              <span className="relative inline-flex">
-                <Icon className="w-5 h-5" />
-                {item.id === 'reminders' && activeNotifCount > 0 && (
-                  <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 flex items-center justify-center rounded-full bg-red-600 text-white text-[9px] font-mono font-semibold tabular-nums leading-none">
-                    {activeNotifCount > 9 ? '9+' : activeNotifCount}
-                  </span>
-                )}
-              </span>
-              <span className="text-[10px] leading-none whitespace-nowrap truncate max-w-full">
-                {item.mobileLabel}
-              </span>
-            </button>
-          );
-        })}
-
-        <button
-          type="button"
-          onClick={() => setMobileMoreOpen(true)}
-          className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-1 px-1 transition-colors ${
-            isMobileMoreTabActive ? 'text-brand-ink font-semibold' : 'text-ink-subtle hover:text-ink'
-          }`}
-          aria-label="Semua menu layanan"
-        >
-          {isMobileMoreTabActive && (
-            <motion.span
-              layoutId="mobileNavIndicator"
-              transition={NAV_INDICATOR_SPRING}
-              className="absolute top-0 inset-x-3 h-0.5 bg-brand rounded-full"
-            />
-          )}
-          <LayoutGrid className="w-5 h-5" />
-          <span className="text-[10px] leading-none whitespace-nowrap">Semua</span>
-        </button>
+              <LayoutGrid className={`relative w-[19px] h-[19px] ${isMobileMoreTabActive ? 'text-brand' : ''}`} />
+            </span>
+            <span className="text-[10px] leading-none whitespace-nowrap">Semua</span>
+          </button>
+        </div>
       </nav>
 
       {/* Mobile & Tablet Marketplace "Semua Layanan" Sheet */}
@@ -4996,6 +5051,25 @@ function FinanceWorkspace() {
         onOpenMonthlyPdfReport={openMonthlyPdfReport}
         onEditTransaction={openEditTransaction}
         onDuplicateTransaction={handleDuplicateTransaction}
+        onStartTour={() => {
+          setActiveTab('overview');
+          window.setTimeout(() => setTourOpen(true), 60);
+        }}
+      />
+
+      <AppTourOverlay
+        open={tourOpen}
+        onClose={() => setTourOpen(false)}
+        onComplete={() => {
+          setTourOpen(false);
+          setTourSeen(true);
+          try {
+            window.localStorage.setItem('apdb_app_tour_seen_v1', '1');
+          } catch {
+            // ignore storage errors
+          }
+        }}
+        onNavigateTab={navigateToTab}
       />
 
       <TransactionModal

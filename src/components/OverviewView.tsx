@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
   BellRing,
   CalendarDays,
+  Compass,
   Copy,
   Download,
   FileSpreadsheet,
@@ -24,6 +25,7 @@ import {
   Trash2,
   UtensilsCrossed,
   Wallet,
+  X,
 } from 'lucide-react';
 import {
   ACCOUNT_TYPE_LABELS,
@@ -132,6 +134,9 @@ interface OverviewViewProps {
     monthlyLimit: number,
     existingId?: string,
   ) => Promise<void>;
+  showTourPrompt?: boolean;
+  onStartTour?: () => void;
+  onDismissTourPrompt?: () => void;
 }
 
 export function OverviewView({
@@ -175,6 +180,9 @@ export function OverviewView({
   onOpenMonthlyPdfReport,
   onOpenWrapped,
   onApplyBudgetSuggestion,
+  showTourPrompt = false,
+  onStartTour,
+  onDismissTourPrompt,
 }: OverviewViewProps) {
   const shouldReduceMotion = Boolean(useReducedMotion());
   const monthDirection = useMonthTransitionDirection(monthKey);
@@ -442,7 +450,7 @@ export function OverviewView({
       viewport={{ once: true, amount: 0.06 }}
       custom={0.04}
       whileHover={shouldReduceMotion ? undefined : { y: -2, transition: SUBTLE_HOVER_SPRING }}
-      className={`bg-surface border border-line ${SUMMARY_CARD_HOVER_CLASS} rounded-xl overflow-hidden`}
+      className={`bg-surface border border-line ${SUMMARY_CARD_HOVER_CLASS} rounded-2xl sm:rounded-xl overflow-hidden`}
     >
       <div
         className={`${
@@ -537,59 +545,76 @@ export function OverviewView({
               <motion.div
                 key={tx.id}
                 variants={shouldReduceMotion ? undefined : staggerItemVariants}
-                whileHover={shouldReduceMotion ? undefined : { x: 2, transition: SUBTLE_HOVER_SPRING }}
-                className="p-4 space-y-2.5 hover:bg-surface-hover/50 transition-colors"
+                className="px-3.5 py-3.5 hover:bg-surface-hover/50 active:bg-surface-hover transition-colors"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ink truncate">{tx.description}</p>
-                    <p className="text-xs text-ink-subtle mt-0.5">
-                      {tx.category} · {tx.fundingSourceName}
-                    </p>
-                  </div>
+                <div className="flex items-start gap-3">
                   <span
-                    className={`font-mono text-sm font-semibold tabular-nums whitespace-nowrap shrink-0 ${
+                    className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
                       tx.type === 'income'
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-red-600 dark:text-red-400'
+                        ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
+                        : 'bg-red-500/12 text-red-600 dark:text-red-400'
                     }`}
+                    aria-hidden="true"
                   >
-                    {tx.type === 'income' ? '+' : '-'}
-                    {formatRupiah(tx.amount)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-mono tabular-nums text-ink-subtle">
-                    {formatShortDate(tx.transactionDate)} · {tx.memberName}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {onDuplicateTransaction && (
-                      <button
-                        type="button"
-                        onClick={() => onDuplicateTransaction(tx)}
-                        className="min-h-[44px] min-w-[44px] flex items-center justify-center text-ink-subtle hover:text-brand rounded-lg transition-colors"
-                        aria-label={`Catat ulang ${tx.description}`}
-                        title="Catat ulang transaksi serupa"
-                      >
-                        <Copy className="w-4 h-4" />
-                      </button>
+                    {tx.type === 'income' ? (
+                      <ArrowDownLeft className="w-4 h-4" />
+                    ) : (
+                      <ArrowUpRight className="w-4 h-4" />
                     )}
-                    <button
-                      type="button"
-                      onClick={() => onEditTransaction(tx)}
-                      className="min-h-[44px] min-w-[44px] flex items-center justify-center text-ink-subtle hover:text-ink rounded-lg transition-colors"
-                      aria-label={`Ubah ${tx.description}`}
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteTransaction(tx)}
-                      className="min-h-[44px] min-w-[44px] flex items-center justify-center text-ink-subtle hover:text-red-600 dark:hover:text-red-400 rounded-lg transition-colors"
-                      aria-label={`Hapus ${tx.description}`}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ink truncate">{tx.description}</p>
+                        <p className="text-xs text-ink-subtle truncate mt-0.5">
+                          {tx.category} · {tx.fundingSourceName}
+                        </p>
+                      </div>
+                      <span
+                        className={`font-mono text-sm font-semibold tabular-nums whitespace-nowrap shrink-0 ${
+                          tx.type === 'income'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-red-600 dark:text-red-400'
+                        }`}
+                      >
+                        {tx.type === 'income' ? '+' : '-'}
+                        {formatRupiah(tx.amount)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-[11px] font-mono tabular-nums text-ink-subtle truncate">
+                        {formatShortDate(tx.transactionDate)} · {tx.memberName}
+                      </span>
+                      <div className="flex items-center gap-0.5 -mr-2">
+                        {onDuplicateTransaction && (
+                          <button
+                            type="button"
+                            onClick={() => onDuplicateTransaction(tx)}
+                            className="min-h-[40px] min-w-[40px] flex items-center justify-center text-ink-subtle hover:text-brand active:scale-95 rounded-full transition-all"
+                            aria-label={`Catat ulang ${tx.description}`}
+                            title="Catat ulang transaksi serupa"
+                          >
+                            <Copy className="w-4 h-4" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onEditTransaction(tx)}
+                          className="min-h-[40px] min-w-[40px] flex items-center justify-center text-ink-subtle hover:text-ink active:scale-95 rounded-full transition-all"
+                          aria-label={`Ubah ${tx.description}`}
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteTransaction(tx)}
+                          className="min-h-[40px] min-w-[40px] flex items-center justify-center text-ink-subtle hover:text-red-600 dark:hover:text-red-400 active:scale-95 rounded-full transition-all"
+                          aria-label={`Hapus ${tx.description}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </motion.div>
@@ -985,68 +1010,115 @@ export function OverviewView({
 
   return (
     <div className={sectionGap}>
-      {/* Interactive Slideshow Banner */}
-      <SlideshowBanner
-        settings={bannerSettings}
-        cloudSyncStatus={cloudSyncStatus}
-        onNavigateTab={onNavigateTab}
-        onOpenBannerSettings={onOpenBannerSettings}
-      />
+      {/* Banner stays on top on both mobile and desktop; on mobile BalanceSummaryCards sits right beneath it */}
+      <div className={`flex flex-col ${sectionGap}`}>
+        <div className="order-1" data-tour="overview-banner">
+          <SlideshowBanner
+            settings={bannerSettings}
+            cloudSyncStatus={cloudSyncStatus}
+            onNavigateTab={onNavigateTab}
+            onOpenBannerSettings={onOpenBannerSettings}
+          />
+        </div>
 
-      {/* Marketplace Quick Icon Grid (Mobile & Tablet only) */}
-      <MarketplaceQuickGrid
-        activeTab="overview"
-        activeNotifCount={activeNotifCount}
-        hasTransfers={fundingSources.length >= 2}
-        onNavigateTab={onNavigateTab}
-        onOpenNewTransaction={onOpenNewTransaction}
-        onOpenTransfer={onOpenTransfer}
-        onOpenImportMarketplace={onOpenImportMarketplace}
-        onOpenAllMenus={() => (onOpenAllMenus ? onOpenAllMenus() : onNavigateTab('ledger'))}
-      />
+        {/* Marketplace Quick Icon Grid (Mobile & Tablet only) */}
+        <div className="order-3 md:order-2">
+          <MarketplaceQuickGrid
+            activeTab="overview"
+            activeNotifCount={activeNotifCount}
+            hasTransfers={fundingSources.length >= 2}
+            onNavigateTab={onNavigateTab}
+            onOpenNewTransaction={onOpenNewTransaction}
+            onOpenTransfer={onOpenTransfer}
+            onOpenImportMarketplace={onOpenImportMarketplace}
+            onOpenAllMenus={() => (onOpenAllMenus ? onOpenAllMenus() : onNavigateTab('ledger'))}
+          />
+        </div>
 
-      {closedMonthRecord && (
-        <motion.div
-          variants={shouldReduceMotion ? undefined : cardEntranceVariants}
-          initial={shouldReduceMotion ? false : 'hidden'}
-          animate="visible"
-          custom={0.02}
-          className="bg-surface border border-line rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <Lock className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
-            <span className="text-ink-muted">
-              Buku Kas <strong className="text-ink">{formatMonthLabel(monthKey)}</strong> sudah ditutup pada{' '}
-              <span className="font-mono">{formatShortDate(closedMonthRecord.closedAt.slice(0, 10))}</span>
-              {' · '}Saldo akhir tercatat{' '}
-              <strong className="font-mono text-ink">
-                {formatRupiah(closedMonthRecord.endingBalance)}
-              </strong>
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigateTab('reports')}
-            className="text-xs font-medium text-brand-ink hover:underline whitespace-nowrap shrink-0"
+        {closedMonthRecord && (
+          <motion.div
+            variants={shouldReduceMotion ? undefined : cardEntranceVariants}
+            initial={shouldReduceMotion ? false : 'hidden'}
+            animate="visible"
+            custom={0.02}
+            className="order-4 md:order-3 bg-surface border border-line rounded-2xl sm:rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
           >
-            Lihat di Laporan
-          </button>
-        </motion.div>
-      )}
+            <div className="flex items-center gap-2 min-w-0">
+              <Lock className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+              <span className="text-ink-muted">
+                Buku Kas <strong className="text-ink">{formatMonthLabel(monthKey)}</strong> sudah ditutup pada{' '}
+                <span className="font-mono">{formatShortDate(closedMonthRecord.closedAt.slice(0, 10))}</span>
+                {' · '}Saldo akhir tercatat{' '}
+                <strong className="font-mono text-ink">
+                  {formatRupiah(closedMonthRecord.endingBalance)}
+                </strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('reports')}
+              className="text-xs font-medium text-brand-ink hover:underline whitespace-nowrap shrink-0"
+            >
+              Lihat di Laporan
+            </button>
+          </motion.div>
+        )}
 
-      {/* 4-Column KPI Strip with Focal Balance Card */}
-      <BalanceSummaryCards
-        monthKey={monthKey}
-        kpiPadding={kpiPadding}
-        totalBalance={totalBalance}
-        fundingSourceCount={fundingSources.length}
-        monthIncomeTotal={monthIncomeTotal}
-        monthIncomeCount={monthIncomeTx.length}
-        monthExpenseTotal={monthExpenseTotal}
-        monthExpenseCount={monthExpenseTx.length}
-        monthNetCashflow={monthNetCashflow}
-        onNavigateTab={onNavigateTab}
-      />
+        {/* 4-Column KPI Strip with Focal Balance Card */}
+        <div className="order-2 md:order-4" data-tour="overview-balances">
+          <BalanceSummaryCards
+            monthKey={monthKey}
+            kpiPadding={kpiPadding}
+            totalBalance={totalBalance}
+            fundingSourceCount={fundingSources.length}
+            monthIncomeTotal={monthIncomeTotal}
+            monthIncomeCount={monthIncomeTx.length}
+            monthExpenseTotal={monthExpenseTotal}
+            monthExpenseCount={monthExpenseTx.length}
+            monthNetCashflow={monthNetCashflow}
+            onNavigateTab={onNavigateTab}
+          />
+        </div>
+      </div>
+
+      {/* Inline non-blocking welcome tour invitation (only until completed/dismissed) */}
+      {showTourPrompt && onStartTour && (
+        <div className="bg-surface border border-line rounded-2xl sm:rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
+              <Compass className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-semibold text-ink">
+                Baru pertama kali di sini?
+              </p>
+              <p className="text-xs text-ink-muted">
+                Ikuti tur singkat 1 menit untuk mengenal fitur utama aplikasi.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+            {onDismissTourPrompt && (
+              <button
+                type="button"
+                onClick={onDismissTourPrompt}
+                className="inline-flex items-center gap-1 px-3 py-2 min-h-[38px] text-xs font-medium text-ink-subtle hover:text-ink rounded-lg transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Nanti</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onStartTour}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>Mulai Tur</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Quick AI Entry Bar: Natural Language & Receipt Scan */}
       {!loading && onOpenPrefilledTransaction && (
@@ -1059,15 +1131,20 @@ export function OverviewView({
         />
       )}
 
-      {/* Daily Family Engagement Strip: Streak Hemat, Keuangan Wrapped & Meal Planner */}
+      {/* Daily Family Engagement Strip: Horizontal snap carousel on mobile, 3-col grid on tablet/desktop */}
       {!loading && (
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        <section
+          aria-label="Fitur kebiasaan keluarga"
+          className="flex overflow-x-auto snap-x snap-mandatory gap-3 pb-1 -mx-3.5 px-3.5 no-scrollbar md:grid md:grid-cols-3 md:gap-3.5 md:mx-0 md:px-0 md:pb-0 md:overflow-visible"
+        >
           <button
             type="button"
             onClick={() => onNavigateTab('streak')}
-            className="text-left p-4 bg-surface border border-line hover:border-brand/50 rounded-xl transition-colors flex items-start gap-3"
+            className="w-[76vw] max-w-[272px] shrink-0 snap-start md:w-auto md:max-w-none text-left p-4 bg-surface border border-line hover:border-brand/50 active:scale-[0.985] rounded-2xl md:rounded-xl transition-all flex items-start gap-3"
           >
-            <Flame className="w-5 h-5 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
+            <span className="w-9 h-9 rounded-xl bg-orange-500/10 flex items-center justify-center shrink-0">
+              <Flame className="w-5 h-5 text-orange-600 dark:text-orange-400" />
+            </span>
             <div className="min-w-0 space-y-0.5">
               <p className="text-sm font-semibold text-ink">Streak Hemat & Celengan</p>
               <p className="text-xs text-ink-muted leading-snug">
@@ -1079,9 +1156,11 @@ export function OverviewView({
           <button
             type="button"
             onClick={() => (onOpenWrapped ? onOpenWrapped() : onNavigateTab('reports'))}
-            className="text-left p-4 bg-surface border border-line hover:border-brand/50 rounded-xl transition-colors flex items-start gap-3"
+            className="w-[76vw] max-w-[272px] shrink-0 snap-start md:w-auto md:max-w-none text-left p-4 bg-surface border border-line hover:border-brand/50 active:scale-[0.985] rounded-2xl md:rounded-xl transition-all flex items-start gap-3"
           >
-            <Sparkles className="w-5 h-5 text-brand shrink-0 mt-0.5" />
+            <span className="w-9 h-9 rounded-xl bg-brand-soft flex items-center justify-center shrink-0">
+              <Sparkles className="w-5 h-5 text-brand" />
+            </span>
             <div className="min-w-0 space-y-0.5">
               <p className="text-sm font-semibold text-ink">Keuangan Wrapped</p>
               <p className="text-xs text-ink-muted leading-snug">
@@ -1093,9 +1172,11 @@ export function OverviewView({
           <button
             type="button"
             onClick={() => onNavigateTab('mealplan')}
-            className="text-left p-4 bg-surface border border-line hover:border-brand/50 rounded-xl transition-colors flex items-start gap-3"
+            className="w-[76vw] max-w-[272px] shrink-0 snap-start md:w-auto md:max-w-none text-left p-4 bg-surface border border-line hover:border-brand/50 active:scale-[0.985] rounded-2xl md:rounded-xl transition-all flex items-start gap-3"
           >
-            <UtensilsCrossed className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <span className="w-9 h-9 rounded-xl bg-amber-500/10 flex items-center justify-center shrink-0">
+              <UtensilsCrossed className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+            </span>
             <div className="min-w-0 space-y-0.5">
               <p className="text-sm font-semibold text-ink">Menu Makan & Dapur</p>
               <p className="text-xs text-ink-muted leading-snug">

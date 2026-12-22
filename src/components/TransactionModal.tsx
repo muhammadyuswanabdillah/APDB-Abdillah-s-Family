@@ -923,9 +923,9 @@ export function TransactionModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="bg-surface text-ink border border-line rounded-t-2xl sm:rounded-xl max-w-lg w-full max-h-[92dvh] overflow-y-auto p-5 sm:p-6 space-y-5 shadow-xl"
+            className="bg-surface text-ink border border-line rounded-t-3xl sm:rounded-xl max-w-lg w-full max-h-[92dvh] overflow-y-auto px-5 pt-3 pb-safe-sheet sm:p-6 space-y-4 sm:space-y-5 shadow-xl"
           >
-            <div className="w-10 h-1.5 bg-line rounded-full mx-auto sm:hidden" aria-hidden="true" />
+            <div className="w-10 h-1 bg-line rounded-full mx-auto sm:hidden" aria-hidden="true" />
             <div className="flex items-center justify-between gap-4 border-b border-line-subtle pb-3 sm:pb-4">
               <h3 className="text-base font-semibold text-ink">
                 {editingTransaction ? 'Ubah Transaksi' : 'Catat Transaksi Keluarga'}

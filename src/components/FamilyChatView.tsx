@@ -18,6 +18,7 @@ import {
   Plus,
   Receipt,
   Send,
+  StickyNote,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -40,6 +41,14 @@ import {
   FamilyChatRoom,
   TransactionItem,
 } from '../types/finance';
+import {
+  isBoardMessage,
+  parseBoardNote,
+  parseBoardReply,
+  ParsedBoardNote,
+  ParsedBoardReply,
+} from '../lib/sharedBoard';
+import { SharedNotesBoard } from './SharedNotesBoard';
 
 interface FamilyChatViewProps {
   user: User;
@@ -98,6 +107,8 @@ export function FamilyChatView({
 
   // Mobile toggle: show room list vs active chat stream
   const [mobileShowChat, setMobileShowChat] = useState(false);
+  // Active room view: live chat vs shared bulletin board
+  const [roomSubTab, setRoomSubTab] = useState<'chat' | 'board'>('chat');
 
   // Active room messages (Firestore onSnapshot)
   const [messages, setMessages] = useState<FamilyChatMessage[]>([]);
@@ -206,9 +217,40 @@ export function FamilyChatView({
     });
   }, [activeRoom, messages, user.uid]);
 
+  const { chatMessages, boardNotes, boardRepliesByNoteId } = useMemo(() => {
+    const regular: FamilyChatMessage[] = [];
+    const notesList: ParsedBoardNote[] = [];
+    const repliesMap = new Map<string, ParsedBoardReply[]>();
+
+    for (const msg of messages) {
+      if (isBoardMessage(msg)) {
+        const parsedNote = parseBoardNote(msg);
+        if (parsedNote) {
+          notesList.push(parsedNote);
+          continue;
+        }
+        const parsedReply = parseBoardReply(msg);
+        if (parsedReply) {
+          const existing = repliesMap.get(parsedReply.parentNoteId) || [];
+          existing.push(parsedReply);
+          repliesMap.set(parsedReply.parentNoteId, existing);
+          continue;
+        }
+      }
+      regular.push(msg);
+    }
+
+    return {
+      chatMessages: regular,
+      boardNotes: notesList,
+      boardRepliesByNoteId: repliesMap,
+    };
+  }, [messages]);
+
   useEffect(() => {
+    if (roomSubTab !== 'chat') return;
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length, activeRoomId]);
+  }, [chatMessages.length, activeRoomId, roomSubTab]);
 
   // WebSocket real-time presence & typing connection
   useEffect(() => {
@@ -485,6 +527,25 @@ export function FamilyChatView({
     }
   }
 
+  async function handlePostBoardEntry(params: {
+    text: string;
+    sharedCategory: string;
+  }) {
+    if (!activeRoomId) {
+      throw new Error('Pilih ruang keluarga terlebih dahulu.');
+    }
+    await sendFamilyChatMessage({
+      roomId: activeRoomId,
+      senderId: user.uid,
+      senderName: displayName || user.email || 'Anggota Keluarga',
+      text: params.text,
+      messageType: 'tx_share',
+      sharedAmount: 0,
+      sharedCategory: params.sharedCategory,
+      memberUids: activeRoom?.memberUids,
+    });
+  }
+
   const recentShareTransactions = useMemo(
     () =>
       [...transactions]
@@ -522,10 +583,10 @@ export function FamilyChatView({
           <div className="space-y-1 border-b border-line-subtle pb-3.5">
             <div className="flex items-center gap-2">
               <MessageCircle className="w-5 h-5 text-brand shrink-0" />
-              <h2 className="text-base font-semibold text-ink">Ruang Obrolan Keluarga</h2>
+              <h2 className="text-base font-semibold text-ink">Ruang Obrolan &amp; Catatan</h2>
             </div>
             <p className="text-xs text-ink-subtle leading-relaxed">
-              Buat ruang dan bagikan kodenya ke akun Google anggota keluarga lain untuk diskusi anggaran dan konfirmasi tagihan secara langsung.
+              Buat ruang dan bagikan kodenya ke akun Google anggota keluarga lain untuk ngobrol langsung dan menulis catatan bersama di papan tempel.
             </p>
           </div>
 
@@ -667,10 +728,10 @@ export function FamilyChatView({
               <MessageCircle className="w-10 h-10 text-ink-subtle" />
               <div className="space-y-1 max-w-md">
                 <h3 className="text-base font-semibold text-ink">
-                  Mulai Obrolan Keluarga Lintas Akun
+                  Mulai Obrolan &amp; Papan Catatan Keluarga
                 </h3>
                 <p className="text-xs sm:text-sm text-ink-subtle leading-relaxed">
-                  Buat ruang obrolan baru di sebelah kiri lalu bagikan kode ruang ke pasangan atau anggota keluarga lain yang login dengan akun Google berbeda.
+                  Buat ruang baru di sebelah kiri lalu bagikan kode ruang ke pasangan atau anggota keluarga lain untuk saling mengirim pesan dan menempel catatan bersama.
                 </p>
               </div>
             </div>
@@ -819,40 +880,101 @@ export function FamilyChatView({
                 </div>
               )}
 
-              {/* Online Members Strip */}
-              {onlineMembers.length > 0 && (
-                <div className="px-4 sm:px-5 py-2 border-b border-line-subtle bg-surface-hover/50 text-[11px] text-ink-subtle flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-ink-muted">Aktif di ruang:</span>
-                  <span>
-                    {onlineMembers
-                      .map((m) => (m.uid === user.uid ? `${m.displayName} (Anda)` : m.displayName))
-                      .join(' · ')}
-                  </span>
+              {/* Sub-tab Switcher: Live Chat vs Shared Notes Board */}
+              <div className="px-4 sm:px-5 py-2.5 border-b border-line-subtle bg-surface flex items-center gap-2">
+                <div
+                  className="inline-flex items-center p-1 rounded-xl bg-surface-hover border border-line-subtle w-full sm:w-auto"
+                  role="tablist"
+                  aria-label="Mode ruang keluarga"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={roomSubTab === 'chat'}
+                    onClick={() => setRoomSubTab('chat')}
+                    className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                      roomSubTab === 'chat'
+                        ? 'bg-surface text-ink shadow-sm border border-line-subtle'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>Obrolan</span>
+                    {chatMessages.length > 0 && (
+                      <span className="font-mono text-[10px] text-ink-subtle">
+                        {chatMessages.length}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={roomSubTab === 'board'}
+                    onClick={() => setRoomSubTab('board')}
+                    className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                      roomSubTab === 'board'
+                        ? 'bg-surface text-ink shadow-sm border border-line-subtle'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    <StickyNote className="w-3.5 h-3.5" />
+                    <span>Papan Catatan</span>
+                    {boardNotes.length > 0 && (
+                      <span className="font-mono text-[10px] text-ink-subtle">
+                        {boardNotes.length}
+                      </span>
+                    )}
+                  </button>
                 </div>
-              )}
+              </div>
 
-              {/* Message Feed */}
-              <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3">
-                {messagesLoading ? (
-                  <div className="space-y-3">
-                    <div className="h-14 w-2/3 bg-surface-muted rounded-xl" />
-                    <div className="h-14 w-1/2 ml-auto bg-surface-muted rounded-xl" />
-                  </div>
-                ) : messages.length === 0 ? (
-                  <div className="py-12 text-center space-y-2">
-                    <p className="text-sm font-medium text-ink">Belum ada pesan di ruang ini.</p>
-                    <p className="text-xs text-ink-subtle max-w-md mx-auto">
-                      Kirim sapaan pertama atau bagikan rincian tagihan & pengeluaran keluarga untuk dibahas bersama.
-                    </p>
-                  </div>
-                ) : (
-                  messages.map((msg, idx) => {
-                    const isMine = msg.senderId === user.uid;
-                    const prevMsg = idx > 0 ? messages[idx - 1] : null;
-                    const dayLabel = formatMessageDay(msg);
-                    const prevDayLabel = prevMsg ? formatMessageDay(prevMsg) : '';
-                    const showDaySeparator = idx === 0 || dayLabel !== prevDayLabel;
-                    const canDelete = isMine || isOwner;
+              {roomSubTab === 'board' ? (
+                <SharedNotesBoard
+                  roomId={activeRoom.id}
+                  currentUserId={user.uid}
+                  isRoomOwner={isOwner}
+                  notes={boardNotes}
+                  repliesByNoteId={boardRepliesByNoteId}
+                  loading={messagesLoading}
+                  onPostNote={handlePostBoardEntry}
+                  onDeleteMessage={(msgId) => deleteFamilyChatMessage(activeRoom.id, msgId)}
+                />
+              ) : (
+                <>
+                  {/* Online Members Strip */}
+                  {onlineMembers.length > 0 && (
+                    <div className="px-4 sm:px-5 py-2 border-b border-line-subtle bg-surface-hover/50 text-[11px] text-ink-subtle flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-ink-muted">Aktif di ruang:</span>
+                      <span>
+                        {onlineMembers
+                          .map((m) => (m.uid === user.uid ? `${m.displayName} (Anda)` : m.displayName))
+                          .join(' · ')}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Message Feed */}
+                  <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3">
+                    {messagesLoading ? (
+                      <div className="space-y-3">
+                        <div className="h-14 w-2/3 bg-surface-muted rounded-xl" />
+                        <div className="h-14 w-1/2 ml-auto bg-surface-muted rounded-xl" />
+                      </div>
+                    ) : chatMessages.length === 0 ? (
+                      <div className="py-12 text-center space-y-2">
+                        <p className="text-sm font-medium text-ink">Belum ada pesan di ruang ini.</p>
+                        <p className="text-xs text-ink-subtle max-w-md mx-auto">
+                          Kirim sapaan pertama atau bagikan rincian tagihan &amp; pengeluaran keluarga untuk dibahas bersama.
+                        </p>
+                      </div>
+                    ) : (
+                      chatMessages.map((msg, idx) => {
+                        const isMine = msg.senderId === user.uid;
+                        const prevMsg = idx > 0 ? chatMessages[idx - 1] : null;
+                        const dayLabel = formatMessageDay(msg);
+                        const prevDayLabel = prevMsg ? formatMessageDay(prevMsg) : '';
+                        const showDaySeparator = idx === 0 || dayLabel !== prevDayLabel;
+                        const canDelete = isMine || isOwner;
 
                     return (
                       <div key={msg.id} className="space-y-2">
@@ -1044,6 +1166,8 @@ export function FamilyChatView({
                   <span className="hidden sm:inline">Kirim</span>
                 </button>
               </form>
+                </>
+              )}
             </>
           )}
         </section>

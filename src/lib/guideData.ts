@@ -1642,6 +1642,135 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       'Perhitungan inti seperti pembagian split bill per-item, batas diskon negatif, rollover anggaran, dan simulasi pelunasan utang kini diverifikasi lewat rangkaian unit test otomatis.',
     ],
   },
+  {
+    id: 'native-mobile-app-navigation',
+    order: '58',
+    title: 'Navigasi & Tampilan Aplikasi Mobile (Bottom Bar, FAB & Bottom Sheet)',
+    summary:
+      'Panduan menggunakan antarmuka mobile yang dirancang untuk operasi satu tangan dengan navigasi bawah, tombol kembali otomatis, geser horizontal fitur harian, dan jendela bottom sheet.',
+    targetTab: 'overview',
+    targetLabel: 'Buka Ringkasan',
+    steps: [
+      {
+        title: 'Berpindah menu lewat navigasi bawah & tombol kembali di header',
+        detail:
+          'Gunakan 4 tab utama di bagian bawah layar ponsel (Ringkasan, Buku Kas, Tagihan, dan Semua) untuk berpindah halaman dengan satu tangan. Saat berada di sub-menu selain Ringkasan, ketuk panah kembali (←) di pojok kiri atas header untuk langsung pulang ke Ringkasan.',
+      },
+      {
+        title: 'Catat transaksi cepat dengan tombol (+) di tengah',
+        detail:
+          'Ketuk tombol (+) berwarna utama yang menonjol di tengah navigasi bawah untuk langsung membuka formulir Catat Transaksi dalam bentuk bottom sheet dari bawah layar.',
+      },
+      {
+        title: 'Pantau banner, saldo penuh & geser kartu kebiasaan keluarga',
+        detail:
+          'Banner ringkas tetap berada di posisi teratas untuk akses cepat info & sinkronisasi, diikuti kartu Total Saldo Dana layar penuh, Pemasukan/Pengeluaran, grid layanan cepat, serta deretan kartu Streak Hemat, Keuangan Wrapped, dan Menu Makan yang bisa digeser ke samping.',
+      },
+      {
+        title: 'Gunakan bottom sheet untuk Cari Cepat, Notifikasi & Semua Layanan',
+        detail:
+          'Tombol ikon Cari, Privasi, dan Lonceng di header atas mobile membuka panel ringkas dari bawah layar yang nyaman dijangkau ibu jari dan sudah menyesuaikan area aman layar ponsel (safe-area).',
+      },
+    ],
+    tips: [
+      'Tambahkan aplikasi ke layar utama ponsel (Install App / Add to Home Screen) agar terbuka layar penuh layaknya aplikasi mobile native tanpa bilah alamat browser.',
+      'Di layar desktop dan tablet besar, tata letak sidebar/topnav dan urutan kartu tetap tampil penuh sesuai preferensi tampilan yang dipilih.',
+    ],
+  },
+  {
+    id: 'shared-family-notes-board',
+    order: '59',
+    title: 'Papan Catatan Bersama di Menu Obrolan & Catatan',
+    summary:
+      'Cara menulis, mengelompokkan, membalas, menyalin, dan menyematkan catatan bersama antar anggota keluarga secara real-time di dalam ruang yang sama.',
+    targetTab: 'chat',
+    targetLabel: 'Buka Obrolan & Catatan',
+    steps: [
+      {
+        title: 'Pilih atau gabung ruang keluarga terlebih dahulu',
+        detail:
+          'Buka menu "Obrolan & Catatan" (bisa juga dicari lewat Ctrl+K dengan kata kunci "catatan" atau "note"). Buat ruang baru atau masukkan kode ruang undangan dari anggota keluarga lain.',
+      },
+      {
+        title: 'Pindah ke tab "Papan Catatan"',
+        detail:
+          'Di bagian atas ruang aktif, pilih tab "Papan Catatan" di samping "Obrolan". Seluruh catatan tempel tersimpan di ruang yang sama dan langsung terlihat oleh semua anggota secara real-time tanpa mengganggu alur chat.',
+      },
+      {
+        title: 'Tulis catatan baru dengan warna & kategori',
+        detail:
+          'Klik tombol "Tulis Catatan" (muncul sebagai bottom sheet di ponsel). Isi judul opsional dan pesan hingga 800 karakter, pilih kategori (Penting, Belanja, Tagihan, Ide, atau Umum), lalu pilih warna kartu yang diinginkan sebelum menekan "Tempel Catatan".',
+      },
+      {
+        title: 'Balas catatan, cari, salin & sematkan',
+        detail:
+          'Ketuk "Tulis balasan" atau jumlah balasan pada kartu catatan untuk berdiskusi langsung di bawah catatan tersebut. Gunakan kolom pencarian dan filter kategori di atas papan untuk menemukan catatan lama, ikon salin untuk menyalin teks, atau ikon pin untuk menyematkan catatan di perangkat ini.',
+      },
+    ],
+    tips: [
+      'Anda dapat menghapus catatan dan balasan milik sendiri; pemilik ruang juga dapat menghapus catatan atau balasan mana pun di ruang tersebut.',
+      'Sematan (pin) catatan disimpan secara lokal di masing-masing perangkat sehingga setiap anggota bebas menandai prioritasnya sendiri.',
+    ],
+  },
+  {
+    id: 'interactive-app-tour',
+    order: '60',
+    title: 'Tur Pengenalan Aplikasi Interaktif',
+    summary:
+      'Cara menjalankan panduan sorotan layar (spotlight) 7 langkah untuk mengenal area penting aplikasi di komputer maupun ponsel.',
+    targetTab: 'overview',
+    targetLabel: 'Buka Ringkasan',
+    steps: [
+      {
+        title: 'Mulai tur dari Ringkasan, Panduan, atau Ctrl+K',
+        detail:
+          'Pengguna baru akan melihat kartu ajakan ringan di halaman Ringkasan dengan tombol "Mulai Tur". Anda juga bisa memutar ulang tur kapan saja melalui tombol "Mulai Tur Interaktif" di bagian atas menu Panduan Pakai atau lewat pencarian cepat Ctrl+K (⌘K).',
+      },
+      {
+        title: 'Ikuti 7 langkah sorotan visual',
+        detail:
+          'Layar akan menyorot area utama secara berurutan: sambutan awal, banner ringkas & status cloud, kartu saldo bulanan, tombol Catat Transaksi, pencarian cepat, notifikasi/semua layanan, hingga ajakan mencoba Papan Catatan Bersama.',
+      },
+      {
+        title: 'Gunakan tombol layar atau pintasan keyboard',
+        detail:
+          'Tekan Lanjut/Kembali atau gunakan panah ←/→/Enter di keyboard untuk berpindah langkah. Tekan Esc atau tombol Lewati kapan saja jika ingin langsung kembali ke aplikasi.',
+      },
+    ],
+    tips: [
+      'Di layar ponsel, kartu penjelasan otomatis berpindah ke atas atau bawah layar agar tidak menutupi tombol yang sedang disorot.',
+    ],
+  },
+  {
+    id: 'ledger-multi-filter-animations',
+    order: '61',
+    title: 'Filter Kategori Multi-Select, Tombol Cepat & Animasi Baris Buku Kas',
+    summary:
+      'Cara menyaring beberapa kategori pemasukan atau pengeluaran sekaligus menggunakan filter cepat satu ketukan maupun dropdown centang di Buku Kas.',
+    targetTab: 'ledger',
+    targetLabel: 'Buka Buku Kas',
+    steps: [
+      {
+        title: 'Gunakan tombol filter kategori cepat di bagian atas',
+        detail:
+          'Ketuk salah satu tombol kategori di strip horizontal atas Buku Kas (geser ke samping di ponsel) untuk langsung memfilter dalam satu ketukan. Penanda panah dan angka di setiap tombol menunjukkan arah masuk/keluar serta jumlah transaksi pada rentang aktif.',
+      },
+      {
+        title: 'Pilih beberapa kategori sekaligus lewat dropdown Multi-Select',
+        detail:
+          'Buka dropdown kategori di sebelah kolom pencarian untuk mencentang lebih dari satu kategori pengeluaran atau pemasukan sekaligus. Gunakan kotak pencarian di dalamnya atau tombol "Pilih Semua / Batal Semua" per kelompok.',
+      },
+      {
+        title: 'Hapus filter atau lihat animasi transaksi baru & terhapus',
+        detail:
+          'Ketuk tombol "Semua Kategori" atau "Hapus (n)" untuk membersihkan pilihan kategori. Saat transaksi baru ditambahkan, barisnya muncul dengan sorotan lembut sekitar 1,5 detik; saat dihapus, baris memudar dan bergeser keluar dengan halus.',
+      },
+    ],
+    tips: [
+      'Filter kategori cepat dan dropdown multi-select selalu sinkron, sehingga kategori yang dipilih dari Ringkasan juga bisa langsung ditambah atau dikurangi dari strip atas Buku Kas.',
+      'Di ponsel, dropdown multi-select terbuka sebagai bottom sheet yang nyaman dijangkau ibu jari.',
+    ],
+  },
 ];
 
 

@@ -159,10 +159,10 @@ export function NotificationsModal({
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="bg-surface text-ink border border-line rounded-t-2xl sm:rounded-xl max-w-xl w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
+            className="bg-surface text-ink border border-line rounded-t-3xl sm:rounded-xl max-w-xl w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden pb-safe sm:pb-0"
           >
-            <div className="pt-3 sm:hidden flex justify-center">
-              <div className="w-10 h-1.5 bg-line rounded-full" aria-hidden="true" />
+            <div className="pt-2.5 pb-0.5 sm:hidden flex justify-center">
+              <div className="w-10 h-1 bg-line rounded-full" aria-hidden="true" />
             </div>
 
             <div className="px-5 sm:px-6 py-4 border-b border-line-subtle flex items-center justify-between gap-4">

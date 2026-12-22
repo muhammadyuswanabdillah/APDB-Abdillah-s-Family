@@ -222,13 +222,13 @@ export const MARKETPLACE_TABS: MarketplaceTabMeta[] = [
   },
   {
     id: 'chat',
-    label: 'Obrolan Akun',
-    shortLabel: 'Live Chat',
+    label: 'Obrolan & Papan Catatan',
+    shortLabel: 'Chat & Note',
     group: 'keluarga',
     icon: MessageCircle,
     iconBoxClass:
       'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border-emerald-200/70 dark:border-emerald-800/50',
-    keywords: 'pesan chat ngobrol diskusi keluarga',
+    keywords: 'pesan chat ngobrol diskusi keluarga note notes board papan catatan tempel sticky bersama',
   },
   {
     id: 'media',

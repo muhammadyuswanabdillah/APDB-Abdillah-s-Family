@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -39,8 +40,10 @@ import { TransactionInput } from '../lib/firestoreService';
 import { MonthlyBookCloseRecord } from '../lib/monthlyClosingStorage';
 import { getTxSpecialFlags } from '../lib/txSpecialFlags';
 import { FundingSource, LayoutMode, TransactionItem, TransactionType } from '../types/finance';
+import { MOTION_EASE_OUT } from '../lib/motionPresets';
 import { QuickAiEntryBar } from './QuickAiEntryBar';
 import { TransactionPrefill } from './TransactionModal';
+import { MultiSelectCategoryFilter } from './MultiSelectCategoryFilter';
 
 interface LedgerViewProps {
   layout: LayoutMode;
@@ -115,7 +118,9 @@ export function LedgerView({
   const [specialFilter, setSpecialFilter] = useState<
     'all' | 'reimburse_pending' | 'reimburse_settled' | 'patungan'
   >('all');
-  const [categoryFilter, setCategoryFilter] = useState<string>(initialCategoryFilter || 'all');
+  const [selectedCategories, setSelectedCategories] = useState<string[]>(() =>
+    initialCategoryFilter && initialCategoryFilter !== 'all' ? [initialCategoryFilter] : [],
+  );
   const [subCategoryFilter, setSubCategoryFilter] = useState<string>('all');
   const [tagFilter, setTagFilter] = useState<string>('all');
   const [sourceFilter, setSourceFilter] = useState<string>('all');
@@ -136,8 +141,41 @@ export function LedgerView({
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const activeCategory = initialCategoryFilter || categoryFilter;
+  const activeCategories = useMemo(() => {
+    if (initialCategoryFilter && initialCategoryFilter !== 'all') {
+      return [initialCategoryFilter];
+    }
+    return selectedCategories;
+  }, [initialCategoryFilter, selectedCategories]);
+  const activeCategoriesSet = useMemo(() => new Set(activeCategories), [activeCategories]);
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const prevTxIdsRef = useRef<Set<string> | null>(null);
+  const [recentAddedIds, setRecentAddedIds] = useState<string[]>([]);
   const isCompact = layout === 'compact';
+
+  useEffect(() => {
+    const currentIds = new Set(transactions.map((t) => t.id));
+    if (prevTxIdsRef.current === null) {
+      prevTxIdsRef.current = currentIds;
+      return;
+    }
+    const added: string[] = [];
+    for (const id of currentIds) {
+      if (!prevTxIdsRef.current.has(id)) {
+        added.push(id);
+      }
+    }
+    prevTxIdsRef.current = currentIds;
+    if (added.length > 0 && added.length <= 5) {
+      setRecentAddedIds((prev) => Array.from(new Set([...prev, ...added])));
+      const timer = window.setTimeout(() => {
+        setRecentAddedIds((prev) => prev.filter((id) => !added.includes(id)));
+      }, 1500);
+      return () => window.clearTimeout(timer);
+    }
+  }, [transactions]);
+
+  const recentAddedSet = useMemo(() => new Set(recentAddedIds), [recentAddedIds]);
 
   const effectiveExpenseCategories = useMemo(() => {
     const base =
@@ -194,11 +232,11 @@ export function LedgerView({
   const availableSubCategories = useMemo(() => {
     const set = new Set<string>();
     for (const tx of transactions) {
-      if (activeCategory !== 'all' && tx.category !== activeCategory) continue;
+      if (activeCategoriesSet.size > 0 && !activeCategoriesSet.has(tx.category)) continue;
       if (tx.subCategory?.trim()) set.add(tx.subCategory.trim());
     }
     return Array.from(set).sort();
-  }, [transactions, activeCategory]);
+  }, [transactions, activeCategoriesSet]);
 
   const availableTags = useMemo(() => {
     const set = new Set<string>();
@@ -322,7 +360,7 @@ export function LedgerView({
             return false;
           }
         }
-        if (activeCategory !== 'all' && tx.category !== activeCategory) return false;
+        if (activeCategoriesSet.size > 0 && !activeCategoriesSet.has(tx.category)) return false;
         if (subCategoryFilter !== 'all' && (tx.subCategory || '') !== subCategoryFilter) {
           return false;
         }
@@ -352,7 +390,7 @@ export function LedgerView({
     rangeMax,
     typeFilter,
     specialFilter,
-    activeCategory,
+    activeCategoriesSet,
     subCategoryFilter,
     tagFilter,
     sourceFilter,
@@ -430,20 +468,80 @@ export function LedgerView({
     [transactions, monthKey],
   );
 
+  const categoryCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const tx of transactions) {
+      if (scopeFilter === 'month' && !tx.transactionDate.startsWith(monthKey)) continue;
+      if (scopeFilter === 'range') {
+        if (rangeMin && tx.transactionDate < rangeMin) continue;
+        if (rangeMax && tx.transactionDate > rangeMax) continue;
+      }
+      if (typeFilter !== 'all' && tx.type !== typeFilter) continue;
+      map.set(tx.category, (map.get(tx.category) || 0) + 1);
+    }
+    return map;
+  }, [monthKey, rangeMax, rangeMin, scopeFilter, transactions, typeFilter]);
+
+  const quickCategoryItems = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: Array<{ name: string; kind: 'expense' | 'income'; count: number }> = [];
+
+    if (typeFilter === 'all' || typeFilter === 'expense') {
+      for (const name of effectiveExpenseCategories) {
+        if (seen.has(name)) continue;
+        seen.add(name);
+        combined.push({ name, kind: 'expense', count: categoryCounts.get(name) || 0 });
+      }
+    }
+    if (typeFilter === 'all' || typeFilter === 'income') {
+      for (const name of effectiveIncomeCategories) {
+        if (seen.has(name)) continue;
+        seen.add(name);
+        combined.push({ name, kind: 'income', count: categoryCounts.get(name) || 0 });
+      }
+    }
+
+    const sorted = [...combined].sort((a, b) => {
+      if (b.count !== a.count) return b.count - a.count;
+      return 0;
+    });
+
+    const topList = sorted.slice(0, 10);
+    const topNames = new Set(topList.map((i) => i.name));
+    for (const selectedName of activeCategories) {
+      if (!topNames.has(selectedName)) {
+        const match = combined.find((i) => i.name === selectedName);
+        if (match) {
+          topList.push(match);
+          topNames.add(match.name);
+        }
+      }
+    }
+    return topList;
+  }, [
+    activeCategories,
+    categoryCounts,
+    effectiveExpenseCategories,
+    effectiveIncomeCategories,
+    typeFilter,
+  ]);
+
   const hasCustomFilterActive =
     scopeFilter !== 'month' ||
     typeFilter !== 'all' ||
     specialFilter !== 'all' ||
-    activeCategory !== 'all' ||
+    activeCategories.length > 0 ||
     subCategoryFilter !== 'all' ||
     tagFilter !== 'all' ||
     sourceFilter !== 'all' ||
     memberFilter !== 'all' ||
     searchTerm.trim().length > 0;
 
-  function handleCategoryChange(val: string) {
-    onClearInitialCategory();
-    setCategoryFilter(val);
+  function handleCategoriesChange(next: string[]) {
+    if (initialCategoryFilter && initialCategoryFilter !== 'all') {
+      onClearInitialCategory();
+    }
+    setSelectedCategories(next);
     setSubCategoryFilter('all');
   }
 
@@ -494,7 +592,7 @@ export function LedgerView({
     setSearchTerm('');
     setTypeFilter('all');
     setSpecialFilter('all');
-    handleCategoryChange('all');
+    handleCategoriesChange([]);
     setSubCategoryFilter('all');
     setTagFilter('all');
     setSourceFilter('all');
@@ -829,6 +927,81 @@ export function LedgerView({
           </div>
         )}
 
+        {/* Quick One-Tap Category Filter Strip */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5" role="group" aria-label="Filter cepat kategori">
+          <button
+            type="button"
+            onClick={() => handleCategoriesChange([])}
+            className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-lg border whitespace-nowrap shrink-0 transition-colors ${
+              activeCategories.length === 0
+                ? 'bg-ink text-surface border-ink'
+                : 'bg-surface border-line text-ink-muted hover:text-ink hover:bg-surface-hover'
+            }`}
+          >
+            Semua Kategori
+          </button>
+
+          {activeCategories.length > 0 && (
+            <button
+              type="button"
+              onClick={() => handleCategoriesChange([])}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] text-xs font-medium text-brand-ink bg-brand-soft/80 hover:bg-brand-soft border border-brand/25 rounded-lg whitespace-nowrap shrink-0 transition-colors"
+              aria-label="Hapus semua pilihan kategori cepat"
+            >
+              <X className="w-3 h-3 shrink-0" />
+              <span>Hapus ({activeCategories.length})</span>
+            </button>
+          )}
+
+          {quickCategoryItems.map((item) => {
+            const isSelected = activeCategoriesSet.has(item.name);
+            return (
+              <button
+                key={`quick-cat-${item.name}`}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => {
+                  const next = isSelected
+                    ? activeCategories.filter((c) => c !== item.name)
+                    : [...activeCategories, item.name];
+                  handleCategoriesChange(next);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-lg border whitespace-nowrap shrink-0 transition-colors ${
+                  isSelected
+                    ? 'bg-brand text-white border-brand'
+                    : 'bg-surface border-line text-ink-muted hover:text-ink hover:bg-surface-hover'
+                }`}
+              >
+                {item.kind === 'income' ? (
+                  <ArrowDownLeft
+                    className={`w-3 h-3 shrink-0 ${
+                      isSelected ? 'text-white/90' : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <ArrowUpRight
+                    className={`w-3 h-3 shrink-0 ${
+                      isSelected ? 'text-white/90' : 'text-red-500 dark:text-red-400'
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{item.name}</span>
+                {item.count > 0 && (
+                  <span
+                    className={`font-mono text-[10px] tabular-nums ${
+                      isSelected ? 'text-white/85' : 'text-ink-subtle'
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="relative">
             <Search className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -841,28 +1014,13 @@ export function LedgerView({
             />
           </div>
 
-          <select
-            aria-label="Filter kategori"
-            value={activeCategory}
-            onChange={(e) => handleCategoryChange(e.target.value)}
-            className="w-full px-3 py-2 min-h-[40px] text-sm text-ink border border-line rounded-lg bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
-          >
-            <option value="all">Semua Kategori</option>
-            <optgroup label="Pengeluaran Keluarga">
-              {effectiveExpenseCategories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Pemasukan / Sumber Dana">
-              {effectiveIncomeCategories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </optgroup>
-          </select>
+          <MultiSelectCategoryFilter
+            selectedCategories={activeCategories}
+            expenseCategories={effectiveExpenseCategories}
+            incomeCategories={effectiveIncomeCategories}
+            categoryCounts={categoryCounts}
+            onChange={handleCategoriesChange}
+          />
 
           <select
             aria-label="Filter sumber dana"
@@ -892,6 +1050,38 @@ export function LedgerView({
             ))}
           </select>
         </div>
+
+        {/* Active Multi-Selected Category Removal Row */}
+        {activeCategories.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <span className="text-[11px] font-medium text-ink-subtle mr-1">
+              Kategori aktif:
+            </span>
+            {activeCategories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() =>
+                  handleCategoriesChange(activeCategories.filter((item) => item !== cat))
+                }
+                aria-label={`Hapus filter kategori ${cat}`}
+                className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[28px] text-xs font-medium text-brand-ink bg-brand-soft hover:opacity-85 rounded-lg transition-opacity"
+              >
+                <span>{cat}</span>
+                <X className="w-3 h-3 shrink-0" />
+              </button>
+            ))}
+            {activeCategories.length > 1 && (
+              <button
+                type="button"
+                onClick={() => handleCategoriesChange([])}
+                className="text-[11px] font-medium text-ink-subtle hover:text-ink underline underline-offset-2 px-1.5 py-1"
+              >
+                Hapus semua
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 p-1 bg-surface-muted rounded-lg max-w-full overflow-x-auto">
@@ -1310,7 +1500,7 @@ export function LedgerView({
             </p>
             {(onlyDuplicates ||
               scopeFilter !== 'month' ||
-              activeCategory !== 'all' ||
+              activeCategories.length > 0 ||
               subCategoryFilter !== 'all' ||
               tagFilter !== 'all' ||
               typeFilter !== 'all' ||
@@ -1330,16 +1520,27 @@ export function LedgerView({
         ) : (
           <>
             {/* Mobile Card List */}
-            <div className="md:hidden divide-y divide-line-subtle">
+            <div className="md:hidden divide-y divide-line-subtle overflow-hidden">
+              <AnimatePresence initial={false}>
               {filtered.map((tx) => {
                 const isSelected = validSelectedIds.includes(tx.id);
+                const isRecentlyAdded = recentAddedSet.has(tx.id);
                 const isPossibleDup = duplicateIdSet.has(tx.id);
                 const flags = getTxSpecialFlags(tx);
                 return (
-                  <div
+                  <motion.div
                     key={tx.id}
-                    className={`p-4 space-y-2.5 transition-colors ${
-                      isSelected ? 'bg-brand-soft/35' : ''
+                    layout={shouldReduceMotion ? false : 'position'}
+                    initial={shouldReduceMotion ? false : { opacity: 0, y: -10, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={shouldReduceMotion ? undefined : { opacity: 0, x: 18, scale: 0.985 }}
+                    transition={{ duration: 0.22, ease: MOTION_EASE_OUT }}
+                    className={`p-4 space-y-2.5 transition-colors duration-500 ${
+                      isSelected
+                        ? 'bg-brand-soft/35'
+                        : isRecentlyAdded
+                          ? 'bg-brand-soft/45'
+                          : ''
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">
@@ -1451,9 +1652,10 @@ export function LedgerView({
                         </button>
                       </div>
                     </div>
-                  </div>
+                  </motion.div>
                 );
               })}
+              </AnimatePresence>
             </div>
 
             {/* Desktop Table */}
@@ -1507,15 +1709,26 @@ export function LedgerView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line-subtle text-sm">
+                  <AnimatePresence initial={false}>
                   {filtered.map((tx) => {
                     const isSelected = validSelectedIds.includes(tx.id);
+                    const isRecentlyAdded = recentAddedSet.has(tx.id);
                     const isPossibleDup = duplicateIdSet.has(tx.id);
                     const flags = getTxSpecialFlags(tx);
                     return (
-                      <tr
+                      <motion.tr
                         key={tx.id}
-                        className={`transition-colors ${
-                          isSelected ? 'bg-brand-soft/35' : 'hover:bg-surface-hover'
+                        layout={shouldReduceMotion ? false : 'position'}
+                        initial={shouldReduceMotion ? false : { opacity: 0, y: -8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={shouldReduceMotion ? undefined : { opacity: 0, x: 18 }}
+                        transition={{ duration: 0.22, ease: MOTION_EASE_OUT }}
+                        className={`transition-colors duration-500 ${
+                          isSelected
+                            ? 'bg-brand-soft/35'
+                            : isRecentlyAdded
+                              ? 'bg-brand-soft/45'
+                              : 'hover:bg-surface-hover'
                         }`}
                       >
                         {selectionMode && (
@@ -1645,9 +1858,10 @@ export function LedgerView({
                             </button>
                           </div>
                         </td>
-                      </tr>
+                      </motion.tr>
                     );
                   })}
+                  </AnimatePresence>
                 </tbody>
               </table>
             </div>

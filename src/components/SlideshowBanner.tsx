@@ -182,7 +182,7 @@ export function SlideshowBanner({
       onKeyDown={handleKeyDown}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      className="group relative overflow-hidden rounded-xl border border-line bg-slate-950 text-white shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+      className="group relative overflow-hidden rounded-2xl sm:rounded-xl border border-line bg-slate-950 text-white shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
     >
       {/* Top Auto-Advance Progress Hairline (Compositor-only scaleX) */}
       {hasMultipleSlides && (
@@ -234,7 +234,7 @@ export function SlideshowBanner({
         </>
       )}
 
-      <div className="relative min-h-[245px] sm:min-h-[268px] lg:min-h-[288px] flex flex-col justify-between p-5 sm:p-7 md:px-16">
+      <div className="relative min-h-[172px] sm:min-h-[268px] lg:min-h-[288px] flex flex-col justify-between p-4 sm:p-7 md:px-16">
         {/* Background Media Layer */}
         <AnimatePresence mode="wait">
           <motion.div
@@ -272,28 +272,28 @@ export function SlideshowBanner({
         </AnimatePresence>
 
         {/* Banner Header Row + Real-Time Cloud Sync Status Badge */}
-        <div className="relative z-10 w-full space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 text-xs font-medium text-white/80 tracking-wide">
-              <span className="font-mono tabular-nums">
+        <div className="relative z-10 w-full space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-medium text-white/80 tracking-wide min-w-0">
+              <span className="font-mono tabular-nums shrink-0">
                 {String(activeIndex + 1).padStart(2, '0')} / {String(slides.length).padStart(2, '0')}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{currentSlide.kicker}</span>
+              <span className="truncate">{currentSlide.kicker}</span>
             </div>
 
             <div
               role="status"
               aria-live="polite"
               title={syncBadgeConfig.tooltip}
-              className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border backdrop-blur-xs text-[11px] font-medium whitespace-nowrap shrink-0 ${syncBadgeConfig.badgeClass}`}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full border backdrop-blur-xs text-[10px] sm:text-[11px] font-medium whitespace-nowrap shrink-0 ${syncBadgeConfig.badgeClass}`}
             >
-              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+              <span className="relative flex h-1.5 w-1.5 sm:h-2 sm:w-2 shrink-0" aria-hidden="true">
                 {!shouldReduceMotion && syncState === 'synced' && (
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
                 )}
                 <span
-                  className={`relative inline-flex rounded-full h-2 w-2 ${syncBadgeConfig.dotClass}`}
+                  className={`relative inline-flex rounded-full h-1.5 w-1.5 sm:h-2 sm:w-2 ${syncBadgeConfig.dotClass}`}
                 />
               </span>
               {syncBadgeConfig.icon}
@@ -317,12 +317,12 @@ export function SlideshowBanner({
                   : { opacity: 0, x: direction > 0 ? -18 : 18 }
               }
               transition={{ duration: shouldReduceMotion ? 0 : 0.24, ease: MOTION_EASE_OUT }}
-              className="max-w-2xl space-y-2"
+              className="max-w-2xl space-y-1.5 sm:space-y-2"
             >
-              <h2 className="text-xl sm:text-2xl lg:text-[26px] font-bold tracking-tight text-white leading-snug">
+              <h2 className="text-lg sm:text-2xl lg:text-[26px] font-bold tracking-tight text-white leading-snug">
                 {currentSlide.title}
               </h2>
-              <p className="text-xs sm:text-sm text-white/85 leading-relaxed max-w-xl">
+              <p className="text-xs sm:text-sm text-white/85 leading-relaxed max-w-xl line-clamp-2 sm:line-clamp-none">
                 {currentSlide.subtitle}
               </p>
             </motion.div>
@@ -330,14 +330,14 @@ export function SlideshowBanner({
         </div>
 
         {/* Bottom Controls Bar */}
-        <div className="relative z-10 pt-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className="relative z-10 pt-4 sm:pt-5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2">
             {currentSlide.ctaLabel && (
               <motion.button
                 type="button"
                 whileTap={shouldReduceMotion ? undefined : { scale: 0.97 }}
                 onClick={() => onNavigateTab(currentSlide.ctaTab || 'ledger')}
-                className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-xs sm:text-sm font-semibold text-slate-950 bg-white hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-4 py-2 min-h-[38px] sm:min-h-[40px] text-xs sm:text-sm font-semibold text-slate-950 bg-white hover:bg-slate-100 rounded-xl sm:rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>{currentSlide.ctaLabel}</span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -346,17 +346,18 @@ export function SlideshowBanner({
             <button
               type="button"
               onClick={onOpenBannerSettings}
-              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-medium text-white/90 bg-white/15 hover:bg-white/25 backdrop-blur-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] sm:min-h-[40px] text-xs font-medium text-white/90 bg-white/15 hover:bg-white/25 backdrop-blur-xs rounded-xl sm:rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Atur Banner</span>
+              <span className="hidden sm:inline">Atur Banner</span>
+              <span className="sm:hidden">Atur</span>
             </button>
           </div>
 
           {/* Interactive Dots + Manual Next/Prev + Pause/Play Controls */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <div
-              className="flex items-center px-2 rounded-full bg-black/30 backdrop-blur-xs border border-white/15"
+              className="flex items-center px-1.5 sm:px-2 rounded-full bg-black/30 backdrop-blur-xs border border-white/15"
               role="tablist"
               aria-label="Indikator titik pilih slide fitur"
             >
@@ -371,13 +372,13 @@ export function SlideshowBanner({
                     aria-label={`Slide ${idx + 1} dari ${slides.length}: ${s.kicker}`}
                     title={`${idx + 1}. ${s.kicker}`}
                     onClick={() => goToSlide(idx)}
-                    className="h-9 px-1.5 inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-full"
+                    className="h-8 sm:h-9 px-1 sm:px-1.5 inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-full"
                   >
                     <span
-                      className={`block h-2.5 rounded-full transition-all duration-200 ${
+                      className={`block h-2 sm:h-2.5 rounded-full transition-all duration-200 ${
                         isActive
-                          ? 'w-6 bg-white shadow-xs'
-                          : 'w-2.5 bg-white/45 hover:bg-white/80'
+                          ? 'w-5 sm:w-6 bg-white shadow-xs'
+                          : 'w-2 sm:w-2.5 bg-white/45 hover:bg-white/80'
                       }`}
                     />
                   </button>
@@ -386,12 +387,12 @@ export function SlideshowBanner({
             </div>
 
             {hasMultipleSlides && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1 sm:gap-1.5">
                 {settings.autoPlay && (
                   <button
                     type="button"
                     onClick={() => setPaused((p) => !p)}
-                    className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 border border-white/15 text-white transition-colors cursor-pointer"
+                    className="min-h-[34px] min-w-[34px] sm:min-h-[38px] sm:min-w-[38px] flex items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 border border-white/15 text-white transition-colors cursor-pointer"
                     aria-label={paused ? 'Putar otomatis banner' : 'Jeda otomatis banner'}
                     title={paused ? 'Putar otomatis' : 'Jeda sementara'}
                   >
@@ -407,7 +408,7 @@ export function SlideshowBanner({
                   type="button"
                   whileTap={shouldReduceMotion ? undefined : { scale: 0.94 }}
                   onClick={goPrev}
-                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 border border-white/15 text-white transition-colors cursor-pointer"
+                  className="min-h-[34px] min-w-[34px] sm:min-h-[38px] sm:min-w-[38px] flex items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 border border-white/15 text-white transition-colors cursor-pointer"
                   aria-label="Slide sebelumnya"
                   title="Slide sebelumnya"
                 >
@@ -418,7 +419,7 @@ export function SlideshowBanner({
                   type="button"
                   whileTap={shouldReduceMotion ? undefined : { scale: 0.94 }}
                   onClick={goNext}
-                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 border border-white/15 text-white transition-colors cursor-pointer"
+                  className="min-h-[34px] min-w-[34px] sm:min-h-[38px] sm:min-w-[38px] flex items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 border border-white/15 text-white transition-colors cursor-pointer"
                   aria-label="Slide berikutnya"
                   title="Slide berikutnya"
                 >

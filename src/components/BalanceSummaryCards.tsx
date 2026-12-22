@@ -473,7 +473,7 @@ export function BalanceSummaryCards({
         {/* 1. Focal Card: Total Saldo Dana */}
         <motion.div
           variants={shouldReduceMotion ? undefined : cardEntryVariants}
-          className="h-full"
+          className="col-span-2 xl:col-span-1 h-full"
         >
           <motion.button
             ref={heroSpotlight.cardRef}
@@ -495,7 +495,7 @@ export function BalanceSummaryCards({
                     rotateY: heroSpotlight.rotateY,
                   }
             }
-            className={`group relative w-full h-full overflow-hidden text-left bg-gradient-to-br from-hero-from via-hero-via to-hero-to text-white rounded-xl ${kpiPadding} flex flex-col justify-between space-y-1.5 sm:space-y-2 shadow-[0_6px_18px_-6px_rgba(15,23,42,0.24)] hover:shadow-[0_22px_42px_-12px_rgba(15,23,42,0.4)] dark:hover:shadow-[0_22px_42px_-12px_rgba(0,0,0,0.62)] transition-shadow duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
+            className={`group relative w-full h-full overflow-hidden text-left bg-gradient-to-br from-hero-from via-hero-via to-hero-to text-white rounded-2xl xl:rounded-xl p-5 sm:p-5 ${kpiPadding} flex flex-col justify-between space-y-2.5 sm:space-y-2 shadow-[0_8px_22px_-6px_rgba(15,23,42,0.28)] hover:shadow-[0_22px_42px_-12px_rgba(15,23,42,0.4)] dark:hover:shadow-[0_22px_42px_-12px_rgba(0,0,0,0.62)] transition-shadow duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
           >
             {/* Reactive Pulse Ring */}
             <AnimatePresence>
@@ -577,7 +577,7 @@ export function BalanceSummaryCards({
 
             <motion.div
               variants={shouldReduceMotion ? undefined : amountHoverVariants}
-              className="relative text-lg sm:text-2xl font-bold font-mono truncate origin-left"
+              className="relative text-2xl sm:text-3xl xl:text-2xl font-bold font-mono tracking-tight truncate origin-left"
             >
               <motion.div
                 animate={
@@ -642,7 +642,7 @@ export function BalanceSummaryCards({
               pulses.income
                 ? 'border-emerald-500/70'
                 : 'border-line hover:border-emerald-500/55 focus-visible:border-emerald-500/55'
-            } rounded-xl ${kpiPadding} flex flex-col justify-between space-y-1.5 sm:space-y-2 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:shadow-[0_20px_38px_-12px_rgba(16,185,129,0.22)] dark:hover:shadow-[0_20px_38px_-12px_rgba(0,0,0,0.52)] transition-[box-shadow,border-color] duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
+            } rounded-2xl xl:rounded-xl ${kpiPadding} flex flex-col justify-between space-y-1.5 sm:space-y-2 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:shadow-[0_20px_38px_-12px_rgba(16,185,129,0.22)] dark:hover:shadow-[0_20px_38px_-12px_rgba(0,0,0,0.52)] transition-[box-shadow,border-color] duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
           >
             {!shouldReduceMotion && (
               <motion.span
@@ -796,7 +796,7 @@ export function BalanceSummaryCards({
               pulses.expense
                 ? 'border-red-500/70'
                 : 'border-line hover:border-red-500/55 focus-visible:border-red-500/55'
-            } rounded-xl ${kpiPadding} flex flex-col justify-between space-y-1.5 sm:space-y-2 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:shadow-[0_20px_38px_-12px_rgba(239,68,68,0.2)] dark:hover:shadow-[0_20px_38px_-12px_rgba(0,0,0,0.52)] transition-[box-shadow,border-color] duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
+            } rounded-2xl xl:rounded-xl ${kpiPadding} flex flex-col justify-between space-y-1.5 sm:space-y-2 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:shadow-[0_20px_38px_-12px_rgba(239,68,68,0.2)] dark:hover:shadow-[0_20px_38px_-12px_rgba(0,0,0,0.52)] transition-[box-shadow,border-color] duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2`}
           >
             {!shouldReduceMotion && (
               <motion.span
@@ -924,7 +924,7 @@ export function BalanceSummaryCards({
         {/* 4. Net Cashflow Card */}
         <motion.div
           variants={shouldReduceMotion ? undefined : cardEntryVariants}
-          className="h-full"
+          className="col-span-2 xl:col-span-1 h-full"
         >
           <motion.button
             ref={netSpotlight.cardRef}
@@ -954,7 +954,7 @@ export function BalanceSummaryCards({
                 : isSurplus
                   ? 'border-line hover:border-brand/55 focus-visible:border-brand/55'
                   : 'border-line hover:border-red-500/55 focus-visible:border-red-500/55'
-            } rounded-xl ${kpiPadding} flex flex-col justify-between space-y-1.5 sm:space-y-2 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] ${
+            } rounded-2xl xl:rounded-xl ${kpiPadding} flex flex-col justify-between space-y-1.5 sm:space-y-2 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] ${
               isSurplus
                 ? 'hover:shadow-[0_20px_38px_-12px_rgba(15,118,110,0.2)]'
                 : 'hover:shadow-[0_20px_38px_-12px_rgba(239,68,68,0.2)]'

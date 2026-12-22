@@ -31,6 +31,54 @@ export const FEATURE_GROUP_TABS: ReadonlyArray<{
 
 export const FEATURE_CATALOG_ITEMS: readonly FeatureCatalogItem[] = [
   {
+    id: 'app-tour-and-ledger-ux-v3140',
+    name: 'Tur Interaktif, Multi-Select & Filter Cepat Kategori + Animasi Buku Kas',
+    group: 'keuangan_harian',
+    groupLabel: 'Keuangan Harian',
+    summary:
+      'Panduan sorotan interaktif 7 langkah untuk pengguna baru, filter banyak kategori sekaligus & tombol cepat satu ketukan di Buku Kas, serta animasi tambah/hapus baris transaksi.',
+    highlights: [
+      'Tur interaktif 7 langkah (desktop & mobile) dari Ringkasan, Panduan Pakai, atau Ctrl+K',
+      'Multi-select kategori + strip filter cepat 1-ketukan dengan penanda masuk/keluar & jumlah transaksi',
+      'Animasi masuk/keluar baris Buku Kas dengan highlight transaksi baru & dukungan reduced motion',
+    ],
+    addedVersion: 'v3.14.0',
+    updatedDate: '2026-12-22',
+    isNewUpdate: true,
+  },
+  {
+    id: 'shared-family-notes-board-v3130',
+    name: 'Papan Catatan Bersama (Shared Notes Board)',
+    group: 'otomasi_kolaborasi',
+    groupLabel: 'Otomasi & Kolaborasi',
+    summary:
+      'Papan tempel kolaboratif real-time di dalam menu Obrolan & Catatan untuk berbagi daftar belanja, pengingat, ide, dan balasan pesan antar anggota ruang keluarga.',
+    highlights: [
+      'Kartu catatan 6 warna lembut, 5 kategori (Penting/Belanja/Tagihan/Ide/Umum) & filter cepat',
+      'Balasan real-time per catatan, pencarian isi/balasan, salin 1-klik & sematkan lokal',
+      'Berbagi kode ruang keluarga yang sama tanpa perubahan aturan keamanan Firestore',
+    ],
+    addedVersion: 'v3.13.0',
+    updatedDate: '2026-12-22',
+    isNewUpdate: true,
+  },
+  {
+    id: 'native-mobile-experience-v3120',
+    name: 'Tampilan & Navigasi Rasa Aplikasi Mobile Native',
+    group: 'keuangan_harian',
+    groupLabel: 'Keuangan Harian',
+    summary:
+      'Pengalaman layar ponsel satu tangan dengan navigasi bawah frosted, tombol Catat FAB di tengah, header kembali otomatis, banner atas ringkas, kartu saldo penuh, dan bottom sheet.',
+    highlights: [
+      'Bottom bar transparan dengan penanda pil aktif, FAB (+) tengah & dukungan safe-area',
+      'Banner ringkas tetap di atas diikuti kartu Total Saldo Dana layar penuh & snap carousel',
+      'Bottom sheet mobile untuk Cari Cepat, Catat Transaksi, Notifikasi & Semua Layanan',
+    ],
+    addedVersion: 'v3.12.0',
+    updatedDate: '2026-12-22',
+    isNewUpdate: true,
+  },
+  {
     id: 'quick-command-palette-v3110',
     name: 'Command Palette (Ctrl+K) & Catat Ulang 1-Klik',
     group: 'keuangan_harian',
@@ -609,7 +657,7 @@ export function getSyncedFeatureCatalog(): {
 
   return {
     items: [...autoDerivedItems, ...FEATURE_CATALOG_ITEMS],
-    latestVersion: latestEntry?.version || 'v3.11.0',
+    latestVersion: latestEntry?.version || 'v3.14.0',
     latestDate: latestEntry?.date || '2026-12-22',
     latestSummary: latestEntry?.summary || '',
     recentUpdates: allEntries.slice(0, 4).map((e) => ({

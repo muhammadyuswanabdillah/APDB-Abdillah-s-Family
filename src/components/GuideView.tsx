@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, BookOpenCheck, Search, X } from 'lucide-react';
+import { ArrowRight, BookOpenCheck, Compass, Search, X } from 'lucide-react';
 import { GUIDE_SECTIONS } from '../lib/guideData';
 import { ActiveTab } from '../types/finance';
 
 interface GuideViewProps {
   onNavigateTab: (tab: ActiveTab) => void;
+  onStartTour?: () => void;
 }
 
-export function GuideView({ onNavigateTab }: GuideViewProps) {
+export function GuideView({ onNavigateTab, onStartTour }: GuideViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>('all');
 
@@ -43,28 +44,40 @@ export function GuideView({ onNavigateTab }: GuideViewProps) {
           </p>
         </div>
 
-        <div className="relative w-full lg:w-80">
-          <Search
-            className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari topik atau langkah..."
-            className="w-full pl-9 pr-9 py-2.5 min-h-[44px] text-sm text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
-          />
-          {searchQuery && (
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto">
+          {onStartTour && (
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-ink-subtle hover:text-ink"
-              aria-label="Hapus pencarian panduan"
+              onClick={onStartTour}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <X className="w-3.5 h-3.5" />
+              <Compass className="w-4 h-4 shrink-0" />
+              <span>Mulai Tur Interaktif</span>
             </button>
           )}
+          <div className="relative w-full sm:w-72 lg:w-72">
+            <Search
+              className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari topik atau langkah..."
+              className="w-full pl-9 pr-9 py-2.5 min-h-[44px] text-sm text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-ink-subtle hover:text-ink"
+                aria-label="Hapus pencarian panduan"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       </section>
 

@@ -2,6 +2,53 @@ import { ChangelogEntry } from '../types/finance';
 
 export const BUILTIN_CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'v3.14.0',
+    version: 'v3.14.0',
+    date: '2026-12-22',
+    title: 'Tur Pengenalan Interaktif, Filter Kategori Multi-Select & Cepat, serta Animasi Baris Buku Kas',
+    category: 'peningkatan',
+    summary:
+      'Mempermudah pengguna baru mengenal aplikasi lewat tur sorotan (spotlight) interaktif, mempercepat penyaringan transaksi di Buku Kas dengan multi-select kategori dan tombol filter cepat satu ketukan, serta menghadirkan animasi halus saat baris transaksi ditambahkan atau dihapus.',
+    items: [
+      'Tur Pengenalan Aplikasi Interaktif (7 Langkah): Panduan sorotan visual yang otomatis menyesuaikan tampilan desktop maupun ponsel, mendukung navigasi keyboard (←/→/Enter/Esc), dapat dimulai dari ajakan ringan di Ringkasan, tombol "Mulai Tur Interaktif" di Panduan Pakai, maupun pencarian cepat Ctrl+K.',
+      'Filter Kategori Multi-Select di Buku Kas: Dropdown baru dengan kotak centang yang dikelompokkan (Pengeluaran & Pemasukan), pencarian nama kategori, jumlah transaksi pada rentang aktif, tombol Pilih Semua / Batal Semua per kelompok, tombol hapus per kategori aktif, serta tampilan bottom sheet di ponsel.',
+      'Badge Filter Kategori Cepat 1-Ketukan: Deretan tombol kategori di bagian atas Buku Kas yang dapat digeser ke samping di ponsel, menampilkan penanda arah masuk/keluar, jumlah transaksi, serta langsung sinkron dengan filter multi-select.',
+      'Animasi Transisi Baris Buku Kas: Baris transaksi baru masuk halus dengan highlight lembut selama sekitar 1,5 detik, sedangkan baris yang dihapus memudar dan bergeser keluar sementara baris lainnya merapat mulus (otomatis menghormati mode kurangi gerakan / reduced motion).',
+    ],
+  },
+  {
+    id: 'v3.13.0',
+    version: 'v3.13.0',
+    date: '2026-12-22',
+    title: 'Papan Catatan Bersama (Shared Notes Board) di Ruang Keluarga',
+    category: 'fitur',
+    summary:
+      'Menambahkan papan catatan tempel kolaboratif di dalam menu Obrolan & Catatan agar anggota keluarga yang tergabung dalam satu ruang dapat menulis, mengelompokkan, membalas, menyalin, dan menyematkan catatan bersama secara real-time tanpa mengubah aturan database yang sudah berjalan.',
+    items: [
+      'Sub-tab Obrolan & Papan Catatan: Beralih cepat antara obrolan langsung dan papan tempel catatan dalam ruang keluarga yang sama, lengkap dengan jumlah pesan/catatan dan pemisahan otomatis agar obrolan tetap rapi.',
+      'Kartu Catatan Berwarna & Kategori: Buat catatan dengan judul opsional, isi hingga 800 karakter, 6 pilihan warna kartu lembut (ramah mode terang/gelap), serta 5 kategori (Penting, Belanja, Tagihan, Ide, Umum).',
+      'Balasan Real-Time di Bawah Catatan: Setiap anggota ruang dapat membalas catatan secara langsung dan seluruh balasan tersinkronisasi real-time lewat ruang Firestore yang sama.',
+      'Pencarian, Filter Kategori, Salin & Sematkan: Cari isi catatan atau balasan, saring per kategori, salin teks 1-klik, hapus catatan sendiri (atau pemilik ruang menghapus apa saja), serta sematkan (pin) catatan favorit secara lokal di perangkat.',
+      'Form Mobile Bottom Sheet & Pencarian Cepat: Di layar ponsel, form tulis catatan tampil sebagai bottom sheet dengan safe-area. Menu "Obrolan & Catatan" juga diperbarui kata kuncinya agar mudah ditemukan lewat Ctrl+K / menu Semua.',
+    ],
+  },
+  {
+    id: 'v3.12.0',
+    version: 'v3.12.0',
+    date: '2026-12-22',
+    title: 'Tampilan & Navigasi Rasa Aplikasi Mobile Native, Bottom Sheet & Banner Ringkas',
+    category: 'peningkatan',
+    summary:
+      'Merancang ulang pengalaman layar ponsel agar terasa seperti aplikasi mobile sungguhan tanpa mengubah tata letak desktop: navigasi bawah transparan dengan tombol Catat menonjol di tengah, header atas dengan tombol kembali otomatis di sub-menu, kartu saldo layar penuh di bawah banner yang tetap berada di atas, daftar transaksi berikon bulat, serta dukungan bottom sheet dan safe-area layar.',
+    items: [
+      'Navigasi Bawah Native & Tombol Catat FAB: Bar navigasi bawah berlapis kaca buram (frosted) dengan penanda tab aktif berbentuk pil halus, tombol tambah transaksi (+) menonjol di tengah zona ibu jari, lencana jumlah tagihan, serta jarak aman (safe-area) untuk ponsel berponi/home indicator.',
+      'Top App Bar Otomatis di Mobile: Header atas lebih ringkas (52px) dengan ikon aksi tanpa bingkai berlebih. Saat membuka sub-menu di luar Ringkasan, tombol kembali (←) dan judul halaman tampil otomatis di sisi kiri.',
+      'Banner Tetap di Atas & Lebih Proporsional: Banner slideshow tetap berada di posisi paling atas di mobile maupun desktop dengan tipografi, tinggi kartu, tombol Atur, dan kontrol slide yang dirapikan agar lebih ringkas di layar ponsel.',
+      'Kartu Saldo Layar Penuh & Rak Fitur Geser Horizontal: Kartu Total Saldo Dana kini membentang penuh di mobile tepat di bawah banner, diikuti kartu Pemasukan/Pengeluaran berdampingan, Arus Kas Bersih, grid layanan cepat, serta rak kartu kebiasaan keluarga (Streak Hemat, Wrapped, Menu Dapur) yang dapat digeser horizontal (snap scroll).',
+      'Daftar Transaksi & Bottom Sheet Mobile: Baris transaksi terbaru di mobile dilengkapi ikon bulat masuk/keluar yang mudah dipindai, sementara jendela Cari Cepat, Catat Transaksi, Notifikasi, dan Semua Layanan tampil sebagai bottom sheet dengan bilah geser (drag handle) dan bantalan safe-area.',
+    ],
+  },
+  {
     id: 'v3.11.0',
     version: 'v3.11.0',
     date: '2026-12-22',

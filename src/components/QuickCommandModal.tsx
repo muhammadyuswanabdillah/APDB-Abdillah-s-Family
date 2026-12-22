@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
+  Compass,
   Copy,
   Plus,
   Printer,
@@ -35,6 +36,7 @@ interface QuickCommandModalProps {
   onOpenMonthlyPdfReport: () => void;
   onEditTransaction: (tx: TransactionItem) => void;
   onDuplicateTransaction: (tx: TransactionItem) => void;
+  onStartTour?: () => void;
 }
 
 interface PaletteEntry {
@@ -44,7 +46,7 @@ interface PaletteEntry {
   subtitle: string;
   onSelect: () => void;
   tx?: TransactionItem;
-  iconType: 'action_expense' | 'action_income' | 'action_transfer' | 'action_wrapped' | 'action_pdf' | 'nav' | 'tx';
+  iconType: 'action_expense' | 'action_income' | 'action_transfer' | 'action_wrapped' | 'action_pdf' | 'action_tour' | 'nav' | 'tx';
   navIcon?: typeof Search;
 }
 
@@ -60,6 +62,7 @@ export function QuickCommandModal({
   onOpenMonthlyPdfReport,
   onEditTransaction,
   onDuplicateTransaction,
+  onStartTour,
 }: QuickCommandModalProps) {
   const shouldReduceMotion = Boolean(useReducedMotion());
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -137,6 +140,21 @@ export function QuickCommandModal({
           onOpenMonthlyPdfReport();
         },
       },
+      ...(onStartTour
+        ? [
+            {
+              key: 'act-tour',
+              section: 'Aksi Cepat' as const,
+              title: 'Mulai Tur Pengenalan Aplikasi',
+              subtitle: 'Panduan interaktif fitur utama langkah demi langkah',
+              iconType: 'action_tour' as const,
+              onSelect: () => {
+                onClose();
+                onStartTour();
+              },
+            },
+          ]
+        : []),
     ];
 
     const filteredActions = q
@@ -202,6 +220,7 @@ export function QuickCommandModal({
     onOpenNewTransaction,
     onOpenTransfer,
     onOpenWrapped,
+    onStartTour,
     query,
     transactions,
   ]);
@@ -249,7 +268,7 @@ export function QuickCommandModal({
           animate={{ opacity: 1 }}
           exit={shouldReduceMotion ? undefined : { opacity: 0 }}
           transition={{ duration: 0.16, ease: MOTION_EASE_OUT }}
-          className="fixed inset-0 z-[70] bg-slate-950/45 backdrop-blur-xs flex items-start justify-center px-3 pt-16 sm:pt-24"
+          className="fixed inset-0 z-[70] bg-slate-950/45 backdrop-blur-xs flex items-end sm:items-start justify-center px-0 sm:px-3 pt-0 sm:pt-24"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -258,14 +277,17 @@ export function QuickCommandModal({
           aria-label="Pencarian cepat dan pintasan aplikasi"
         >
           <motion.div
-            initial={shouldReduceMotion ? false : { opacity: 0, y: -10, scale: 0.985 }}
+            initial={shouldReduceMotion ? false : { opacity: 0, y: 32, scale: 0.99 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={shouldReduceMotion ? undefined : { opacity: 0, y: -6, scale: 0.985 }}
-            transition={{ duration: 0.18, ease: MOTION_EASE_OUT }}
-            className="w-full max-w-xl bg-surface border border-line rounded-2xl shadow-2xl overflow-hidden"
+            exit={shouldReduceMotion ? undefined : { opacity: 0, y: 24, scale: 0.99 }}
+            transition={{ duration: 0.2, ease: MOTION_EASE_OUT }}
+            className="w-full sm:max-w-xl bg-surface border-t sm:border border-line rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden pb-safe sm:pb-0 max-h-[88dvh] flex flex-col"
           >
+            <div className="pt-2.5 pb-1 sm:hidden flex justify-center shrink-0">
+              <span className="w-10 h-1 rounded-full bg-line" aria-hidden="true" />
+            </div>
             {/* Search Input */}
-            <div className="flex items-center gap-3 px-4 py-3.5 border-b border-line">
+            <div className="flex items-center gap-3 px-4 py-3 sm:py-3.5 border-b border-line shrink-0">
               <Search className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
               <input
                 ref={inputRef}
@@ -349,6 +371,9 @@ export function QuickCommandModal({
                                 )}
                                 {entry.iconType === 'action_pdf' && (
                                   <Printer className="w-4 h-4 text-brand" />
+                                )}
+                                {entry.iconType === 'action_tour' && (
+                                  <Compass className="w-4 h-4 text-brand" />
                                 )}
                                 {entry.iconType === 'nav' && NavIcon && (
                                   <NavIcon className="w-4 h-4 text-brand" />

@@ -24,6 +24,7 @@ import {
 import { TransactionItem, TransactionType } from '../types/finance';
 import { AnimatedRupiah } from './AnimatedRupiah';
 import { OverviewStatCardShell, OverviewStatTile } from './OverviewStatMotion';
+import { MonthChartTransition, MonthLabelTransition } from './MonthChartTransition';
 
 type SeriesFilter = 'all' | 'in_out' | 'net';
 
@@ -46,6 +47,7 @@ interface DailyTooltipItem {
 
 interface DailyCumulativeCashflowChartProps {
   monthKey: string;
+  monthDirection?: number;
   monthTransactions: TransactionItem[];
   isCompact?: boolean;
   onOpenNewTransaction?: (type?: TransactionType) => void;
@@ -156,6 +158,7 @@ function DailyCashflowTooltip({
 
 export function DailyCumulativeCashflowChart({
   monthKey,
+  monthDirection = 1,
   monthTransactions,
   isCompact = false,
   onOpenNewTransaction,
@@ -288,13 +291,21 @@ export function DailyCumulativeCashflowChart({
           <div className="flex items-center gap-2 min-w-0">
             <Activity className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
             <h2 className="text-base font-semibold text-ink truncate">
-              Tren Arus Kas Harian Kumulatif · {formatMonthLabel(monthKey)}
+              Tren Arus Kas Harian Kumulatif ·{' '}
+              <MonthLabelTransition transitionKey={monthKey} direction={monthDirection}>
+                {formatMonthLabel(monthKey)}
+              </MonthLabelTransition>
             </h2>
           </div>
-          <p className="text-xs text-ink-subtle">
+          <MonthLabelTransition
+            transitionKey={`sub-${monthKey}`}
+            direction={monthDirection}
+            as="p"
+            className="text-xs text-ink-subtle"
+          >
             Akumulasi pemasukan, pengeluaran, dan kas bersih dari tanggal 1 hingga {daysInMonth}{' '}
             {formatMonthLabel(monthKey)}
-          </p>
+          </MonthLabelTransition>
         </div>
 
         <div
@@ -321,6 +332,11 @@ export function DailyCumulativeCashflowChart({
         </div>
       </div>
 
+      <MonthChartTransition
+        transitionKey={monthKey}
+        direction={monthDirection}
+        className="space-y-5"
+      >
       {monthTransactions.length === 0 ? (
         <div className="py-10 text-center space-y-3">
           <p className="text-sm text-ink-subtle">
@@ -553,6 +569,7 @@ export function DailyCumulativeCashflowChart({
           </div>
         </>
       )}
+      </MonthChartTransition>
     </OverviewStatCardShell>
   );
 }

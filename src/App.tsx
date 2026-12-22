@@ -38,6 +38,7 @@ import {
   Radio,
   Repeat,
   Scale,
+  Search,
   ShieldCheck,
   ShoppingBag,
   SkipBack,
@@ -311,6 +312,7 @@ import { ImportModal } from './components/ImportModal';
 import { FundingSourceModal } from './components/FundingSourceModal';
 import { ReminderModal } from './components/ReminderModal';
 import { NotificationsModal } from './components/NotificationsModal';
+import { QuickCommandModal } from './components/QuickCommandModal';
 import { ConfirmModal } from './components/ConfirmModal';
 import { AppearanceModal, AppearanceSectionTab } from './components/AppearanceModal';
 import { PinLockScreen, PinSettingsModal } from './components/PinLockModal';
@@ -622,6 +624,7 @@ function FinanceWorkspace() {
   const [autoPostNotice, setAutoPostNotice] = useState<{ count: number; titles: string[] } | null>(null);
   const autoPostedSessionRef = useRef<Set<string>>(new Set());
   const [wrappedModalOpen, setWrappedModalOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [waAutoNotice, setWaAutoNotice] = useState<string | null>(null);
   const waAutoDispatchBusyRef = useRef(false);
   const [goldPricePerGram, setGoldPricePerGram] = useState<number>(1_550_000);
@@ -716,6 +719,18 @@ function FinanceWorkspace() {
       document.removeEventListener('keydown', handleEscape);
     };
   }, [desktopMoreOpen]);
+
+  useEffect(() => {
+    const handleCommandShortcut = (event: KeyboardEvent) => {
+      if (isAppLocked) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleCommandShortcut);
+    return () => window.removeEventListener('keydown', handleCommandShortcut);
+  }, [isAppLocked]);
 
   // Clean up audio engines on unmount
   useEffect(() => {
@@ -902,13 +917,20 @@ function FinanceWorkspace() {
   useEffect(() => {
     if (!uid) return;
     let cancelled = false;
-    const detachAutoSync = attachLocalModulesAutoCloudSync(uid);
-
-    void syncAllLocalModulesWithCloud(uid).then((result) => {
-      if (cancelled || result.pulledCount === 0) return;
+    const applyPulledModules = () => {
+      if (cancelled) return;
       setRecurringRules(getSavedRecurringRules(uid));
       setCustomCategoriesConfig(getSavedCustomCategoriesConfig(uid));
       setClosedMonths(getSavedClosedMonths(uid));
+    };
+
+    const detachAutoSync = attachLocalModulesAutoCloudSync(uid, (result) => {
+      if (result.pulledCount > 0) applyPulledModules();
+    });
+
+    void syncAllLocalModulesWithCloud(uid).then((result) => {
+      if (cancelled || result.pulledCount === 0) return;
+      applyPulledModules();
     });
 
     return () => {
@@ -3786,6 +3808,20 @@ function FinanceWorkspace() {
 
               <button
                 type="button"
+                onClick={() => setCommandPaletteOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] xl:px-3 text-xs font-medium text-ink-muted bg-surface border border-line hover:text-ink hover:bg-surface-hover rounded-lg transition-colors shrink-0"
+                aria-label="Cari cepat menu dan transaksi (Ctrl+K)"
+                title="Cari Cepat (Ctrl+K)"
+              >
+                <Search className="w-4 h-4 shrink-0" />
+                <span className="hidden xl:inline">Cari</span>
+                <span className="hidden xl:inline font-mono text-[10px] text-ink-subtle border border-line-subtle rounded px-1">
+                  Ctrl+K
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleTogglePrivacyMask}
                 className={`inline-flex items-center justify-center min-h-[40px] min-w-[40px] border rounded-lg transition-colors shrink-0 ${
                   privacyMasked
@@ -4256,6 +4292,7 @@ function FinanceWorkspace() {
                   onOpenNewSource={openNewSource}
                   onOpenTransfer={() => setTransferModalOpen(true)}
                   onEditTransaction={openEditTransaction}
+                  onDuplicateTransaction={handleDuplicateTransaction}
                   onDeleteTransaction={setDeletingTx}
                   onNavigateLedgerCategory={(cat) => {
                     setLedgerCategoryFilter(cat);
@@ -4945,6 +4982,20 @@ function FinanceWorkspace() {
         onSaveBranding={setBranding}
         onSaveBannerSettings={setBannerSettings}
         onClose={() => setAppearanceModalOpen(false)}
+      />
+
+      <QuickCommandModal
+        open={commandPaletteOpen}
+        navItems={visibleNavItems}
+        transactions={transactions}
+        onClose={() => setCommandPaletteOpen(false)}
+        onNavigateTab={navigateToTab}
+        onOpenNewTransaction={openNewTransaction}
+        onOpenTransfer={() => setTransferModalOpen(true)}
+        onOpenWrapped={() => setWrappedModalOpen(true)}
+        onOpenMonthlyPdfReport={openMonthlyPdfReport}
+        onEditTransaction={openEditTransaction}
+        onDuplicateTransaction={handleDuplicateTransaction}
       />
 
       <TransactionModal

@@ -2,6 +2,37 @@ import { ChangelogEntry } from '../types/finance';
 
 export const BUILTIN_CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'v3.11.0',
+    version: 'v3.11.0',
+    date: '2026-12-22',
+    title: 'Command Palette (Ctrl+K), Duplikat 1-Klik, Transisi Grafik Pindah Bulan & Sinkronisasi Cloud Lebih Tangguh',
+    category: 'fitur',
+    summary:
+      'Meningkatkan kecepatan navigasi dan keandalan data harian melalui pencarian global/Command Palette (Ctrl+K / ⌘K), fitur catat ulang transaksi 1-klik, animasi transisi arah saat berpindah bulan pada grafik ringkasan, penguatan sinkronisasi lintas perangkat untuk 14 modul lokal, optimasi performa halaman Ringkasan, serta perluasan unit test logika keuangan.',
+    items: [
+      'Pencarian Cepat & Command Palette (Ctrl+K / ⌘K): Akses lewat pintasan keyboard atau tombol "Cari" di header untuk lompat cepat ke menu mana pun, menjalankan aksi cepat (Catat Pengeluaran/Pemasukan, Transfer, Wrapped, Laporan PDF), mencari transaksi lintas bulan, serta dukungan navigasi penuh dengan keyboard (↑↓, Enter, Esc).',
+      'Catat Ulang (Duplikat) Transaksi 1-Klik: Tombol salin cepat pada daftar transaksi terbaru di Ringkasan maupun hasil pencarian Command Palette untuk langsung membuka formulir transaksi baru dengan isian nominal, kategori, dan keterangan yang sama.',
+      'Animasi Transisi Grafik Pindah Bulan: Transisi arah yang halus (mendukung preferensi reduced motion) saat berpindah bulan pada 6 grafik Ringkasan, perbandingan kategori, rincian pemasukan, dan kategori teratas.',
+      'Sinkronisasi Cloud Lintas Perangkat Lebih Tangguh: Memperkuat sinkronisasi 14 modul lokal ke Firestore dengan deteksi perubahan lokal (hash), perlindungan data lokal lama tanpa stempel waktu, cadangan otomatis saat terjadi konflik, antrean kirim ulang ketika offline, serta auto-sync saat koneksi kembali online atau tab dibuka kembali.',
+      'Optimasi Performa Ringkasan & Perluasan Unit Test: Memakai memoization (useMemo) untuk perhitungan grafik, saldo, pengingat, dan skor kesehatan di Ringkasan, serta menambah pengujian otomatis edge-case (pembulatan split bill per-item, batas diskon negatif, pelunasan utang kosong/lump-sum, dan rollover anggaran). Total 9/9 pengujian lulus.',
+    ],
+  },
+  {
+    id: 'v3.10.1',
+    version: 'v3.10.1',
+    date: '2026-12-22',
+    title: 'Pembaruan Panduan Lengkap, Migrasi npm & Panduan Otorisasi Domain Login Google',
+    category: 'peningkatan',
+    summary:
+      'Melengkapi Panduan Pengguna dengan 8 topik baru untuk fitur v3.4.0–v3.10.x (WA Web 2-Arah, Streak Hemat & Wrapped, Menu & Dapur, Arsip Dokumen, Analitik Merchant & Kendaraan, Misi Anak & Split Bill Per-Item, Simulator What-If & Radar Anomali, serta solusi error login Google), sekaligus merapikan konfigurasi migrasi Node.js/npm.',
+    items: [
+      'Panduan Pengguna Diperluas (55 Topik): Menambahkan bagian panduan khusus untuk WhatsApp Web 2-Arah & QR otomatis, Streak Hemat & Keuangan Wrapped, Menu Makan 7 Hari & Asisten Sisa Bahan, Brankas Arsip Dokumen, Analitik Merchant & Log Kendaraan, Misi Uang Saku Anak, Split Bill Per-Item, serta Simulator Ketahanan Kas "What-If" & Radar Anomali.',
+      'Panduan Solusi Login Google (`auth/unauthorized-domain`): Menjelaskan penyebab dan langkah perbaikan saat domain preview baru hasil impor GitHub belum terdaftar di Authorized domains Firebase Authentication.',
+      'Normalisasi Lingkungan npm & Node.js: Membersihkan lockfile non-npm (`bun.lock`), memverifikasi build Vite & pemeriksaan TypeScript tanpa error, serta memastikan endpoint server berjalan sehat di port 3000.',
+      'Dokumentasi Variabel Lingkungan (`.env.example`): Menambahkan `GEMINI_API_KEY=` agar kebutuhan konfigurasi layanan AI sisi server tercatat lengkap bersama `GITHUB_TOKEN`, `TELEGRAM_BOT_TOKEN`, dan kredensial WhatsApp Cloud.',
+    ],
+  },
+  {
     id: 'v3.10.0',
     version: 'v3.10.0',
     date: '2026-12-22',

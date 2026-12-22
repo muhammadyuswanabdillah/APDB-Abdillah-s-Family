@@ -160,3 +160,63 @@ export const mainPageReducedMotionVariants = {
   exit: { opacity: 0, transition: { duration: 0.08 } },
 };
 
+export const monthChartTransitionVariants = {
+  enter: (direction = 1) => ({
+    opacity: 0,
+    x: direction * 16,
+    scale: 0.994,
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+    scale: 1,
+    transition: {
+      duration: 0.26,
+      ease: MOTION_EASE_OUT,
+    },
+  },
+  exit: (direction = 1) => ({
+    opacity: 0,
+    x: direction * -12,
+    scale: 0.996,
+    transition: {
+      duration: 0.16,
+      ease: [0.4, 0, 1, 1] as const,
+    },
+  }),
+};
+
+export const monthChartReducedMotionVariants = {
+  enter: { opacity: 0 },
+  center: { opacity: 1, transition: { duration: 0.12 } },
+  exit: { opacity: 0, transition: { duration: 0.08 } },
+};
+
+export const monthLabelTransitionVariants = {
+  enter: (direction = 1) => ({
+    opacity: 0,
+    x: direction * 8,
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+    transition: {
+      duration: 0.2,
+      ease: MOTION_EASE_OUT,
+    },
+  },
+  exit: (direction = 1) => ({
+    opacity: 0,
+    x: direction * -6,
+    transition: {
+      duration: 0.12,
+      ease: [0.4, 0, 1, 1] as const,
+    },
+  }),
+};
+
+export const monthLabelReducedMotionVariants = {
+  enter: { opacity: 0 },
+  center: { opacity: 1, transition: { duration: 0.1 } },
+  exit: { opacity: 0, transition: { duration: 0.06 } },
+};

@@ -18,6 +18,7 @@ import { EXPENSE_CATEGORY_COLORS, formatRupiah } from '../lib/constants';
 import { SUBTLE_HOVER_SPRING } from '../lib/motionPresets';
 import { AnimatedRupiah } from './AnimatedRupiah';
 import { AnimatedPercent, formatPercentId } from './DonutPrimitives';
+import { MonthChartTransition } from './MonthChartTransition';
 
 export interface CategorySlice {
   category: string;
@@ -30,7 +31,9 @@ export interface CategorySlice {
 interface ExpenseDonutChartProps {
   items: CategorySlice[];
   totalExpense: number;
+  monthKey?: string;
   monthLabel?: string;
+  monthDirection?: number;
   categoryColorMap?: Record<string, string>;
   onSelectCategory: (category: string) => void;
 }
@@ -195,7 +198,9 @@ function CategoryPieTooltip({
 export function ExpenseDonutChart({
   items,
   totalExpense,
+  monthKey,
   monthLabel,
+  monthDirection = 1,
   categoryColorMap,
   onSelectCategory,
 }: ExpenseDonutChartProps) {
@@ -386,6 +391,11 @@ export function ExpenseDonutChart({
         )}
       </div>
 
+      <MonthChartTransition
+        transitionKey={monthKey ?? monthLabel ?? 'curr'}
+        direction={monthDirection}
+        className="space-y-4"
+      >
       {chartSegments.length === 0 ? (
         <div className="flex flex-col sm:flex-row items-center gap-5 py-3">
           <div className="relative w-[196px] h-[196px] shrink-0 flex items-center justify-center">
@@ -782,6 +792,7 @@ export function ExpenseDonutChart({
           )}
         </div>
       )}
+      </MonthChartTransition>
     </div>
   );
 }

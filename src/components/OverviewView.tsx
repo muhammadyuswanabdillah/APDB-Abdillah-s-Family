@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   Activity,
@@ -8,6 +9,7 @@ import {
   ArrowUpRight,
   BellRing,
   CalendarDays,
+  Copy,
   Download,
   FileSpreadsheet,
   Flame,
@@ -72,6 +74,11 @@ import { DailyCashflowBarChart } from './DailyCashflowBarChart';
 import { DailyCumulativeCashflowChart } from './DailyCumulativeCashflowChart';
 import { AnimatedPercent } from './DonutPrimitives';
 import { ExpenseDonutChart } from './ExpenseDonutChart';
+import {
+  MonthChartTransition,
+  MonthLabelTransition,
+  useMonthTransitionDirection,
+} from './MonthChartTransition';
 import { MarketplaceQuickGrid } from './MarketplaceMenu';
 import { MonthlyExpenseAnalysis } from './MonthlyExpenseAnalysis';
 import { QuickAiEntryBar } from './QuickAiEntryBar';
@@ -109,6 +116,7 @@ interface OverviewViewProps {
   onOpenNewSource: () => void;
   onOpenTransfer?: () => void;
   onEditTransaction: (tx: TransactionItem) => void;
+  onDuplicateTransaction?: (tx: TransactionItem) => void;
   onDeleteTransaction: (tx: TransactionItem) => void;
   onNavigateLedgerCategory: (category: string) => void;
   onNavigateTab: (tab: ActiveTab) => void;
@@ -155,6 +163,7 @@ export function OverviewView({
   onOpenNewSource,
   onOpenTransfer,
   onEditTransaction,
+  onDuplicateTransaction,
   onDeleteTransaction,
   onNavigateLedgerCategory,
   onNavigateTab,
@@ -168,120 +177,212 @@ export function OverviewView({
   onApplyBudgetSuggestion,
 }: OverviewViewProps) {
   const shouldReduceMotion = Boolean(useReducedMotion());
-  const monthIncomeTx = monthTransactions.filter((t) => t.type === 'income');
-  const monthExpenseTx = monthTransactions.filter((t) => t.type === 'expense');
+  const monthDirection = useMonthTransitionDirection(monthKey);
+  const prevMonthKey = useMemo(() => shiftMonthKey(monthKey, -1), [monthKey]);
 
-  const monthIncomeTotal = monthIncomeTx.reduce((sum, t) => sum + t.amount, 0);
-  const monthExpenseTotal = monthExpenseTx.reduce((sum, t) => sum + t.amount, 0);
-  const monthNetCashflow = monthIncomeTotal - monthExpenseTotal;
+  const {
+    monthIncomeTx,
+    monthExpenseTx,
+    monthIncomeTotal,
+    monthExpenseTotal,
+    monthNetCashflow,
+    allExpenseCategoryKeys,
+    categoryTotals,
+    sortedForChart,
+    prevMonthExpenseTx,
+    topComparisonRows,
+    maxComparisonScale,
+    overallMomExpenseDiff,
+    overallMomExpensePct,
+    incomeBreakdown,
+    sourceSummaries,
+    totalBalance,
+    recentTransactions,
+  } = useMemo(() => {
+    const incomeTx = monthTransactions.filter((t) => t.type === 'income');
+    const expenseTx = monthTransactions.filter((t) => t.type === 'expense');
 
-  const budgetMap = new Map<string, number>();
-  budgets.forEach((b) => budgetMap.set(b.category, b.monthlyLimit));
+    const incomeTotal = incomeTx.reduce((sum, t) => sum + t.amount, 0);
+    const expenseTotal = expenseTx.reduce((sum, t) => sum + t.amount, 0);
+    const netCashflow = incomeTotal - expenseTotal;
 
-  const baseExpenseCategories =
-    expenseCategories && expenseCategories.length > 0
-      ? expenseCategories
-      : [...EXPENSE_CATEGORIES];
+    const budgetMap = new Map<string, number>();
+    budgets.forEach((b) => budgetMap.set(b.category, b.monthlyLimit));
 
-  const allExpenseCategoryKeys = Array.from(
-    new Set<string>([
-      ...baseExpenseCategories,
-      ...monthExpenseTx.map((t) => t.category),
-      ...budgets.map((b) => b.category),
-    ]),
+    const baseExpenseCategories =
+      expenseCategories && expenseCategories.length > 0
+        ? expenseCategories
+        : [...EXPENSE_CATEGORIES];
+
+    const categoryKeys = Array.from(
+      new Set<string>([
+        ...baseExpenseCategories,
+        ...expenseTx.map((t) => t.category),
+        ...budgets.map((b) => b.category),
+      ]),
+    );
+
+    const totals = categoryKeys.map((category) => {
+      const matching = expenseTx.filter((t) => t.category === category);
+      const spent = matching.reduce((sum, t) => sum + t.amount, 0);
+      const count = matching.length;
+      const share = expenseTotal > 0 ? (spent / expenseTotal) * 100 : 0;
+      const limit = budgetMap.get(category) ?? 0;
+      return { category, spent, count, share, limit };
+    });
+
+    const sortedChart = [...totals].sort((a, b) => b.spent - a.spent);
+
+    const prevExpenseTx = transactions.filter(
+      (t) => t.type === 'expense' && t.transactionDate.startsWith(prevMonthKey),
+    );
+    const prevExpenseTotal = prevExpenseTx.reduce((sum, t) => sum + t.amount, 0);
+
+    const currCatTotalsMap = new Map<string, { spent: number; count: number }>();
+    expenseTx.forEach((tx) => {
+      const entry = currCatTotalsMap.get(tx.category) ?? { spent: 0, count: 0 };
+      entry.spent += tx.amount;
+      entry.count += 1;
+      currCatTotalsMap.set(tx.category, entry);
+    });
+
+    const prevCatTotalsMap = new Map<string, number>();
+    prevExpenseTx.forEach((tx) => {
+      prevCatTotalsMap.set(tx.category, (prevCatTotalsMap.get(tx.category) ?? 0) + tx.amount);
+    });
+
+    const comparisonCategoryKeys = Array.from(
+      new Set<string>([...currCatTotalsMap.keys(), ...prevCatTotalsMap.keys()]),
+    );
+
+    const comparisonRows = comparisonCategoryKeys
+      .map((category) => {
+        const curr = currCatTotalsMap.get(category) ?? { spent: 0, count: 0 };
+        const prevSpent = prevCatTotalsMap.get(category) ?? 0;
+        const diff = curr.spent - prevSpent;
+        const changePct = prevSpent > 0 ? (diff / prevSpent) * 100 : null;
+        return {
+          category,
+          currSpent: curr.spent,
+          currCount: curr.count,
+          prevSpent,
+          diff,
+          changePct,
+          color:
+            categoryColorMap?.[category] || EXPENSE_CATEGORY_COLORS[category] || '#0F766E',
+        };
+      })
+      .filter((row) => row.currSpent > 0 || row.prevSpent > 0)
+      .sort((a, b) => {
+        if (b.currSpent !== a.currSpent) return b.currSpent - a.currSpent;
+        return b.prevSpent - a.prevSpent;
+      })
+      .slice(0, 5);
+
+    const maxScale = Math.max(
+      ...comparisonRows.flatMap((r) => [r.currSpent, r.prevSpent]),
+      1,
+    );
+    const momDiff = expenseTotal - prevExpenseTotal;
+    const momPct = prevExpenseTotal > 0 ? (momDiff / prevExpenseTotal) * 100 : null;
+
+    const incomeCategoryMap = new Map<string, number>();
+    incomeTx.forEach((t) => {
+      incomeCategoryMap.set(t.category, (incomeCategoryMap.get(t.category) ?? 0) + t.amount);
+    });
+    const incBreakdown = Array.from(incomeCategoryMap.entries()).sort((a, b) => b[1] - a[1]);
+
+    const sourcesWithBalance = fundingSources.map((src) => ({
+      ...src,
+      currentBalance: computeFundingSourceStats(src, transactions, transfers).currentBalance,
+    }));
+
+    const unlinkedIncome = transactions
+      .filter((t) => !t.fundingSourceId && t.type === 'income')
+      .reduce((s, t) => s + t.amount, 0);
+    const unlinkedExpense = transactions
+      .filter((t) => !t.fundingSourceId && t.type === 'expense')
+      .reduce((s, t) => s + t.amount, 0);
+    const netTotalBalance =
+      sourcesWithBalance.reduce((sum, s) => sum + s.currentBalance, 0) +
+      unlinkedIncome -
+      unlinkedExpense;
+
+    const recent = [...monthTransactions]
+      .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate))
+      .slice(0, layout === 'compact' ? 8 : 6);
+
+    return {
+      monthIncomeTx: incomeTx,
+      monthExpenseTx: expenseTx,
+      monthIncomeTotal: incomeTotal,
+      monthExpenseTotal: expenseTotal,
+      monthNetCashflow: netCashflow,
+      allExpenseCategoryKeys: categoryKeys,
+      categoryTotals: totals,
+      sortedForChart: sortedChart,
+      prevMonthExpenseTx: prevExpenseTx,
+      topComparisonRows: comparisonRows,
+      maxComparisonScale: maxScale,
+      overallMomExpenseDiff: momDiff,
+      overallMomExpensePct: momPct,
+      incomeBreakdown: incBreakdown,
+      sourceSummaries: sourcesWithBalance,
+      totalBalance: netTotalBalance,
+      recentTransactions: recent,
+    };
+  }, [
+    budgets,
+    categoryColorMap,
+    expenseCategories,
+    fundingSources,
+    layout,
+    monthTransactions,
+    prevMonthKey,
+    transactions,
+    transfers,
+  ]);
+
+  const evaluatedAlerts = useMemo(
+    () =>
+      reminders
+        .map((r) => evaluateReminderForToday(r))
+        .filter((e) => e.state === 'overdue' || e.state === 'due_today' || e.state === 'upcoming')
+        .sort((a, b) => {
+          const rank: Record<string, number> = { overdue: 0, due_today: 1, upcoming: 2 };
+          const diff = (rank[a.state] ?? 3) - (rank[b.state] ?? 3);
+          return diff !== 0 ? diff : a.daysUntilDue - b.daysUntilDue;
+        }),
+    [reminders],
   );
 
-  const categoryTotals = allExpenseCategoryKeys.map((category) => {
-    const matching = monthExpenseTx.filter((t) => t.category === category);
-    const spent = matching.reduce((sum, t) => sum + t.amount, 0);
-    const count = matching.length;
-    const share = monthExpenseTotal > 0 ? (spent / monthExpenseTotal) * 100 : 0;
-    const limit = budgetMap.get(category) ?? 0;
-    return { category, spent, count, share, limit };
-  });
-
-  const sortedForChart = [...categoryTotals].sort((a, b) => b.spent - a.spent);
-
-  const prevMonthKey = shiftMonthKey(monthKey, -1);
-  const prevMonthExpenseTx = transactions.filter(
-    (t) => t.type === 'expense' && t.transactionDate.startsWith(prevMonthKey),
+  const healthSummary = useMemo(
+    () =>
+      calculateFinancialHealth({
+        monthKey,
+        transactions,
+        monthTransactions,
+        fundingSources,
+        transfers,
+        budgets,
+        reminders,
+        goals,
+        debts,
+        sinkingFunds,
+      }),
+    [
+      budgets,
+      debts,
+      fundingSources,
+      goals,
+      monthKey,
+      monthTransactions,
+      reminders,
+      sinkingFunds,
+      transactions,
+      transfers,
+    ],
   );
-  const prevMonthExpenseTotal = prevMonthExpenseTx.reduce((sum, t) => sum + t.amount, 0);
-
-  const currCatTotalsMap = new Map<string, { spent: number; count: number }>();
-  monthExpenseTx.forEach((tx) => {
-    const entry = currCatTotalsMap.get(tx.category) ?? { spent: 0, count: 0 };
-    entry.spent += tx.amount;
-    entry.count += 1;
-    currCatTotalsMap.set(tx.category, entry);
-  });
-
-  const prevCatTotalsMap = new Map<string, number>();
-  prevMonthExpenseTx.forEach((tx) => {
-    prevCatTotalsMap.set(tx.category, (prevCatTotalsMap.get(tx.category) ?? 0) + tx.amount);
-  });
-
-  const comparisonCategoryKeys = Array.from(
-    new Set<string>([...currCatTotalsMap.keys(), ...prevCatTotalsMap.keys()]),
-  );
-
-  const topComparisonRows = comparisonCategoryKeys
-    .map((category) => {
-      const curr = currCatTotalsMap.get(category) ?? { spent: 0, count: 0 };
-      const prevSpent = prevCatTotalsMap.get(category) ?? 0;
-      const diff = curr.spent - prevSpent;
-      const changePct = prevSpent > 0 ? (diff / prevSpent) * 100 : null;
-      return {
-        category,
-        currSpent: curr.spent,
-        currCount: curr.count,
-        prevSpent,
-        diff,
-        changePct,
-        color:
-          categoryColorMap?.[category] || EXPENSE_CATEGORY_COLORS[category] || '#0F766E',
-      };
-    })
-    .filter((row) => row.currSpent > 0 || row.prevSpent > 0)
-    .sort((a, b) => {
-      if (b.currSpent !== a.currSpent) return b.currSpent - a.currSpent;
-      return b.prevSpent - a.prevSpent;
-    })
-    .slice(0, 5);
-
-  const maxComparisonScale = Math.max(
-    ...topComparisonRows.flatMap((r) => [r.currSpent, r.prevSpent]),
-    1,
-  );
-  const overallMomExpenseDiff = monthExpenseTotal - prevMonthExpenseTotal;
-  const overallMomExpensePct =
-    prevMonthExpenseTotal > 0 ? (overallMomExpenseDiff / prevMonthExpenseTotal) * 100 : null;
-
-  const incomeCategoryMap = new Map<string, number>();
-  monthIncomeTx.forEach((t) => {
-    incomeCategoryMap.set(t.category, (incomeCategoryMap.get(t.category) ?? 0) + t.amount);
-  });
-  const incomeBreakdown = Array.from(incomeCategoryMap.entries()).sort((a, b) => b[1] - a[1]);
-
-  const sourceSummaries = fundingSources.map((src) => ({
-    ...src,
-    currentBalance: computeFundingSourceStats(src, transactions, transfers).currentBalance,
-  }));
-
-  const unlinkedIncome = transactions
-    .filter((t) => !t.fundingSourceId && t.type === 'income')
-    .reduce((s, t) => s + t.amount, 0);
-  const unlinkedExpense = transactions
-    .filter((t) => !t.fundingSourceId && t.type === 'expense')
-    .reduce((s, t) => s + t.amount, 0);
-  const totalBalance =
-    sourceSummaries.reduce((sum, s) => sum + s.currentBalance, 0) +
-    unlinkedIncome -
-    unlinkedExpense;
-
-  const recentTransactions = [...monthTransactions]
-    .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate))
-    .slice(0, layout === 'compact' ? 8 : 6);
 
   const isCompact = layout === 'compact';
   const cardPadding = isCompact ? 'p-4 sm:p-5' : 'p-5 sm:p-6';
@@ -304,15 +405,6 @@ export function OverviewView({
       </div>
     );
   }
-
-  const evaluatedAlerts = reminders
-    .map((r) => evaluateReminderForToday(r))
-    .filter((e) => e.state === 'overdue' || e.state === 'due_today' || e.state === 'upcoming')
-    .sort((a, b) => {
-      const rank: Record<string, number> = { overdue: 0, due_today: 1, upcoming: 2 };
-      const diff = (rank[a.state] ?? 3) - (rank[b.state] ?? 3);
-      return diff !== 0 ? diff : a.daysUntilDue - b.daysUntilDue;
-    });
 
   const urgentAlertCount = evaluatedAlerts.filter(
     (e) => e.state === 'overdue' || e.state === 'due_today',
@@ -341,19 +433,6 @@ export function OverviewView({
   const dailySafeSpend =
     projectedMonthEndNet > 0 ? Math.floor(projectedMonthEndNet / daysRemaining) : 0;
   const avgDailyExpense = Math.round(monthExpenseTotal / daysElapsed);
-
-  const healthSummary = calculateFinancialHealth({
-    monthKey,
-    transactions,
-    monthTransactions,
-    fundingSources,
-    transfers,
-    budgets,
-    reminders,
-    goals,
-    debts,
-    sinkingFunds,
-  });
 
   const recentTransactionsBlock = (
     <motion.section
@@ -484,6 +563,17 @@ export function OverviewView({
                     {formatShortDate(tx.transactionDate)} · {tx.memberName}
                   </span>
                   <div className="flex items-center gap-1">
+                    {onDuplicateTransaction && (
+                      <button
+                        type="button"
+                        onClick={() => onDuplicateTransaction(tx)}
+                        className="min-h-[44px] min-w-[44px] flex items-center justify-center text-ink-subtle hover:text-brand rounded-lg transition-colors"
+                        aria-label={`Catat ulang ${tx.description}`}
+                        title="Catat ulang transaksi serupa"
+                      >
+                        <Copy className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onEditTransaction(tx)}
@@ -590,6 +680,17 @@ export function OverviewView({
                     </td>
                     <td className={`${isCompact ? 'py-2 px-4' : 'py-3 px-6'} text-right whitespace-nowrap`}>
                       <div className="inline-flex items-center gap-1">
+                        {onDuplicateTransaction && (
+                          <button
+                            type="button"
+                            onClick={() => onDuplicateTransaction(tx)}
+                            className="p-2 text-ink-subtle hover:text-brand rounded-md transition-colors"
+                            aria-label={`Catat ulang ${tx.description}`}
+                            title="Catat ulang transaksi serupa"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onEditTransaction(tx)}
@@ -636,9 +737,14 @@ export function OverviewView({
             <h2 className="text-base font-semibold text-ink">
               Persentase Pengeluaran per Kategori
             </h2>
-            <p className="text-xs text-ink-subtle mt-0.5">
+            <MonthLabelTransition
+              transitionKey={monthKey}
+              direction={monthDirection}
+              as="p"
+              className="text-xs text-ink-subtle mt-0.5"
+            >
               {formatMonthLabel(monthKey)} · Klik irisan diagram pie atau pos untuk rincian &amp; filter
-            </p>
+            </MonthLabelTransition>
           </div>
           <button
             type="button"
@@ -652,16 +758,16 @@ export function OverviewView({
         <ExpenseDonutChart
           items={sortedForChart}
           totalExpense={monthExpenseTotal}
+          monthKey={monthKey}
           monthLabel={formatMonthLabel(monthKey)}
+          monthDirection={monthDirection}
           categoryColorMap={categoryColorMap}
           onSelectCategory={onNavigateLedgerCategory}
         />
 
-        <motion.div
-          variants={shouldReduceMotion ? undefined : staggerListVariants}
-          initial={shouldReduceMotion ? false : 'hidden'}
-          whileInView="visible"
-          viewport={{ once: true, amount: 0.05 }}
+        <MonthChartTransition
+          transitionKey={monthKey}
+          direction={monthDirection}
           className="divide-y divide-line-subtle border-t border-line-subtle pt-2"
         >
           {categoryTotals.map((item, idx) => {
@@ -678,7 +784,6 @@ export function OverviewView({
               <motion.button
                 key={item.category}
                 type="button"
-                variants={shouldReduceMotion ? undefined : staggerItemVariants}
                 whileHover={
                   shouldReduceMotion ? undefined : { x: 3, transition: SUBTLE_HOVER_SPRING }
                 }
@@ -736,7 +841,7 @@ export function OverviewView({
               </motion.button>
             );
           })}
-        </motion.div>
+        </MonthChartTransition>
       </OverviewStatCardShell>
 
       {/* Sumber Dana & Pemasukan */}
@@ -829,7 +934,14 @@ export function OverviewView({
           <div className="flex items-center justify-between gap-4 border-b border-line-subtle pb-4">
             <div>
               <h2 className="text-base font-semibold text-ink">Rincian Pemasukan</h2>
-              <p className="text-xs text-ink-subtle mt-0.5">{formatMonthLabel(monthKey)}</p>
+              <MonthLabelTransition
+                transitionKey={monthKey}
+                direction={monthDirection}
+                as="p"
+                className="text-xs text-ink-subtle mt-0.5"
+              >
+                {formatMonthLabel(monthKey)}
+              </MonthLabelTransition>
             </div>
             <button
               type="button"
@@ -840,37 +952,32 @@ export function OverviewView({
             </button>
           </div>
 
-          {incomeBreakdown.length === 0 ? (
-            <div className="py-6 text-center space-y-2">
-              <p className="text-sm text-ink-subtle">
-                Belum ada pemasukan tercatat di bulan ini.
-              </p>
-            </div>
-          ) : (
-            <motion.div
-              variants={shouldReduceMotion ? undefined : staggerListVariants}
-              initial={shouldReduceMotion ? false : 'hidden'}
-              whileInView="visible"
-              viewport={{ once: true, amount: 0.05 }}
-              className="divide-y divide-line-subtle"
-            >
-              {incomeBreakdown.map(([cat, amt]) => (
-                <motion.div
-                  key={cat}
-                  variants={shouldReduceMotion ? undefined : staggerItemVariants}
-                  whileHover={
-                    shouldReduceMotion ? undefined : { x: 2, transition: SUBTLE_HOVER_SPRING }
-                  }
-                  className={`${isCompact ? 'py-2' : 'py-2.5'} flex items-center justify-between gap-4 rounded-lg px-2 -mx-2 hover:bg-surface-hover/50 transition-colors`}
-                >
-                  <span className="text-sm text-ink-muted">{cat}</span>
-                  <span className="font-mono text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
-                    <AnimatedRupiah value={amt} prefix="+" variant="roll" />
-                  </span>
-                </motion.div>
-              ))}
-            </motion.div>
-          )}
+          <MonthChartTransition transitionKey={monthKey} direction={monthDirection}>
+            {incomeBreakdown.length === 0 ? (
+              <div className="py-6 text-center space-y-2">
+                <p className="text-sm text-ink-subtle">
+                  Belum ada pemasukan tercatat di bulan ini.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-line-subtle">
+                {incomeBreakdown.map(([cat, amt]) => (
+                  <motion.div
+                    key={cat}
+                    whileHover={
+                      shouldReduceMotion ? undefined : { x: 2, transition: SUBTLE_HOVER_SPRING }
+                    }
+                    className={`${isCompact ? 'py-2' : 'py-2.5'} flex items-center justify-between gap-4 rounded-lg px-2 -mx-2 hover:bg-surface-hover/50 transition-colors`}
+                  >
+                    <span className="text-sm text-ink-muted">{cat}</span>
+                    <span className="font-mono text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                      <AnimatedRupiah value={amt} prefix="+" variant="roll" />
+                    </span>
+                  </motion.div>
+                ))}
+              </div>
+            )}
+          </MonthChartTransition>
         </OverviewStatCardShell>
       </div>
     </section>
@@ -1485,6 +1592,7 @@ export function OverviewView({
         <CategoryComparisonPieChart
           monthKey={monthKey}
           prevMonthKey={prevMonthKey}
+          monthDirection={monthDirection}
           monthExpenseTx={monthExpenseTx}
           prevMonthExpenseTx={prevMonthExpenseTx}
           categoryColorMap={categoryColorMap}
@@ -1507,10 +1615,18 @@ export function OverviewView({
               <div className="flex items-center gap-2">
                 <ArrowLeftRight className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
                 <h2 id="top-category-mom-title" className="text-base font-semibold text-ink">
-                  Kategori Teratas vs {formatMonthLabel(prevMonthKey)}
+                  Kategori Teratas vs{' '}
+                  <MonthLabelTransition transitionKey={prevMonthKey} direction={monthDirection}>
+                    {formatMonthLabel(prevMonthKey)}
+                  </MonthLabelTransition>
                 </h2>
               </div>
-              <p className="text-xs text-ink-subtle">
+              <MonthLabelTransition
+                transitionKey={`mom-sub-${monthKey}`}
+                direction={monthDirection}
+                as="p"
+                className="text-xs text-ink-subtle"
+              >
                 Perbandingan pos pengeluaran terbesar bulan {formatMonthLabel(monthKey)} terhadap bulan lalu
                 {overallMomExpensePct !== null && (
                   <>
@@ -1529,33 +1645,32 @@ export function OverviewView({
                     </span>
                   </>
                 )}
-              </p>
+              </MonthLabelTransition>
             </div>
 
             <div className="flex flex-wrap items-center gap-4 text-xs text-ink-subtle shrink-0">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-xs bg-brand shrink-0" />
-                <span>{formatMonthLabel(monthKey)}</span>
+                <MonthLabelTransition transitionKey={`leg-curr-${monthKey}`} direction={monthDirection}>
+                  {formatMonthLabel(monthKey)}
+                </MonthLabelTransition>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-xs bg-slate-400/55 dark:bg-slate-500/60 shrink-0" />
-                <span>{formatMonthLabel(prevMonthKey)}</span>
+                <MonthLabelTransition transitionKey={`leg-prev-${prevMonthKey}`} direction={monthDirection}>
+                  {formatMonthLabel(prevMonthKey)}
+                </MonthLabelTransition>
               </span>
             </div>
           </div>
 
+          <MonthChartTransition transitionKey={monthKey} direction={monthDirection}>
           {topComparisonRows.length === 0 ? (
             <p className="text-xs sm:text-sm text-ink-subtle py-3">
               Belum ada catatan pengeluaran pada {formatMonthLabel(monthKey)} maupun {formatMonthLabel(prevMonthKey)} untuk dibandingkan.
             </p>
           ) : (
-            <motion.div
-              variants={shouldReduceMotion ? undefined : staggerListVariants}
-              initial={shouldReduceMotion ? false : 'hidden'}
-              whileInView="visible"
-              viewport={{ once: true, amount: 0.05 }}
-              className="divide-y divide-line-subtle"
-            >
+            <div className="divide-y divide-line-subtle">
               {topComparisonRows.map((item, idx) => {
                 const currBarWidth =
                   item.currSpent > 0 ? Math.max((item.currSpent / maxComparisonScale) * 100, 3) : 0;
@@ -1568,7 +1683,6 @@ export function OverviewView({
                   <motion.button
                     key={item.category}
                     type="button"
-                    variants={shouldReduceMotion ? undefined : staggerItemVariants}
                     whileHover={
                       shouldReduceMotion ? undefined : { x: 3, transition: SUBTLE_HOVER_SPRING }
                     }
@@ -1600,8 +1714,7 @@ export function OverviewView({
                         <div className="flex-1 h-2 bg-surface-muted rounded-full overflow-hidden">
                           <motion.div
                             initial={shouldReduceMotion ? false : { scaleX: 0 }}
-                            whileInView={{ scaleX: currBarWidth / 100 }}
-                            viewport={{ once: true, amount: 0.2 }}
+                            animate={{ scaleX: currBarWidth / 100 }}
                             transition={{ duration: 0.52, delay: 0.04 + idx * 0.04, ease: EASE_OUT }}
                             className="h-full w-full origin-left rounded-full"
                             style={{
@@ -1617,8 +1730,7 @@ export function OverviewView({
                         <div className="flex-1 h-1.5 bg-surface-muted rounded-full overflow-hidden">
                           <motion.div
                             initial={shouldReduceMotion ? false : { scaleX: 0 }}
-                            whileInView={{ scaleX: prevBarWidth / 100 }}
-                            viewport={{ once: true, amount: 0.2 }}
+                            animate={{ scaleX: prevBarWidth / 100 }}
                             transition={{ duration: 0.52, delay: 0.08 + idx * 0.04, ease: EASE_OUT }}
                             className="h-full w-full origin-left rounded-full bg-slate-400/55 dark:bg-slate-500/60"
                           />
@@ -1666,8 +1778,9 @@ export function OverviewView({
                   </motion.button>
                 );
               })}
-            </motion.div>
+            </div>
           )}
+          </MonthChartTransition>
         </OverviewStatCardShell>
       )}
 
@@ -1712,6 +1825,7 @@ export function OverviewView({
       {!isBrandNew && (
         <CategoryExpenseBarChart
           monthKey={monthKey}
+          monthDirection={monthDirection}
           transactions={transactions}
           monthTransactions={monthTransactions}
           budgets={budgets}
@@ -1728,6 +1842,7 @@ export function OverviewView({
       {!isBrandNew && (
         <DailyCashflowBarChart
           monthKey={monthKey}
+          monthDirection={monthDirection}
           monthTransactions={monthTransactions}
           isCompact={isCompact}
           onOpenNewTransaction={onOpenNewTransaction}
@@ -1739,6 +1854,7 @@ export function OverviewView({
       {!isBrandNew && (
         <DailyCumulativeCashflowChart
           monthKey={monthKey}
+          monthDirection={monthDirection}
           monthTransactions={monthTransactions}
           isCompact={isCompact}
           onOpenNewTransaction={onOpenNewTransaction}
@@ -1749,6 +1865,7 @@ export function OverviewView({
       {!isBrandNew && (
         <CashflowBarTrendChart
           monthKey={monthKey}
+          monthDirection={monthDirection}
           transactions={transactions}
           rangeMonths={6}
           expenseCategories={allExpenseCategoryKeys}

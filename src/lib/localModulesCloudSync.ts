@@ -51,23 +51,55 @@ export const SYNCABLE_LOCAL_MODULES: LocalModuleDescriptor[] = [
 
 const MAX_PAYLOAD_CHARS = 200_000;
 const LAST_SYNC_META_PREFIX = 'kas_keluarga_module_sync_ts_v1_';
+const LAST_SYNC_HASH_PREFIX = 'kas_keluarga_module_sync_hash_v1_';
+const CONFLICT_BACKUP_PREFIX = 'kas_keluarga_conflict_backup_v1_';
+export const LOCAL_MODULES_SYNCED_EVENT = 'kas-keluarga:local-modules-synced';
 
-function getLocalSyncMeta(uid: string): Record<string, number> {
+function readJsonRecord<T>(key: string): Record<string, T> {
   try {
-    const raw = window.localStorage.getItem(`${LAST_SYNC_META_PREFIX}${uid}`);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : {};
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, T>) : {};
   } catch {
     return {};
   }
 }
 
-function setLocalSyncMeta(uid: string, meta: Record<string, number>): void {
+function writeJsonRecord<T>(key: string, value: Record<string, T>): void {
   try {
-    window.localStorage.setItem(`${LAST_SYNC_META_PREFIX}${uid}`, JSON.stringify(meta));
+    window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // ignore storage errors
+  }
+}
+
+function getLocalSyncMeta(uid: string): Record<string, number> {
+  return readJsonRecord<number>(`${LAST_SYNC_META_PREFIX}${uid}`);
+}
+
+function setLocalSyncMeta(uid: string, meta: Record<string, number>): void {
+  writeJsonRecord(`${LAST_SYNC_META_PREFIX}${uid}`, meta);
+}
+
+function getLocalSyncHashes(uid: string): Record<string, string> {
+  return readJsonRecord<string>(`${LAST_SYNC_HASH_PREFIX}${uid}`);
+}
+
+function setLocalSyncHashes(uid: string, hashes: Record<string, string>): void {
+  writeJsonRecord(`${LAST_SYNC_HASH_PREFIX}${uid}`, hashes);
+}
+
+function saveConflictBackup(uid: string, moduleKey: LocalModuleKey, payload: string): void {
+  try {
+    if (payload.length <= MAX_PAYLOAD_CHARS) {
+      window.localStorage.setItem(
+        `${CONFLICT_BACKUP_PREFIX}${uid}:${moduleKey}`,
+        JSON.stringify({ savedAtMs: Date.now(), payload }),
+      );
+    }
+  } catch {
+    // ignore quota errors
   }
 }
 
@@ -81,6 +113,8 @@ function hashPayload(value: string): string {
 
 const lastPushedHashes = new Map<string, string>();
 const debounceTimers = new Map<string, number>();
+const pendingPushKeys = new Set<string>();
+const inFlightSyncs = new Map<string, Promise<LocalModulesSyncResult>>();
 
 export function scheduleLocalModuleCloudPush(uid: string, key: LocalModuleKey): void {
   if (!uid || typeof window === 'undefined') return;
@@ -102,13 +136,25 @@ async function pushLocalModuleToCloud(
   uid: string,
   descriptor: LocalModuleDescriptor,
 ): Promise<boolean> {
+  const mapKey = `${uid}:${descriptor.key}`;
   try {
     const payload = window.localStorage.getItem(descriptor.getStorageKey(uid));
-    if (!payload || payload.length > MAX_PAYLOAD_CHARS) return false;
+    if (!payload || payload.length > MAX_PAYLOAD_CHARS) {
+      pendingPushKeys.delete(mapKey);
+      return false;
+    }
 
-    const sig = `${descriptor.key}:${hashPayload(payload)}`;
-    const mapKey = `${uid}:${descriptor.key}`;
-    if (lastPushedHashes.get(mapKey) === sig) return false;
+    const payloadHash = hashPayload(payload);
+    const sig = `${descriptor.key}:${payloadHash}`;
+    if (lastPushedHashes.get(mapKey) === sig) {
+      pendingPushKeys.delete(mapKey);
+      return false;
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      pendingPushKeys.add(mapKey);
+      return false;
+    }
 
     const nowMs = Date.now();
     const ref = doc(db, 'userModules', uid, 'modules', descriptor.key);
@@ -125,105 +171,221 @@ async function pushLocalModuleToCloud(
     );
 
     lastPushedHashes.set(mapKey, sig);
+    pendingPushKeys.delete(mapKey);
+
     const meta = getLocalSyncMeta(uid);
     meta[descriptor.key] = nowMs;
     setLocalSyncMeta(uid, meta);
+
+    const hashes = getLocalSyncHashes(uid);
+    hashes[descriptor.key] = payloadHash;
+    setLocalSyncHashes(uid, hashes);
     return true;
   } catch {
-    // Non-fatal: keep localStorage data intact and retry on next change/sync
+    // Keep localStorage data intact and queue retry on next online/sync cycle
+    pendingPushKeys.add(mapKey);
     return false;
   }
+}
+
+export async function flushPendingLocalModulePushes(uid: string): Promise<number> {
+  if (!uid || typeof window === 'undefined') return 0;
+  let flushed = 0;
+  for (const descriptor of SYNCABLE_LOCAL_MODULES) {
+    const mapKey = `${uid}:${descriptor.key}`;
+    if (!pendingPushKeys.has(mapKey)) continue;
+    const ok = await pushLocalModuleToCloud(uid, descriptor);
+    if (ok) flushed += 1;
+  }
+  return flushed;
 }
 
 export interface LocalModulesSyncResult {
   pulledCount: number;
   pushedCount: number;
+  conflictsResolved: number;
+  failedCount: number;
   syncedAtMs: number;
+  pulledModules: LocalModuleKey[];
 }
 
 /**
- * Hydrates localStorage modules from Firestore (newest timestamp wins) and pushes
- * any locally-created module snapshots that don't yet exist in the cloud.
+ * Hydrates localStorage modules from Firestore (newest timestamp wins while preserving
+ * dirty unsynced local backups on conflict) and pushes locally-modified module snapshots.
  */
 export async function syncAllLocalModulesWithCloud(
   uid: string,
 ): Promise<LocalModulesSyncResult> {
   if (!uid || typeof window === 'undefined') {
-    return { pulledCount: 0, pushedCount: 0, syncedAtMs: Date.now() };
+    return {
+      pulledCount: 0,
+      pushedCount: 0,
+      conflictsResolved: 0,
+      failedCount: 0,
+      syncedAtMs: Date.now(),
+      pulledModules: [],
+    };
   }
 
-  let pulledCount = 0;
-  let pushedCount = 0;
-  const meta = getLocalSyncMeta(uid);
-  const cloudDocs = new Map<string, { payload: string; updatedAtMs: number }>();
+  const existing = inFlightSyncs.get(uid);
+  if (existing) return existing;
 
-  try {
-    const colRef = collection(db, 'userModules', uid, 'modules');
-    const q = query(colRef, where('ownerId', '==', uid), limit(20));
-    const snap = await getDocs(q);
-    snap.forEach((docSnap) => {
-      const data = docSnap.data() as {
-        moduleKey?: string;
-        payload?: string;
-        updatedAtMs?: number;
-      };
-      if (
-        typeof data.moduleKey === 'string' &&
-        typeof data.payload === 'string' &&
-        typeof data.updatedAtMs === 'number'
-      ) {
-        cloudDocs.set(data.moduleKey, {
-          payload: data.payload,
-          updatedAtMs: data.updatedAtMs,
-        });
-      }
-    });
-  } catch {
-    // Rules may not be deployed yet or offline; fail gracefully without breaking app
-    return { pulledCount: 0, pushedCount: 0, syncedAtMs: Date.now() };
-  }
+  const task = (async (): Promise<LocalModulesSyncResult> => {
+    let pulledCount = 0;
+    let pushedCount = 0;
+    let conflictsResolved = 0;
+    let failedCount = 0;
+    const pulledModules: LocalModuleKey[] = [];
 
-  for (const descriptor of SYNCABLE_LOCAL_MODULES) {
-    const storageKey = descriptor.getStorageKey(uid);
-    const localRaw = window.localStorage.getItem(storageKey);
-    const localUpdatedMs = meta[descriptor.key] || 0;
-    const cloud = cloudDocs.get(descriptor.key);
+    const meta = getLocalSyncMeta(uid);
+    const syncedHashes = getLocalSyncHashes(uid);
+    const cloudDocs = new Map<string, { payload: string; updatedAtMs: number }>();
 
-    if (cloud && cloud.payload.length <= MAX_PAYLOAD_CHARS) {
-      if (!localRaw || cloud.updatedAtMs > localUpdatedMs) {
-        try {
-          // Validate JSON before saving locally
-          JSON.parse(cloud.payload);
-          window.localStorage.setItem(storageKey, cloud.payload);
-          meta[descriptor.key] = cloud.updatedAtMs;
-          lastPushedHashes.set(`${uid}:${descriptor.key}`, `${descriptor.key}:${hashPayload(cloud.payload)}`);
-          pulledCount += 1;
-        } catch {
-          // Ignore malformed cloud payload
+    try {
+      const colRef = collection(db, 'userModules', uid, 'modules');
+      const q = query(colRef, where('ownerId', '==', uid), limit(20));
+      const snap = await getDocs(q);
+      snap.forEach((docSnap) => {
+        const data = docSnap.data() as {
+          moduleKey?: string;
+          payload?: string;
+          updatedAtMs?: number;
+        };
+        if (
+          typeof data.moduleKey === 'string' &&
+          typeof data.payload === 'string' &&
+          typeof data.updatedAtMs === 'number'
+        ) {
+          cloudDocs.set(data.moduleKey, {
+            payload: data.payload,
+            updatedAtMs: data.updatedAtMs,
+          });
         }
-        continue;
+      });
+    } catch {
+      // Rules may not be deployed yet or offline; fail gracefully without breaking app
+      return {
+        pulledCount: 0,
+        pushedCount: 0,
+        conflictsResolved: 0,
+        failedCount: 1,
+        syncedAtMs: Date.now(),
+        pulledModules: [],
+      };
+    }
+
+    const baseSetItem = originalSetItem ?? window.localStorage.setItem.bind(window.localStorage);
+
+    for (const descriptor of SYNCABLE_LOCAL_MODULES) {
+      const storageKey = descriptor.getStorageKey(uid);
+      const localRaw = window.localStorage.getItem(storageKey);
+      const localHash = localRaw ? hashPayload(localRaw) : '';
+      const lastKnownHash = syncedHashes[descriptor.key] || '';
+      const localUpdatedMs = meta[descriptor.key] || 0;
+      const cloud = cloudDocs.get(descriptor.key);
+      const cloudHash = cloud ? hashPayload(cloud.payload) : '';
+      const hasLocalEdits = Boolean(localRaw) && (lastKnownHash === '' ? localUpdatedMs > 0 : localHash !== lastKnownHash);
+
+      if (cloud && cloud.payload.length <= MAX_PAYLOAD_CHARS) {
+        if (localRaw && localHash === cloudHash) {
+          meta[descriptor.key] = Math.max(localUpdatedMs, cloud.updatedAtMs);
+          syncedHashes[descriptor.key] = cloudHash;
+          lastPushedHashes.set(`${uid}:${descriptor.key}`, `${descriptor.key}:${cloudHash}`);
+          pendingPushKeys.delete(`${uid}:${descriptor.key}`);
+          continue;
+        }
+
+        // Preserve un-timestamped legacy local data rather than blindly overwriting it
+        const isLegacyUnsyncedLocal = Boolean(localRaw) && localUpdatedMs === 0 && lastKnownHash === '';
+        if (isLegacyUnsyncedLocal) {
+          saveConflictBackup(uid, descriptor.key, cloud.payload);
+          const pushed = await pushLocalModuleToCloud(uid, descriptor);
+          if (pushed) {
+            pushedCount += 1;
+            conflictsResolved += 1;
+          } else {
+            failedCount += 1;
+          }
+          continue;
+        }
+
+        const cloudIsNewer = cloud.updatedAtMs > localUpdatedMs;
+        if (!localRaw || cloudIsNewer) {
+          try {
+            JSON.parse(cloud.payload);
+            if (hasLocalEdits && localRaw) {
+              saveConflictBackup(uid, descriptor.key, localRaw);
+              conflictsResolved += 1;
+            }
+            // Bypass wrapped setItem to avoid echoing a redundant cloud push
+            baseSetItem(storageKey, cloud.payload);
+            meta[descriptor.key] = cloud.updatedAtMs;
+            syncedHashes[descriptor.key] = cloudHash;
+            lastPushedHashes.set(`${uid}:${descriptor.key}`, `${descriptor.key}:${cloudHash}`);
+            pendingPushKeys.delete(`${uid}:${descriptor.key}`);
+            pulledCount += 1;
+            pulledModules.push(descriptor.key);
+          } catch {
+            // Ignore malformed cloud payload
+          }
+          continue;
+        }
+
+        if (hasLocalEdits && localUpdatedMs >= cloud.updatedAtMs) {
+          saveConflictBackup(uid, descriptor.key, cloud.payload);
+          conflictsResolved += 1;
+        }
+      }
+
+      if (localRaw && localRaw.length <= MAX_PAYLOAD_CHARS && (!cloud || localUpdatedMs >= cloud.updatedAtMs)) {
+        const pushed = await pushLocalModuleToCloud(uid, descriptor);
+        if (pushed) {
+          pushedCount += 1;
+        } else if (lastPushedHashes.get(`${uid}:${descriptor.key}`) !== `${descriptor.key}:${localHash}`) {
+          failedCount += 1;
+        }
       }
     }
 
-    if (localRaw && localRaw.length <= MAX_PAYLOAD_CHARS && (!cloud || localUpdatedMs >= cloud.updatedAtMs)) {
-      const pushed = await pushLocalModuleToCloud(uid, descriptor);
-      if (pushed) pushedCount += 1;
-    }
-  }
+    setLocalSyncMeta(uid, meta);
+    setLocalSyncHashes(uid, syncedHashes);
 
-  setLocalSyncMeta(uid, meta);
-  return { pulledCount, pushedCount, syncedAtMs: Date.now() };
+    const result: LocalModulesSyncResult = {
+      pulledCount,
+      pushedCount,
+      conflictsResolved,
+      failedCount,
+      syncedAtMs: Date.now(),
+      pulledModules,
+    };
+
+    if (pulledCount > 0) {
+      window.dispatchEvent(new CustomEvent(LOCAL_MODULES_SYNCED_EVENT, { detail: result }));
+    }
+
+    return result;
+  })();
+
+  inFlightSyncs.set(uid, task);
+  try {
+    return await task;
+  } finally {
+    inFlightSyncs.delete(uid);
+  }
 }
 
 /**
  * Installs a lightweight listener wrapping window.localStorage.setItem for known
- * module keys so any update across any component automatically schedules a debounced
- * Cloud Firestore backup without editing every storage file.
+ * module keys and binds online/visibility listeners so changes sync seamlessly
+ * across mobile & desktop sessions.
  */
 let activeWrappedUid: string | null = null;
 let originalSetItem: ((key: string, value: string) => void) | null = null;
 
-export function attachLocalModulesAutoCloudSync(uid: string): () => void {
+export function attachLocalModulesAutoCloudSync(
+  uid: string,
+  onSynced?: (result: LocalModulesSyncResult) => void,
+): () => void {
   if (!uid || typeof window === 'undefined') return () => undefined;
 
   if (!originalSetItem) {
@@ -249,7 +411,30 @@ export function attachLocalModulesAutoCloudSync(uid: string): () => void {
     }
   };
 
+  let lastFocusSyncAt = Date.now();
+  const handleOnline = () => {
+    void flushPendingLocalModulePushes(uid).then(() =>
+      syncAllLocalModulesWithCloud(uid).then((res) => {
+        if (onSynced && res.pulledCount > 0) onSynced(res);
+      }),
+    );
+  };
+
+  const handleVisibilityChange = () => {
+    if (document.visibilityState !== 'visible') return;
+    if (Date.now() - lastFocusSyncAt < 30_000) return;
+    lastFocusSyncAt = Date.now();
+    void syncAllLocalModulesWithCloud(uid).then((res) => {
+      if (onSynced && res.pulledCount > 0) onSynced(res);
+    });
+  };
+
+  window.addEventListener('online', handleOnline);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+
   return () => {
+    window.removeEventListener('online', handleOnline);
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
     if (activeWrappedUid === uid && originalSetItem) {
       window.localStorage.setItem = originalSetItem;
       activeWrappedUid = null;

@@ -16,9 +16,11 @@ import { TransactionItem, TransactionType } from '../types/finance';
 import { AnimatedRupiah } from './AnimatedRupiah';
 import { AnimatedPercent } from './DonutPrimitives';
 import { OverviewStatCardShell, OverviewStatTile } from './OverviewStatMotion';
+import { MonthLabelTransition } from './MonthChartTransition';
 
 interface CashflowBarTrendChartProps {
   monthKey: string;
+  monthDirection?: number;
   transactions: TransactionItem[];
   rangeMonths?: 6 | 12;
   title?: string;
@@ -46,6 +48,7 @@ function formatCompactRupiahAxis(val: number): string {
 
 export function CashflowBarTrendChart({
   monthKey,
+  monthDirection = 1,
   transactions,
   rangeMonths = 6,
   title,
@@ -241,7 +244,14 @@ export function CashflowBarTrendChart({
               <BarChart3 className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
               <h2 className="text-base font-semibold text-ink truncate">{resolvedTitle}</h2>
             </div>
-            <p className="text-xs text-ink-subtle truncate">{resolvedSubtitle}</p>
+            <MonthLabelTransition
+              transitionKey={`${monthKey}-${rangeMonths}`}
+              direction={monthDirection}
+              as="p"
+              className="text-xs text-ink-subtle truncate"
+            >
+              {resolvedSubtitle}
+            </MonthLabelTransition>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 shrink-0">

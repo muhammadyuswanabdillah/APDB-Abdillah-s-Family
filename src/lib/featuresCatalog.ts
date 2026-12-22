@@ -31,6 +31,54 @@ export const FEATURE_GROUP_TABS: ReadonlyArray<{
 
 export const FEATURE_CATALOG_ITEMS: readonly FeatureCatalogItem[] = [
   {
+    id: 'quick-command-palette-v3110',
+    name: 'Command Palette (Ctrl+K) & Catat Ulang 1-Klik',
+    group: 'keuangan_harian',
+    groupLabel: 'Keuangan Harian',
+    summary:
+      'Pencarian global dan navigasi cepat via Ctrl+K / ⌘K untuk lompat menu, jalankan aksi cepat, cari transaksi lintas bulan, serta duplikat transaksi rutin dalam 1 klik.',
+    highlights: [
+      'Pintasan Ctrl+K / ⌘K atau tombol Cari di header dengan navigasi keyboard penuh',
+      'Cari transaksi lintas bulan dan jalankan aksi cepat (Catat, Transfer, Wrapped, PDF)',
+      'Tombol Catat Ulang (Duplikat) 1-klik di Ringkasan maupun Command Palette',
+    ],
+    addedVersion: 'v3.11.0',
+    updatedDate: '2026-12-22',
+    isNewUpdate: true,
+  },
+  {
+    id: 'smooth-month-chart-sync-v3110',
+    name: 'Transisi Grafik Pindah Bulan, Sync Tangguh & Memoization',
+    group: 'otomasi_kolaborasi',
+    groupLabel: 'Otomasi & Kolaborasi',
+    summary:
+      'Animasi transisi arah halus saat berpindah bulan di Ringkasan, sinkronisasi cloud 14 modul lokal dengan cadangan konflik & antrean offline, serta perluasan unit test.',
+    highlights: [
+      'Transisi arah otomatis pada 6 grafik Ringkasan & rincian kategori (dukung reduced motion)',
+      'Deteksi perubahan lokal (hash), backup konflik otomatis, antrean offline & auto-sync',
+      'Optimasi kalkulasi Ringkasan (useMemo) dan 9/9 unit test logika keuangan lulus',
+    ],
+    addedVersion: 'v3.11.0',
+    updatedDate: '2026-12-22',
+    isNewUpdate: true,
+  },
+  {
+    id: 'guide-migration-auth-v3101',
+    name: 'Panduan Lengkap 55 Topik, Migrasi npm & Diagnostik Login',
+    group: 'keamanan_media',
+    groupLabel: 'Keamanan & Media',
+    summary:
+      'Pembaruan dokumentasi Panduan Pengguna menyeluruh untuk seluruh modul v3.4.0–v3.10.x, normalisasi build npm/Node.js, serta panduan perbaikan error domain login Google.',
+    highlights: [
+      '8 bagian panduan baru: WA Web 2-Arah, Streak/Wrapped, Dapur, Brankas, Merchant/Kendaraan, Misi Anak, What-If & Auth',
+      'Solusi cepat auth/unauthorized-domain & referensi konfigurasi GEMINI_API_KEY',
+      'Verifikasi migrasi npm, TypeScript, Vite build, dan health check server port 3000',
+    ],
+    addedVersion: 'v3.10.1',
+    updatedDate: '2026-12-22',
+    isNewUpdate: true,
+  },
+  {
     id: 'family-fun-games-wheel-raffle',
     name: 'Roda Putar, Mini-Game & Kocok Arisan Keluarga',
     group: 'keamanan_media',
@@ -561,8 +609,8 @@ export function getSyncedFeatureCatalog(): {
 
   return {
     items: [...autoDerivedItems, ...FEATURE_CATALOG_ITEMS],
-    latestVersion: latestEntry?.version || 'v3.6.0',
-    latestDate: latestEntry?.date || '2026-12-16',
+    latestVersion: latestEntry?.version || 'v3.11.0',
+    latestDate: latestEntry?.date || '2026-12-22',
     latestSummary: latestEntry?.summary || '',
     recentUpdates: allEntries.slice(0, 4).map((e) => ({
       id: e.id,

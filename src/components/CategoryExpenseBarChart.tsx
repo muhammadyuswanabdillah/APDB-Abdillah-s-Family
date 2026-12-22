@@ -36,6 +36,7 @@ import {
   TransactionType,
 } from '../types/finance';
 import { AnimatedRupiah } from './AnimatedRupiah';
+import { MonthChartTransition, MonthLabelTransition } from './MonthChartTransition';
 
 type CompareMode = 'actual' | 'budget' | 'mom';
 type OrientationMode = 'vertical' | 'horizontal';
@@ -63,6 +64,7 @@ interface CategoryBarTooltipItem {
 
 interface CategoryExpenseBarChartProps {
   monthKey: string;
+  monthDirection?: number;
   transactions: TransactionItem[];
   monthTransactions: TransactionItem[];
   budgets: CategoryBudget[];
@@ -217,6 +219,7 @@ function CategoryBarTooltip({
 
 export function CategoryExpenseBarChart({
   monthKey,
+  monthDirection = 1,
   transactions,
   monthTransactions,
   budgets,
@@ -407,7 +410,10 @@ export function CategoryExpenseBarChart({
           <div className="flex items-center gap-2 min-w-0">
             <BarChart3 className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
             <h2 className="text-base font-semibold text-ink truncate">
-              Rekapitulasi Pengeluaran per Kategori · {formatMonthLabel(monthKey)}
+              Rekapitulasi Pengeluaran per Kategori ·{' '}
+              <MonthLabelTransition transitionKey={monthKey} direction={monthDirection}>
+                {formatMonthLabel(monthKey)}
+              </MonthLabelTransition>
             </h2>
           </div>
           <p className="text-xs text-ink-subtle">
@@ -499,6 +505,11 @@ export function CategoryExpenseBarChart({
         </div>
       </div>
 
+      <MonthChartTransition
+        transitionKey={monthKey}
+        direction={monthDirection}
+        className="space-y-5"
+      >
       {!hasAnyExpense && compareMode === 'actual' ? (
         <div className="py-10 text-center space-y-3">
           <p className="text-sm text-ink-subtle">
@@ -1009,6 +1020,7 @@ export function CategoryExpenseBarChart({
           )}
         </>
       )}
+      </MonthChartTransition>
     </OverviewStatCardShell>
   );
 }

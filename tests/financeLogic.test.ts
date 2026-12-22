@@ -221,3 +221,98 @@ test('calculateItemizedSplit distributes shared items, tax, delivery, and discou
   assert.equal(sumPerPerson, res.grandTotal);
   assert.equal(res.unassignedCount, 0);
 });
+
+test('calculateItemizedSplit reconciles odd-rupiah rounding and counts unassigned items', () => {
+  const res = calculateItemizedSplit(
+    [
+      { id: 'p1', name: 'Ayah', phone: '' },
+      { id: 'p2', name: 'Ibu', phone: '' },
+      { id: 'p3', name: 'Anak', phone: '' },
+    ],
+    [
+      { id: 'i1', name: 'Pizza Keluarga', unitPrice: 100_000, qty: 1, assigneeIds: ['p1', 'p2', 'p3'] },
+      { id: 'i2', name: 'Belum dipilih', unitPrice: 25_000, qty: 1, assigneeIds: [] },
+    ],
+    { taxPct: 11, servicePct: 5, deliveryFee: 10_001, discountAmount: 5_000 },
+  );
+
+  assert.equal(res.itemsGrandSubtotal, 100_000);
+  assert.equal(res.unassignedCount, 1);
+  assert.equal(res.grandTotal, 100_000 + 11_000 + 5_000 + 10_001 - 5_000);
+  const sumPerPerson = res.perPerson.reduce((s, p) => s + p.finalTotal, 0);
+  assert.equal(sumPerPerson, res.grandTotal);
+});
+
+test('calculateItemizedSplit clamps discount so grandTotal never goes negative', () => {
+  const res = calculateItemizedSplit(
+    [{ id: 'p1', name: 'Ayah', phone: '' }],
+    [{ id: 'i1', name: 'Es Teh', unitPrice: 10_000, qty: 1, assigneeIds: ['p1'] }],
+    { taxPct: 0, servicePct: 0, deliveryFee: 0, discountAmount: 50_000 },
+  );
+
+  assert.equal(res.totalDiscount, 10_000);
+  assert.equal(res.grandTotal, 0);
+  assert.equal(res.perPerson[0]?.finalTotal, 0);
+});
+
+test('compareDebtStrategies handles empty accounts and lump-sum payoff safely', () => {
+  const empty = compareDebtStrategies({
+    accounts: [],
+    extraMonthly: 500_000,
+    oneTimeLumpSum: 0,
+  });
+  assert.equal(empty.baselineMonths, 0);
+  assert.equal(empty.avalanche.monthsToPayoff, 0);
+  assert.equal(empty.snowball.totalInterestPaid, 0);
+
+  const lumpSum = compareDebtStrategies({
+    accounts: [
+      { id: 'd1', title: 'Paylater', balance: 2_000_000, annualRatePct: 24, minPayment: 300_000 },
+    ],
+    extraMonthly: 0,
+    oneTimeLumpSum: 5_000_000,
+  });
+  assert.equal(lumpSum.avalanche.monthsToPayoff, 1);
+  assert.ok(lumpSum.avalanche.monthsSaved >= 1);
+  assert.ok(lumpSum.avalanche.interestSaved > 0);
+});
+
+test('computeBudgetRolloverByCategory ignores zero-limit budgets and unrelated months', () => {
+  const budgets: CategoryBudget[] = [
+    { id: 'b1', ownerId: 'u1', category: 'Belanja Dapur', monthlyLimit: 0 },
+    { id: 'b2', ownerId: 'u1', category: 'Pendidikan', monthlyLimit: 1_000_000 },
+  ];
+  const txs: TransactionItem[] = [
+    {
+      id: 't1',
+      ownerId: 'u1',
+      type: 'expense',
+      category: 'Pendidikan',
+      amount: 400_000,
+      fundingSourceId: 's1',
+      fundingSourceName: 'BCA',
+      description: 'Les',
+      transactionDate: '2026-10-12',
+      memberName: 'Anak',
+    },
+    {
+      id: 't2',
+      ownerId: 'u1',
+      type: 'income',
+      category: 'Gaji',
+      amount: 5_000_000,
+      fundingSourceId: 's1',
+      fundingSourceName: 'BCA',
+      description: 'Gaji',
+      transactionDate: '2026-11-01',
+      memberName: 'Ayah',
+    },
+  ];
+
+  const res = computeBudgetRolloverByCategory('2026-12', budgets, txs, true);
+  assert.equal(res.byCategory['Belanja Dapur'], undefined);
+  assert.equal(res.byCategory.Pendidikan?.prevSpent, 0);
+  assert.equal(res.byCategory.Pendidikan?.carryAmount, 1_000_000);
+  assert.equal(res.totalCarry, 1_000_000);
+});
+

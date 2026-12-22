@@ -5,16 +5,20 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Sector, Tooltip } from 'recha
 import { EXPENSE_CATEGORY_COLORS, formatMonthLabel, formatRupiah } from '../lib/constants';
 import {
   cardEntranceVariants,
+  monthChartReducedMotionVariants,
+  monthChartTransitionVariants,
   MOTION_EASE_OUT,
   SUBTLE_HOVER_SPRING,
   SUMMARY_CARD_HOVER_CLASS,
   SUMMARY_VIEWPORT,
 } from '../lib/motionPresets';
 import { TransactionItem } from '../types/finance';
+import { MonthChartTransition, MonthLabelTransition } from './MonthChartTransition';
 
 interface CategoryComparisonPieChartProps {
   monthKey: string;
   prevMonthKey: string;
+  monthDirection?: number;
   monthExpenseTx: TransactionItem[];
   prevMonthExpenseTx: TransactionItem[];
   categoryColorMap?: Record<string, string>;
@@ -162,6 +166,7 @@ function ComparisonPieTooltip({
 export function CategoryComparisonPieChart({
   monthKey,
   prevMonthKey,
+  monthDirection = 1,
   monthExpenseTx,
   prevMonthExpenseTx,
   categoryColorMap,
@@ -393,12 +398,17 @@ export function CategoryComparisonPieChart({
               Grafik Pie Perbandingan Pengeluaran Antar Kategori
             </h2>
           </div>
-          <p className="text-xs text-ink-subtle">
+          <MonthLabelTransition
+            transitionKey={monthKey}
+            direction={monthDirection}
+            as="p"
+            className="text-xs text-ink-subtle"
+          >
             {currLabel} · {allCategoriesCount} kategori aktif · Total{' '}
             <span className="font-mono font-semibold text-ink tabular-nums">
               {formatRupiah(currTotal)}
             </span>
-          </p>
+          </MonthLabelTransition>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -431,7 +441,13 @@ export function CategoryComparisonPieChart({
                   : 'text-ink-muted hover:text-ink'
               }`}
             >
-              Banding {prevLabel}
+              Banding{' '}
+              <MonthLabelTransition
+                transitionKey={prevMonthKey}
+                direction={monthDirection}
+              >
+                {prevLabel}
+              </MonthLabelTransition>
             </button>
           </div>
 
@@ -455,36 +471,43 @@ export function CategoryComparisonPieChart({
         </div>
       </div>
 
-      {/* Empty State */}
+      {/* Empty State & Animated Chart Body */}
       {currentSlices.length === 0 ? (
-        <div className="py-8 px-4 rounded-xl bg-surface-hover border border-line-subtle text-center space-y-3">
-          <PieChartIcon className="w-8 h-8 text-ink-subtle mx-auto" aria-hidden="true" />
-          <div className="space-y-1 max-w-md mx-auto">
-            <p className="text-sm font-semibold text-ink">
-              Belum ada pengeluaran pada {currLabel}
-            </p>
-            <p className="text-xs text-ink-subtle">
-              Catat pengeluaran pertama Anda agar grafik pie perbandingan antar kategori otomatis muncul di sini.
-            </p>
+        <MonthChartTransition transitionKey={`empty-${monthKey}`} direction={monthDirection}>
+          <div className="py-8 px-4 rounded-xl bg-surface-hover border border-line-subtle text-center space-y-3">
+            <PieChartIcon className="w-8 h-8 text-ink-subtle mx-auto" aria-hidden="true" />
+            <div className="space-y-1 max-w-md mx-auto">
+              <p className="text-sm font-semibold text-ink">
+                Belum ada pengeluaran pada {currLabel}
+              </p>
+              <p className="text-xs text-ink-subtle">
+                Catat pengeluaran pertama Anda agar grafik pie perbandingan antar kategori otomatis muncul di sini.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenNewTransaction('expense')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Catat Pengeluaran</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => onOpenNewTransaction('expense')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-lg transition-colors cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Catat Pengeluaran</span>
-          </button>
-        </div>
+        </MonthChartTransition>
       ) : (
-        <AnimatePresence mode="wait">
+        <AnimatePresence mode="wait" initial={false} custom={monthDirection}>
           {viewMode === 'single' ? (
             <motion.div
               key={`single-${topOnly ? 'top5' : 'all'}-${monthKey}`}
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={shouldReduceMotion ? undefined : { opacity: 0, y: -6 }}
-              transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: MOTION_EASE_OUT }}
+              custom={monthDirection}
+              variants={
+                shouldReduceMotion
+                  ? monthChartReducedMotionVariants
+                  : monthChartTransitionVariants
+              }
+              initial="enter"
+              animate="center"
+              exit="exit"
               className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center"
             >
           {/* Left: Full Recharts Pie Chart */}
@@ -678,10 +701,15 @@ export function CategoryComparisonPieChart({
             /* Side-by-Side Month-over-Month Recharts Pie Comparison */
             <motion.div
               key={`mom-${monthKey}`}
-              initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={shouldReduceMotion ? undefined : { opacity: 0, y: -6 }}
-              transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: MOTION_EASE_OUT }}
+              custom={monthDirection}
+              variants={
+                shouldReduceMotion
+                  ? monthChartReducedMotionVariants
+                  : monthChartTransitionVariants
+              }
+              initial="enter"
+              animate="center"
+              exit="exit"
               className="space-y-4"
             >
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-0 md:divide-x divide-line-subtle items-start">

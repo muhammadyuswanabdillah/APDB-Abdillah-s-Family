@@ -42,6 +42,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     ],
     tips: [
       'Gunakan satu akun Google keluarga yang sama agar catatan Ayah, Ibu, dan pengeluaran Bersama terkumpul dalam satu buku kas.',
+      'Jika muncul pesan "auth/unauthorized-domain" saat membuka aplikasi dari domain preview baru, lihat panduan nomor 55 untuk menambahkan domain ke Authorized domains Firebase Authentication.',
     ],
   },
   {
@@ -1341,6 +1342,304 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     ],
     tips: [
       'Seluruh rekor mini-game, daftar tontonan, dan riwayat putaran disimpan ringan di perangkat masing-masing tanpa mengubah saldo Buku Kas.',
+    ],
+  },
+  {
+    id: 'wa-web-2way-automation',
+    order: '48',
+    title: 'WhatsApp Web: Pindai QR, Rekap Otomatis & Catat 2-Arah',
+    summary:
+      'Cara menghubungkan WhatsApp pribadi lewat pindai kode QR untuk mengirim ringkasan harian/tagihan otomatis serta mencatat transaksi langsung dari chat atau foto struk.',
+    targetTab: 'collab',
+    targetLabel: 'Buka Keluarga & Akun',
+    steps: [
+      {
+        title: 'Hubungkan akun lewat pindai QR di Keluarga & Akun',
+        detail:
+          'Buka menu "Keluarga & Akun" pada bagian WhatsApp Web, lalu klik "Hubungkan / Muat QR". Pindai kode QR memakai WhatsApp di HP (Perangkat Tertaut → Tautkan Perangkat).',
+      },
+      {
+        title: 'Atur jadwal ringkasan harian & pengingat otomatis',
+        detail:
+          'Pilih nomor tujuan, aktifkan jadwal pengiriman ringkasan pengeluaran harian sesuai jam yang diinginkan, serta aktifkan pengingat tagihan jatuh tempo dan dokumen yang masa berlakunya < 30 hari.',
+      },
+      {
+        title: 'Kirim catatan atau foto struk 2-arah ke Buku Kas',
+        detail:
+          'Balas ke nomor sendiri atau kirim pesan dengan format "/catat Makan siang 45rb" maupun lampiran foto struk. Buka panel draf pesan masuk WA Web untuk meninjau hasil parsing dan menyimpannya ke Buku Kas.',
+      },
+    ],
+    tips: [
+      'Bila sesi WhatsApp Web terputus karena server restart atau tidur, cukup buka kembali menu Keluarga & Akun dan pindai ulang kode QR.',
+    ],
+  },
+  {
+    id: 'streak-hemat-finance-wrapped',
+    order: '49',
+    title: 'Streak Hemat, No-Spend Day & Keuangan Wrapped Bulanan',
+    summary:
+      'Cara membangun kebiasaan bebas belanja impulsif dengan kalender 30 hari, lencana pencapaian keluarga, celengan visual, dan slide cerita akhir bulan.',
+    targetTab: 'streak',
+    targetLabel: 'Buka Streak Hemat',
+    steps: [
+      {
+        title: 'Pantau kalender No-Spend Day & target harian',
+        detail:
+          'Masuk ke menu "Streak Hemat" untuk melihat status 30 hari terakhir, rekor streak berturut-turut, estimasi uang yang berhasil dihemat, dan 8 lencana pencapaian keluarga.',
+      },
+      {
+        title: 'Setor ke Celengan Visual',
+        detail:
+          'Gunakan celengan interaktif untuk menyisihkan sisa uang harian langsung ke Target Tabungan yang ditautkan.',
+      },
+      {
+        title: 'Buka & bagikan Keuangan Wrapped Bulanan',
+        detail:
+          'Klik tombol "Lihat Wrapped" untuk membuka 6 slide cerita interaktif (kategori paling sering, hari paling hemat, perbandingan arus kas, dan apresiasi tabungan). Salin teks atau kirim langsung ke WhatsApp.',
+      },
+    ],
+    tips: [
+      'Atur batas pengeluaran harian fleksibel agar hari belanja kebutuhan pokok terencana tidak memutus motivasi streak keluarga.',
+    ],
+  },
+  {
+    id: 'meal-planner-leftover-advisor',
+    order: '50',
+    title: 'Perencana Menu Makan 7 Hari & Asisten Sisa Bahan Kulkas',
+    summary:
+      'Cara menyusun jadwal sarapan/siang/malam mingguan, mengirim bahan kurang ke Daftar Belanja, serta mencari ide masakan hemat dari bahan yang tersisa di rumah.',
+    targetTab: 'mealplan',
+    targetLabel: 'Buka Menu & Dapur',
+    steps: [
+      {
+        title: 'Susun jadwal makan 7 hari di menu Menu & Dapur',
+        detail:
+          'Pilih hari Senin–Minggu untuk mengisi menu Sarapan, Makan Siang, dan Makan Malam atau gunakan preset masakan Nusantara siap pakai.',
+      },
+      {
+        title: 'Kirim bahan otomatis ke Daftar Belanja',
+        detail:
+          'Tekan tombol agregasi bahan agar seluruh kebutuhan yang belum tersedia di rumah langsung masuk ke menu "Belanja & Wishlist" sekaligus dicek terhadap sisa anggaran dapur.',
+      },
+      {
+        title: 'Gunakan Asisten Sisa Bahan Kulkas',
+        detail:
+          'Ketik bahan yang masih tersisa (misalnya telur, tahu, kol, wortel) pada panel Asisten Sisa Bahan untuk mendapat rekomendasi resep hemat, estimasi penghematan dibanding beli di luar, dan tombol pasang ke jadwal 7 hari.',
+      },
+    ],
+    tips: [
+      'Anda dapat menyalakan pemutar musik atau radio pagi yang tersedia di halaman Menu & Dapur sambil merencanakan belanja mingguan.',
+    ],
+  },
+  {
+    id: 'document-vault-expiry',
+    order: '51',
+    title: 'Brankas Arsip Dokumen & Pengingat Kedaluwarsa',
+    summary:
+      'Cara mencatat arsip penting keluarga (KTP, KK, Paspor, SIM, BPJS, STNK, Ijazah) lengkap dengan pengingat otomatis sebelum masa berlaku habis.',
+    targetTab: 'documents',
+    targetLabel: 'Buka Arsip Dokumen',
+    steps: [
+      {
+        title: 'Tambahkan catatan dokumen baru',
+        detail:
+          'Masuk ke menu "Arsip Dokumen", pilih pemilik dokumen (anggota keluarga), jenis dokumen, nomor referensi, tanggal kedaluwarsa, serta lampiran bila diperlukan.',
+      },
+      {
+        title: 'Pantau status masa berlaku < 30 hari',
+        detail:
+          'Dokumen yang akan berakhir dalam kurang dari 30 hari atau sudah kedaluwarsa otomatis diberi penanda peringatan dan muncul di Pusat Notifikasi aplikasi serta browser.',
+      },
+      {
+        title: 'Kirim pengingat ke WhatsApp',
+        detail:
+          'Gunakan tombol kirim peringatan pada kartu dokumen atau aktifkan pengingat otomatis di WhatsApp Web agar perpanjangan SIM/STNK/Paspor tidak terlewat.',
+      },
+    ],
+    tips: [
+      'Hindari mengunggah file berukuran sangat besar; cukup simpan foto terkompresi atau ringkasan referensi penting yang mudah dicari saat dibutuhkan.',
+    ],
+  },
+  {
+    id: 'merchant-analytics-vehicle-log',
+    order: '52',
+    title: 'Analitik Toko/Merchant Favorit & Log Kendaraan Keluarga',
+    summary:
+      'Cara melihat peringkat toko tempat keluarga paling sering berbelanja di Laporan serta melacak efisiensi BBM (km/L) dan jadwal servis kendaraan di Aset.',
+    targetTab: 'assets',
+    targetLabel: 'Buka Aset & Kekayaan',
+    steps: [
+      {
+        title: 'Cek peringkat toko di menu Tren & PDF',
+        detail:
+          'Gulir ke panel Analitik Toko/Merchant pada menu "Tren & PDF" untuk melihat grafik batang jumlah belanja, frekuensi kunjungan, rata-rata struk, serta perbandingan dengan bulan lalu.',
+      },
+      {
+        title: 'Catat pengisian BBM & odometer di menu Aset & Kekayaan',
+        detail:
+          'Buka panel "Log Kendaraan Keluarga" di menu "Aset & Kekayaan". Masukkan kendaraan, kilometer odometer terkini, jumlah liter BBM, dan biaya pengisian.',
+      },
+      {
+        title: 'Pantau efisiensi km/L & pengingat ganti oli',
+        detail:
+          'Sistem otomatis menghitung konsumsi BBM (km/L) serta biaya per kilometer dan memberi tahu ketika odometer mendekati jadwal ganti oli atau servis berkala.',
+      },
+    ],
+    tips: [
+      'Tuliskan nama toko atau marketplace secara konsisten di awal deskripsi transaksi (misalnya "Alfamart - ...") agar pengelompokan merchant lebih akurat.',
+    ],
+  },
+  {
+    id: 'kids-mission-itemized-split',
+    order: '53',
+    title: 'Papan Misi & Uang Saku Anak + Split Bill Per-Item',
+    summary:
+      'Cara memotivasi anak menabung lewat checklist misi harian di menu Anggaran serta menghitung patungan makan/belanja per item di Hutang & Piutang.',
+    targetTab: 'budgets',
+    targetLabel: 'Buka Anggaran',
+    steps: [
+      {
+        title: 'Kelola Papan Misi & Uang Saku Anak di menu Anggaran',
+        detail:
+          'Tambahkan profil anak beserta daftar misi harian (ibadah, belajar, tugas rumah) dan nominal hadiahnya. Centang misi yang selesai untuk menghitung progres uang saku mingguan.',
+      },
+      {
+        title: 'Setor hasil misi ke Target Tabungan',
+        detail:
+          'Tekan tombol setor pada kartu anak agar total imbalan misi langsung ditambahkan ke celengan Target Tabungan keluarga yang ditautkan.',
+      },
+      {
+        title: 'Gunakan Split Bill Per-Item di menu Hutang & Piutang',
+        detail:
+          'Masukkan daftar pesanan beserta harga, centang siapa memesan item apa, lalu isi pajak, layanan, ongkir, atau diskon. Aplikasi membagi biaya tambahan secara proporsional dan siap mengirim tagihan personal via WhatsApp.',
+      },
+    ],
+    tips: [
+      'Gunakan tombol reset mingguan pada Papan Misi setiap Senin pagi agar target uang saku anak selalu segar di awal pekan.',
+    ],
+  },
+  {
+    id: 'whatif-simulator-anomaly-bulk',
+    order: '54',
+    title: 'Simulator Ketahanan Kas "What-If", Radar Anomali & Aksi Massal',
+    summary:
+      'Cara menguji skenario keuangan 12 bulan ke depan, mendeteksi lonjakan pengeluaran lebih dini, serta merapikan banyak transaksi sekaligus di Buku Kas.',
+    targetTab: 'reports',
+    targetLabel: 'Buka Tren & PDF',
+    steps: [
+      {
+        title: 'Uji skenario 12 bulan di Simulator What-If',
+        detail:
+          'Di menu "Tren & PDF", geser kontrol perubahan pemasukan, penghematan pengeluaran, rencana cicilan baru, atau bonus/THR untuk membandingkan kurva Baseline vs Skenario.',
+      },
+      {
+        title: 'Pantau Radar Kecepatan Anggaran & Anomali',
+        detail:
+          'Tinjau kategori yang pemakaiannya lebih cepat dari ritme hari berjalan serta transaksi bernilai di atas rata-rata agar anggaran tetap aman sebelum akhir bulan.',
+      },
+      {
+        title: 'Rapikan transaksi ganda & jalankan Aksi Massal di Buku Kas',
+        detail:
+          'Di menu "Buku Kas", cek peringatan potensi transaksi ganda dan gunakan kotak centang untuk ubah kategori massal, ekspor baris terpilih, atau hapus massal sekaligus.',
+      },
+    ],
+    tips: [
+      'Gunakan pemilih rentang tanggal kustom (preset 7/30 hari) di Buku Kas saat melakukan evaluasi mingguan atau pengecekan mutasi rekening.',
+    ],
+  },
+  {
+    id: 'google-auth-domain-troubleshooting',
+    order: '55',
+    title: 'Mengatasi Error Login Google (auth/unauthorized-domain)',
+    summary:
+      'Langkah perbaikan jika muncul peringatan domain belum diotorisasi saat masuk menggunakan Google dari domain preview baru atau hasil impor GitHub.',
+    targetTab: 'collab',
+    targetLabel: 'Buka Keluarga & Akun',
+    steps: [
+      {
+        title: 'Salin nama domain dari peringatan error',
+        detail:
+          'Pada banner error merah di bawah header halaman masuk, klik tombol "Salin Domain" untuk menyalin hostname aktif (misalnya *.run.app) yang sedang dibuka browser.',
+      },
+      {
+        title: 'Tambahkan ke Authorized domains di Firebase Console',
+        detail:
+          'Jika Anda pemilik proyek Firebase yang terhubung di firebase-applet-config.json, buka Firebase Console → Authentication → Settings → Authorized domains, lalu tambahkan domain preview dev dan shared aplikasi.',
+      },
+      {
+        title: 'Segarkan cache atau tautkan proyek Firebase baru',
+        detail:
+          'Setelah domain ditambahkan, klik "Segarkan Cache" di banner error lalu coba masuk kembali. Jika tidak memiliki akses ke proyek Firebase lama hasil impor, buat/tautkan proyek Firebase milik Anda sendiri melalui pengaturan Firebase.',
+      },
+    ],
+    tips: [
+      'Pastikan pop-up browser diizinkan untuk situs ini karena login Google menggunakan metode signInWithPopup.',
+      'Untuk layanan AI sisi server (Scan Struk, Catat Cepat, Suara, Analisis), pastikan GEMINI_API_KEY sudah diisi di pengaturan environment/Secrets sesuai daftar pada .env.example.',
+    ],
+  },
+  {
+    id: 'quick-command-duplicate-animations',
+    order: '56',
+    title: 'Pencarian Cepat (Ctrl+K), Catat Ulang 1-Klik & Animasi Grafik Bulan',
+    summary:
+      'Cara berpindah menu, mencari transaksi lintas bulan, menyalin ulang transaksi rutin dalam 1 klik, serta menikmati transisi halus saat mengganti bulan pada grafik Ringkasan.',
+    targetTab: 'overview',
+    targetLabel: 'Buka Ringkasan',
+    steps: [
+      {
+        title: 'Buka Command Palette dengan Ctrl+K / ⌘K atau tombol "Cari"',
+        detail:
+          'Tekan Ctrl+K (Windows/Linux) atau ⌘K (Mac), atau klik tombol "Cari" di header atas saat aplikasi tidak terkunci. Ketik kata kunci untuk melompat ke menu mana saja, menjalankan aksi cepat (Catat Pengeluaran, Catat Pemasukan, Transfer, Keuangan Wrapped, Laporan PDF), atau mencari transaksi dari bulan mana pun.',
+      },
+      {
+        title: 'Gunakan keyboard untuk navigasi lebih cepat',
+        detail:
+          'Gunakan tombol panah ↑/↓ untuk memilih hasil, Enter untuk langsung membuka menu/aksi, dan Esc untuk menutup jendela pencarian.',
+      },
+      {
+        title: 'Catat Ulang (Duplikat) transaksi dalam 1 klik',
+        detail:
+          'Klik ikon salin (Duplikat) pada baris transaksi terbaru di halaman Ringkasan atau pada hasil transaksi di Command Palette. Formulir catat transaksi akan terbuka otomatis dengan nominal, kategori, sumber dana, dan keterangan yang sama agar siap disimpan.',
+      },
+      {
+        title: 'Transisi arah otomatis saat berpindah bulan',
+        detail:
+          'Saat berpindah bulan ke kiri atau kanan di Ringkasan, grafik donat pengeluaran, perbandingan kategori, arus kas harian/kumulatif, rincian pemasukan, dan kategori teratas bergerak halus mengikuti arah navigasi. Jika perangkat mengaktifkan mode kurangi gerakan (reduced motion), animasi otomatis disederhanakan.',
+      },
+    ],
+    tips: [
+      'Gunakan tombol duplikat untuk transaksi rutin yang nominalnya sama seperti bayar kos, parkir bulanan, atau langganan keluarga.',
+      'Command Palette mencari seluruh transaksi lintas bulan sehingga Anda tidak perlu berpindah-pindah bulan hanya untuk menemukan catatan lama.',
+    ],
+  },
+  {
+    id: 'cross-device-sync-conflict-protection',
+    order: '57',
+    title: 'Sinkronisasi Lintas Perangkat, Cadangan Konflik & Antrean Offline',
+    summary:
+      'Cara kerja perlindungan data otomatis saat 14 modul lokal disinkronkan antar perangkat ke cloud, termasuk penanganan offline dan cadangan bila terjadi konflik perubahan.',
+    targetTab: 'collab',
+    targetLabel: 'Buka Keluarga & Akun',
+    steps: [
+      {
+        title: 'Sinkronisasi otomatis untuk 14 modul lokal',
+        detail:
+          'Saat masuk dengan akun Google, perubahan pada modul lokal (seperti transaksi berulang, log kendaraan, menu makan, misi anak, arisan, tutup buku, kategori/tag kustom, template, aturan impor, streak hemat, rollover, dan haul zakat) dideteksi lewat sidik perubahan lokal (hash) agar hanya modul yang benar-benar berubah yang dikirim ke cloud.',
+      },
+      {
+        title: 'Perlindungan data lokal lama & cadangan konflik',
+        detail:
+          'Data lokal lama tanpa stempel waktu tidak akan tertimpa secara diam-diam. Jika perangkat mendeteksi perubahan berbeda antara data lokal dan data cloud pada modul yang sama, versi sebelumnya disimpan otomatis sebagai cadangan konflik di penyimpanan lokal perangkat sebelum pembaruan diterapkan.',
+      },
+      {
+        title: 'Antrean kirim ulang saat offline',
+        detail:
+          'Jika koneksi terputus ketika menyimpan perubahan, modul tersebut masuk ke antrean kirim ulang. Begitu perangkat kembali online atau Anda kembali membuka tab aplikasi, sinkronisasi dijalankan otomatis dan tampilan data ikut diperbarui.',
+      },
+    ],
+    tips: [
+      'Tetap lakukan Backup Arsip Penuh (.json) secara berkala dari menu Keluarga & Akun sebagai lapisan cadangan tambahan di luar sinkronisasi cloud.',
+      'Perhitungan inti seperti pembagian split bill per-item, batas diskon negatif, rollover anggaran, dan simulasi pelunasan utang kini diverifikasi lewat rangkaian unit test otomatis.',
     ],
   },
 ];

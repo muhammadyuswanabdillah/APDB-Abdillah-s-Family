@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowDownLeft,
+  ArrowUp,
+  ArrowUpDown,
   ArrowUpRight,
   CalendarRange,
   Check,
@@ -129,6 +132,8 @@ export function LedgerView({
   const [startDate, setStartDate] = useState<string>(() => getMonthDateBounds(monthKey).start);
   const [endDate, setEndDate] = useState<string>(() => getMonthDateBounds(monthKey).end);
   const [showMemberSummary, setShowMemberSummary] = useState(false);
+  const [sortField, setSortField] = useState<'date' | 'amount' | 'category'>('date');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [onlyDuplicates, setOnlyDuplicates] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -375,11 +380,22 @@ export function LedgerView({
         }
         return true;
       })
-      .sort((a, b) =>
-        onlyDuplicates
-          ? b.amount - a.amount || b.transactionDate.localeCompare(a.transactionDate)
-          : b.transactionDate.localeCompare(a.transactionDate),
-      );
+      .sort((a, b) => {
+        if (onlyDuplicates) {
+          return b.amount - a.amount || b.transactionDate.localeCompare(a.transactionDate);
+        }
+        const factor = sortDir === 'asc' ? 1 : -1;
+        if (sortField === 'amount') {
+          return (a.amount - b.amount) * factor || b.transactionDate.localeCompare(a.transactionDate);
+        }
+        if (sortField === 'category') {
+          return (
+            a.category.localeCompare(b.category, 'id-ID') * factor ||
+            b.transactionDate.localeCompare(a.transactionDate)
+          );
+        }
+        return a.transactionDate.localeCompare(b.transactionDate) * factor;
+      });
   }, [
     transactions,
     onlyDuplicates,
@@ -396,7 +412,36 @@ export function LedgerView({
     sourceFilter,
     memberFilter,
     searchTerm,
+    sortField,
+    sortDir,
   ]);
+
+  function handleToggleSort(field: 'date' | 'amount' | 'category') {
+    if (sortField === field) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDir(field === 'category' ? 'asc' : 'desc');
+    }
+  }
+
+  const selectedCategorySummary = useMemo(() => {
+    if (activeCategories.length === 0) return [];
+    const map = new Map<string, { income: number; expense: number; count: number }>();
+    for (const cat of activeCategories) {
+      map.set(cat, { income: 0, expense: 0, count: 0 });
+    }
+    for (const tx of filtered) {
+      const entry = map.get(tx.category) || { income: 0, expense: 0, count: 0 };
+      if (tx.type === 'income') entry.income += tx.amount;
+      else entry.expense += tx.amount;
+      entry.count += 1;
+      map.set(tx.category, entry);
+    }
+    return Array.from(map.entries())
+      .map(([name, stats]) => ({ name, ...stats }))
+      .sort((a, b) => b.expense + b.income - (a.expense + a.income));
+  }, [activeCategories, filtered]);
 
   const validSelectedIds = useMemo(() => {
     const validSet = new Set(filtered.map((t) => t.id));
@@ -1491,6 +1536,50 @@ export function LedgerView({
         )}
       </div>
 
+      {/* Category Totals Summary (when filtering by 1+ categories) */}
+      {selectedCategorySummary.length > 0 && filtered.length > 0 && (
+        <section className="bg-surface border border-line rounded-xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-ink">
+              Ringkasan per Kategori Dipilih ({selectedCategorySummary.length})
+            </span>
+            <span className="text-ink-subtle font-mono tabular-nums">
+              {filtered.length} transaksi
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {selectedCategorySummary.map((item) => (
+              <div
+                key={`cat-sum-${item.name}`}
+                className="px-3.5 py-2.5 rounded-lg bg-surface-hover/75 border border-line-subtle flex items-center justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold text-ink truncate">{item.name}</p>
+                  <p className="text-[11px] text-ink-subtle font-mono tabular-nums">
+                    {item.count} transaksi
+                  </p>
+                </div>
+                <div className="text-right font-mono tabular-nums shrink-0 space-y-0.5">
+                  {item.income > 0 && (
+                    <p className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                      +{formatRupiah(item.income)}
+                    </p>
+                  )}
+                  {item.expense > 0 && (
+                    <p className="text-red-600 dark:text-red-400 font-semibold">
+                      -{formatRupiah(item.expense)}
+                    </p>
+                  )}
+                  {item.income === 0 && item.expense === 0 && (
+                    <p className="text-ink-subtle">Rp0</p>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Ledger Table */}
       <section className="bg-surface border border-line rounded-xl overflow-hidden">
         {filtered.length === 0 ? (
@@ -1519,7 +1608,30 @@ export function LedgerView({
           </div>
         ) : (
           <>
-            {/* Mobile Card List */}
+            {/* Mobile Sort Bar + Card List */}
+            <div className="md:hidden px-4 py-2.5 border-b border-line-subtle bg-surface-hover/60 flex items-center justify-between gap-2 text-xs">
+              <span className="text-ink-subtle font-medium">Urutkan:</span>
+              <select
+                aria-label="Urutkan transaksi"
+                value={`${sortField}:${sortDir}`}
+                onChange={(e) => {
+                  const [f, d] = e.target.value.split(':') as [
+                    'date' | 'amount' | 'category',
+                    'asc' | 'desc',
+                  ];
+                  setSortField(f);
+                  setSortDir(d);
+                }}
+                className="px-2.5 py-1.5 min-h-[34px] text-xs font-medium text-ink bg-surface border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/25"
+              >
+                <option value="date:desc">Tanggal Terbaru</option>
+                <option value="date:asc">Tanggal Terlama</option>
+                <option value="amount:desc">Nominal Terbesar</option>
+                <option value="amount:asc">Nominal Terkecil</option>
+                <option value="category:asc">Kategori A–Z</option>
+                <option value="category:desc">Kategori Z–A</option>
+              </select>
+            </div>
             <div className="md:hidden divide-y divide-line-subtle overflow-hidden">
               <AnimatePresence initial={false}>
               {filtered.map((tx) => {
@@ -1680,11 +1792,41 @@ export function LedgerView({
                       </th>
                     )}
                     <th className={`${isCompact ? 'py-2.5 px-4' : 'py-3 px-6'} whitespace-nowrap`}>
-                      Tanggal
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSort('date')}
+                        className="inline-flex items-center gap-1 hover:text-ink transition-colors"
+                      >
+                        <span>Tanggal</span>
+                        {sortField === 'date' ? (
+                          sortDir === 'asc' ? (
+                            <ArrowUp className="w-3.5 h-3.5 text-brand" />
+                          ) : (
+                            <ArrowDown className="w-3.5 h-3.5 text-brand" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="w-3 h-3 opacity-60" />
+                        )}
+                      </button>
                     </th>
                     <th className={`${isCompact ? 'py-2.5 px-3' : 'py-3 px-4'}`}>Keterangan</th>
                     <th className={`${isCompact ? 'py-2.5 px-3' : 'py-3 px-4'} whitespace-nowrap`}>
-                      Kategori
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSort('category')}
+                        className="inline-flex items-center gap-1 hover:text-ink transition-colors"
+                      >
+                        <span>Kategori</span>
+                        {sortField === 'category' ? (
+                          sortDir === 'asc' ? (
+                            <ArrowUp className="w-3.5 h-3.5 text-brand" />
+                          ) : (
+                            <ArrowDown className="w-3.5 h-3.5 text-brand" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="w-3 h-3 opacity-60" />
+                        )}
+                      </button>
                     </th>
                     <th className={`${isCompact ? 'py-2.5 px-3' : 'py-3 px-4'} whitespace-nowrap`}>
                       Sumber Dana
@@ -1697,7 +1839,22 @@ export function LedgerView({
                         isCompact ? 'py-2.5 px-3' : 'py-3 px-4'
                       } text-right whitespace-nowrap`}
                     >
-                      Nominal
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSort('amount')}
+                        className="inline-flex items-center gap-1 hover:text-ink transition-colors ml-auto"
+                      >
+                        <span>Nominal</span>
+                        {sortField === 'amount' ? (
+                          sortDir === 'asc' ? (
+                            <ArrowUp className="w-3.5 h-3.5 text-brand" />
+                          ) : (
+                            <ArrowDown className="w-3.5 h-3.5 text-brand" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="w-3 h-3 opacity-60" />
+                        )}
+                      </button>
                     </th>
                     <th
                       className={`${

@@ -258,7 +258,7 @@ export function NotificationsModal({
                 activeNotifications.map((item) => {
                   const isUrgent = item.severity === 'urgent';
                   const Icon =
-                    item.kind === 'negative_balance'
+                    item.kind === 'negative_balance' || item.kind === 'low_balance'
                       ? Wallet
                       : item.kind === 'document_expired' || item.kind === 'document_expiring'
                         ? FileWarning
@@ -339,7 +339,7 @@ export function NotificationsModal({
                             </button>
                           )}
 
-                          {item.kind === 'negative_balance' && (
+                          {(item.kind === 'negative_balance' || item.kind === 'low_balance') && (
                             <button
                               type="button"
                               onClick={() => {

@@ -46,6 +46,7 @@ import {
   SkipForward,
   Square,
   Target,
+  Undo2,
   Users,
   UtensilsCrossed,
   Wallet,
@@ -89,6 +90,7 @@ import {
 } from './lib/firestoreService';
 import {
   formatMonthLabel,
+  formatRupiah,
   getCurrentMonthKey,
   getTodayDateString,
   setPrivacyMaskEnabled,
@@ -157,6 +159,11 @@ import {
   sendBrowserNotification,
   setBrowserNotificationEnabled,
 } from './lib/notifications';
+import {
+  getLowBalanceThresholds,
+  LowBalanceThresholdMap,
+  setLowBalanceThreshold,
+} from './lib/lowBalanceThresholds';
 import { getSavedGoals, saveGoals } from './lib/goalsStorage';
 import {
   buildRecurringTransactionDate,
@@ -524,6 +531,7 @@ function FinanceWorkspace() {
   );
   const notifiedBrowserIdsRef = useRef<Set<string>>(new Set());
   const [cachedDocAlerts, setCachedDocAlerts] = useState<CachedDocumentExpiryAlert[]>([]);
+  const [lowBalanceThresholds, setLowBalanceThresholdsState] = useState<LowBalanceThresholdMap>({});
 
   // Persistent Media Player state (Music, Radio & YouTube)
   const [customTracks, setCustomTracks] = useState<MusicTrack[]>(() => getCustomMusicTracks());
@@ -603,6 +611,14 @@ function FinanceWorkspace() {
   const [editingReminder, setEditingReminder] = useState<BillReminder | null>(null);
 
   const [deletingTx, setDeletingTx] = useState<TransactionItem | null>(null);
+  const [undoDeleteToast, setUndoDeleteToast] = useState<{
+    backup: TransactionInput;
+    label: string;
+    amount: number;
+    token: number;
+  } | null>(null);
+  const [undoDeleteBusy, setUndoDeleteBusy] = useState(false);
+  const undoDeleteTimerRef = useRef<number | null>(null);
   const [deletingBatchTxs, setDeletingBatchTxs] = useState<TransactionItem[]>([]);
   const [deletingSource, setDeletingSource] = useState<FundingSource | null>(null);
   const [deletingReminder, setDeletingReminder] = useState<BillReminder | null>(null);
@@ -1599,10 +1615,20 @@ function FinanceWorkspace() {
   useEffect(() => {
     if (!uid) {
       setCachedDocAlerts([]);
+      setLowBalanceThresholdsState({});
       return;
     }
     setCachedDocAlerts(loadCachedDocumentExpiryAlerts(uid));
+    setLowBalanceThresholdsState(getLowBalanceThresholds(uid));
   }, [uid]);
+
+  useEffect(() => {
+    return () => {
+      if (undoDeleteTimerRef.current !== null) {
+        window.clearTimeout(undoDeleteTimerRef.current);
+      }
+    };
+  }, []);
 
   const monthTransactions = useMemo(
     () => transactions.filter((t) => t.transactionDate.startsWith(monthKey)),
@@ -1616,9 +1642,11 @@ function FinanceWorkspace() {
         budgets,
         transactions,
         fundingSources,
+        transfers,
+        lowBalanceThresholds,
         expiringDocuments: cachedDocAlerts,
       }),
-    [reminders, budgets, transactions, fundingSources, cachedDocAlerts],
+    [reminders, budgets, transactions, fundingSources, transfers, lowBalanceThresholds, cachedDocAlerts],
   );
 
   const activeNotifications = useMemo(
@@ -2479,13 +2507,62 @@ function FinanceWorkspace() {
 
   async function handleConfirmDeleteTx() {
     if (!deletingTx) return;
+    const backup: TransactionInput = {
+      type: deletingTx.type,
+      category: deletingTx.category,
+      amount: deletingTx.amount,
+      fundingSourceId: deletingTx.fundingSourceId,
+      fundingSourceName: deletingTx.fundingSourceName,
+      description: deletingTx.description,
+      transactionDate: deletingTx.transactionDate,
+      memberName: deletingTx.memberName,
+      ...(deletingTx.subCategory ? { subCategory: deletingTx.subCategory } : {}),
+      ...(deletingTx.tags && deletingTx.tags.length > 0 ? { tags: deletingTx.tags } : {}),
+    };
+    const label = deletingTx.description?.trim() || deletingTx.category;
+    const amount = deletingTx.amount;
+
     setDeleteBusy(true);
     try {
       await removeTransaction(deletingTx.id);
       setDeletingTx(null);
+      if (undoDeleteTimerRef.current !== null) {
+        window.clearTimeout(undoDeleteTimerRef.current);
+      }
+      const token = Date.now();
+      setUndoDeleteToast({ backup, label, amount, token });
+      undoDeleteTimerRef.current = window.setTimeout(() => {
+        setUndoDeleteToast((prev) => (prev && prev.token === token ? null : prev));
+        undoDeleteTimerRef.current = null;
+      }, 6000);
     } finally {
       setDeleteBusy(false);
     }
+  }
+
+  function handleDismissUndoToast() {
+    if (undoDeleteTimerRef.current !== null) {
+      window.clearTimeout(undoDeleteTimerRef.current);
+      undoDeleteTimerRef.current = null;
+    }
+    setUndoDeleteToast(null);
+  }
+
+  async function handleUndoDeleteTx() {
+    if (!undoDeleteToast || !uid || undoDeleteBusy) return;
+    const { backup } = undoDeleteToast;
+    setUndoDeleteBusy(true);
+    try {
+      await createTransaction(uid, backup);
+      handleDismissUndoToast();
+    } finally {
+      setUndoDeleteBusy(false);
+    }
+  }
+
+  function handleSaveLowBalanceThreshold(sourceId: string, amount: number) {
+    const next = setLowBalanceThreshold(uid, sourceId, amount);
+    setLowBalanceThresholdsState(next);
   }
 
   async function handleBatchUpdateCategory(ids: string[], category: string) {
@@ -4383,6 +4460,8 @@ function FinanceWorkspace() {
                   fundingSources={fundingSources}
                   transactions={transactions}
                   transfers={transfers}
+                  lowBalanceThresholds={lowBalanceThresholds}
+                  onSaveLowBalanceThreshold={handleSaveLowBalanceThreshold}
                   onOpenNewSource={openNewSource}
                   onOpenTransfer={() => setTransferModalOpen(true)}
                   onEditSource={openEditSource}
@@ -5245,6 +5324,58 @@ function FinanceWorkspace() {
         sinkingFunds={sinkingFunds}
         onClose={() => setWrappedModalOpen(false)}
       />
+
+      <AnimatePresence>
+        {undoDeleteToast && (
+          <motion.div
+            key={undoDeleteToast.token}
+            initial={{ opacity: 0, y: 16, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.98 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            role="status"
+            aria-live="polite"
+            className="fixed left-4 right-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-md bottom-[calc(4.9rem+env(safe-area-inset-bottom))] md:bottom-6 z-[70] bg-slate-900 dark:bg-slate-800 text-white rounded-xl shadow-lg border border-white/10 overflow-hidden print:hidden"
+          >
+            <div className="px-4 py-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold truncate">
+                  Transaksi dihapus: {undoDeleteToast.label}
+                </p>
+                <p className="text-[11px] font-mono tabular-nums text-white/75 mt-0.5">
+                  {formatRupiah(undoDeleteToast.amount)}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={undoDeleteBusy}
+                  onClick={handleUndoDeleteTx}
+                  className="inline-flex items-center gap-1.5 px-3 min-h-[38px] text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-60"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                  <span>{undoDeleteBusy ? 'Memulihkan...' : 'Batalkan'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDismissUndoToast}
+                  aria-label="Tutup pemberitahuan"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center text-white/70 hover:text-white rounded-lg transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <motion.div
+              initial={{ scaleX: 1 }}
+              animate={{ scaleX: 0 }}
+              transition={{ duration: 6, ease: 'linear' }}
+              style={{ transformOrigin: 'left center' }}
+              className="h-1 bg-emerald-400"
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <OfflineIndicator />
     </div>

@@ -1771,6 +1771,125 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       'Di ponsel, dropdown multi-select terbuka sebagai bottom sheet yang nyaman dijangkau ibu jari.',
     ],
   },
+  {
+    id: 'shared-board-checklist-reactions-edit',
+    order: '62',
+    title: 'Checklist Bersama, Reaksi Emoji & Edit di Papan Catatan',
+    summary:
+      'Cara membuat daftar belanja atau tugas yang bisa dicentang bersama, memberi reaksi emoji cepat, serta mengedit catatan tanpa kehilangan balasan.',
+    targetTab: 'chat',
+    targetLabel: 'Buka Obrolan & Catatan',
+    steps: [
+      {
+        title: 'Pilih mode "Daftar Checklist" saat menulis catatan',
+        detail:
+          'Di tab "Papan Catatan", klik "Tulis Catatan" lalu pilih tab "Daftar Checklist". Tulis satu butir per baris—setiap anggota ruang dapat langsung mengetuk butir untuk mencentang atau membatalkan centang secara real-time, lengkap dengan indikator progres selesai.',
+      },
+      {
+        title: 'Kirim reaksi emoji cepat pada kartu catatan',
+        detail:
+          'Ketuk tombol emoji pada bagian bawah kartu catatan untuk menambahkan reaksi cepat (👍, ✅, ❤️, 🙏, 🔥). Mengetuk reaksi yang sama sekali lagi akan membatalkan pilihan Anda.',
+      },
+      {
+        title: 'Edit catatan tanpa menghapus balasan',
+        detail:
+          'Penulis catatan atau pemilik ruang dapat menekan ikon edit (pensil) pada kartu untuk memperbaiki judul atau isi. Seluruh balasan, status centang checklist, dan reaksi yang sudah ada tetap terjaga, dan kartu otomatis menampilkan penanda "Diedit".',
+      },
+    ],
+    tips: [
+      'Saat menyalin catatan checklist, teks otomatis menyertakan simbol ☑ dan ☐ sehingga rapi ditempel ke WhatsApp atau aplikasi catatan lain.',
+      'Seluruh pembaruan checklist, reaksi, dan edit tersinkronisasi real-time di dalam ruang keluarga yang sama tanpa pengaturan tambahan.',
+    ],
+  },
+  {
+    id: 'ledger-sort-summary-undo',
+    order: '63',
+    title: 'Urutkan Kolom, Ringkasan Kategori & Batalkan Hapus (Undo)',
+    summary:
+      'Cara mengurutkan daftar transaksi, membaca total per kategori yang sedang difilter, dan memulihkan transaksi yang tidak sengaja terhapus.',
+    targetTab: 'ledger',
+    targetLabel: 'Buka Buku Kas',
+    steps: [
+      {
+        title: 'Urutkan berdasarkan Tanggal, Kategori, atau Nominal',
+        detail:
+          'Di layar desktop, klik judul kolom Tanggal, Kategori, atau Nominal untuk beralih antara urutan naik dan turun. Di layar ponsel, gunakan menu dropdown "Urutkan:" tepat di atas daftar kartu transaksi.',
+      },
+      {
+        title: 'Lihat ringkasan otomatis saat memfilter kategori',
+        detail:
+          'Begitu satu atau beberapa kategori dipilih di Buku Kas, deretan kartu ringkasan akan muncul otomatis menampilkan total Pemasukan, total Pengeluaran, serta jumlah transaksi untuk masing-masing kategori tersebut.',
+      },
+      {
+        title: 'Pulihkan transaksi terhapus dalam 6 detik',
+        detail:
+          'Saat menghapus satu transaksi, pemberitahuan gelap dengan garis waktu 6 detik akan muncul di bagian bawah layar. Tekan tombol "Batalkan" sebelum waktu habis untuk langsung mengembalikan transaksi tersebut beserta nominal, kategori, sumber dana, dan catatannya.',
+      },
+    ],
+    tips: [
+      'Fitur Undo 6 detik berlaku untuk penghapusan satu transaksi. Untuk penghapusan massal (banyak transaksi sekaligus), pastikan daftar pilihan sudah sesuai sebelum menekan konfirmasi.',
+    ],
+  },
+  {
+    id: 'low-balance-alerts',
+    order: '64',
+    title: 'Pengingat Saldo Menipis per Sumber Dana',
+    summary:
+      'Cara menetapkan batas saldo minimum untuk tiap rekening atau dompet agar aplikasi mengingatkan otomatis lewat ikon lonceng.',
+    targetTab: 'sources',
+    targetLabel: 'Buka Sumber Dana',
+    steps: [
+      {
+        title: 'Buka pengaturan batas pada kartu Sumber Dana',
+        detail:
+          'Di menu Sumber Dana, tekan ikon lonceng pada kartu rekening atau dompet yang ingin dipantau. Panel kecil "Pengingat Saldo Menipis" akan terbuka langsung di dalam kartu tersebut.',
+      },
+      {
+        title: 'Isi nominal minimum lalu simpan',
+        detail:
+          'Masukkan batas saldo aman (misalnya 500.000) lalu tekan "Simpan Batas". Untuk menonaktifkan pengingat pada rekening tersebut, tekan tombol "Matikan" atau simpan dalam keadaan kosong.',
+      },
+      {
+        title: 'Pantau peringatan di kartu dan ikon lonceng',
+        detail:
+          'Saat saldo sumber dana menyentuh atau turun di bawah batas yang ditentukan (berdasarkan transaksi dan transfer antar rekening), angka saldo dan kartu menampilkan penanda peringatan serta muncul otomatis di jendela Notifikasi lengkap dengan tombol "Cek Sumber Dana".',
+      },
+    ],
+    tips: [
+      'Batas minimum saldo disimpan secara lokal di perangkat ini sehingga Anda dapat mengatur ambang pengingat sesuai kebutuhan pemantauan masing-masing.',
+      'Jika saldo sampai berada di bawah Rp0, aplikasi tetap menampilkan peringatan "Saldo Minus" terpisah.',
+    ],
+  },
+  {
+    id: 'monthly-ai-summary-and-source-motion',
+    order: '65',
+    title: 'Ringkasan Bulanan Otomatis AI & Animasi Saldo Sumber Dana',
+    summary:
+      'Cara membaca, memperbarui, dan menyalin analisis teks keuangan bulanan otomatis di Ringkasan serta memahami indikator animasi saat saldo rekening berubah.',
+    targetTab: 'overview',
+    targetLabel: 'Buka Ringkasan',
+    steps: [
+      {
+        title: 'Buka halaman Ringkasan pada bulan yang memiliki transaksi',
+        detail:
+          'Kartu "Ringkasan Bulanan AI" tampil otomatis di bawah ringkasan kas harian. Saat pertama kali dibuka atau setelah ada perubahan transaksi, aplikasi menyusun analisis teks otomatis berisi status (Hemat, Seimbang, Perlu Waspada, atau Defisit), narasi singkat, 3 temuan utama, dan 3 saran praktis.',
+      },
+      {
+        title: 'Salin, perbarui, atau lipat kartu analisis',
+        detail:
+          'Gunakan tombol ikon salin untuk menyalin teks ringkasan ke pesan/catatan, ikon putar ulang untuk meminta analisis terbaru kapan saja, atau ikon panah untuk melipat kartu agar layar tetap ringkas.',
+      },
+      {
+        title: 'Pantau animasi perubahan pada kartu Sumber Dana Keluarga',
+        detail:
+          'Saat saldo rekening atau dompet berubah akibat transaksi baru, edit, hapus, atau transfer, nominal akan bergulir halus disertai kilau lembut (hijau jika bertambah, merah jika berkurang) dan indikator selisih sementara (±Rp...) tepat di bawah angka saldo.',
+      },
+    ],
+    tips: [
+      'Hasil ringkasan AI disimpan sementara (cache) per bulan di perangkat ini agar cepat dibuka tanpa meminta ulang ke server setiap kali berpindah tab.',
+      'Efek animasi dan kilau otomatis mengikuti pengaturan pengurangan gerakan (reduced motion) di perangkat Anda.',
+    ],
+  },
 ];
 
 

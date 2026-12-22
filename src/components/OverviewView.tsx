@@ -28,7 +28,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ACCOUNT_TYPE_LABELS,
   EXPENSE_CATEGORIES,
   EXPENSE_CATEGORY_COLORS,
   formatMonthLabel,
@@ -81,7 +80,9 @@ import {
   MonthLabelTransition,
   useMonthTransitionDirection,
 } from './MonthChartTransition';
+import { FundingSourceBalanceRow } from './FundingSourceBalanceRow';
 import { MarketplaceQuickGrid } from './MarketplaceMenu';
+import { MonthlyAiSummaryCard } from './MonthlyAiSummaryCard';
 import { MonthlyExpenseAnalysis } from './MonthlyExpenseAnalysis';
 import { QuickAiEntryBar } from './QuickAiEntryBar';
 import { SlideshowBanner } from './SlideshowBanner';
@@ -198,6 +199,7 @@ export function OverviewView({
     categoryTotals,
     sortedForChart,
     prevMonthExpenseTx,
+    prevMonthExpenseTotal,
     topComparisonRows,
     maxComparisonScale,
     overallMomExpenseDiff,
@@ -330,6 +332,7 @@ export function OverviewView({
       categoryTotals: totals,
       sortedForChart: sortedChart,
       prevMonthExpenseTx: prevExpenseTx,
+      prevMonthExpenseTotal: prevExpenseTotal,
       topComparisonRows: comparisonRows,
       maxComparisonScale: maxScale,
       overallMomExpenseDiff: momDiff,
@@ -925,24 +928,15 @@ export function OverviewView({
                 <motion.div
                   key={src.id}
                   variants={shouldReduceMotion ? undefined : staggerItemVariants}
-                  whileHover={
-                    shouldReduceMotion ? undefined : { x: 2, transition: SUBTLE_HOVER_SPRING }
-                  }
-                  className={`${isCompact ? 'py-2' : 'py-3'} flex items-center justify-between gap-4 rounded-lg px-2 -mx-2 hover:bg-surface-hover/50 transition-colors`}
                 >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-ink truncate">{src.name}</p>
-                    <p className="text-xs text-ink-subtle">
-                      {ACCOUNT_TYPE_LABELS[src.accountType]}
-                    </p>
-                  </div>
-                  <p
-                    className={`font-mono text-sm font-semibold tabular-nums shrink-0 ${
-                      src.currentBalance >= 0 ? 'text-ink' : 'text-red-600 dark:text-red-400'
-                    }`}
-                  >
-                    {formatRupiah(src.currentBalance)}
-                  </p>
+                  <FundingSourceBalanceRow
+                    id={src.id}
+                    name={src.name}
+                    accountType={src.accountType}
+                    currentBalance={src.currentBalance}
+                    isCompact={isCompact}
+                    onClick={() => onNavigateTab('sources')}
+                  />
                 </motion.div>
               ))}
             </motion.div>
@@ -1296,6 +1290,21 @@ export function OverviewView({
             </OverviewStatTile>
           </motion.div>
         </OverviewStatCardShell>
+      )}
+
+      {/* Automatic Monthly AI Financial Analysis */}
+      {!isBrandNew && (
+        <MonthlyAiSummaryCard
+          monthKey={monthKey}
+          monthTransactions={monthTransactions}
+          monthIncomeTotal={monthIncomeTotal}
+          monthExpenseTotal={monthExpenseTotal}
+          prevMonthExpenseTotal={prevMonthExpenseTotal}
+          totalBalance={totalBalance}
+          unpaidRemindersTotal={unpaidRemindersTotal}
+          categoryTotals={categoryTotals}
+          isCompact={isCompact}
+        />
       )}
 
       {/* Financial Health Score (0-100) */}

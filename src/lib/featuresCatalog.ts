@@ -31,6 +31,54 @@ export const FEATURE_GROUP_TABS: ReadonlyArray<{
 
 export const FEATURE_CATALOG_ITEMS: readonly FeatureCatalogItem[] = [
   {
+    id: 'monthly-ai-summary-and-source-anim-v3160',
+    name: 'Ringkasan Bulanan Otomatis AI & Animasi Saldo Sumber Dana',
+    group: 'keuangan_harian',
+    groupLabel: 'Keuangan Harian',
+    summary:
+      'Analisis keuangan bulanan berbasis teks AI yang diperbarui otomatis di halaman Ringkasan, dipadukan dengan efek animasi halus setiap kali saldo rekening atau dompet berubah.',
+    highlights: [
+      'Label status otomatis (Hemat/Seimbang/Perlu Waspada/Defisit), narasi, 3 temuan & 3 saran praktis',
+      'Cache lokal per bulan agar cepat dibuka, lengkap dengan tombol Perbarui, Salin & Lipat/Buka',
+      'Animasi angka bergulir, kilau hijau/merah & lencana selisih sementara saat saldo sumber dana berubah',
+    ],
+    addedVersion: 'v3.16.0',
+    updatedDate: '2026-12-22',
+    isNewUpdate: true,
+  },
+  {
+    id: 'shared-board-checklists-reactions-edits-v3150',
+    name: 'Checklist Bersama, Reaksi Emoji & Edit Papan Catatan',
+    group: 'otomasi_kolaborasi',
+    groupLabel: 'Otomasi & Kolaborasi',
+    summary:
+      'Tingkatkan Papan Catatan keluarga dengan daftar centang kolaboratif real-time, reaksi emoji cepat, serta edit isi catatan tanpa menghilangkan balasan maupun progres centang.',
+    highlights: [
+      'Mode Daftar Checklist interaktif dengan bilah progres selesai & salin berformat ☑/☐',
+      'Reaksi emoji cepat (👍 ✅ ❤️ 🙏 🔥) tersinkronisasi real-time antar anggota ruang',
+      'Edit catatan oleh penulis/pemilik ruang tanpa merusak balasan & tetap tanpa ubah aturan Firestore',
+    ],
+    addedVersion: 'v3.15.0',
+    updatedDate: '2026-12-22',
+    isNewUpdate: true,
+  },
+  {
+    id: 'ledger-sort-undo-low-balance-v3150',
+    name: 'Urutkan Buku Kas, Ringkasan Kategori, Undo 6 Detik & Saldo Menipis',
+    group: 'keuangan_harian',
+    groupLabel: 'Keuangan Harian',
+    summary:
+      'Kontrol lebih rapi untuk transaksi dan rekening harian lewat pengurutan kolom, ringkasan total per kategori aktif, tombol Batalkan Hapus 6 detik, dan pengingat saldo menipis per sumber dana.',
+    highlights: [
+      'Urutkan Tanggal/Kategori/Nominal (desktop & dropdown mobile) + kartu ringkasan per kategori',
+      'Toast Batalkan Hapus (Undo) 6 detik dengan pemulihan langsung ke Firestore',
+      'Batas minimum saldo per Sumber Dana yang otomatis memicu peringatan di ikon lonceng',
+    ],
+    addedVersion: 'v3.15.0',
+    updatedDate: '2026-12-22',
+    isNewUpdate: true,
+  },
+  {
     id: 'app-tour-and-ledger-ux-v3140',
     name: 'Tur Interaktif, Multi-Select & Filter Cepat Kategori + Animasi Buku Kas',
     group: 'keuangan_harian',
@@ -657,7 +705,7 @@ export function getSyncedFeatureCatalog(): {
 
   return {
     items: [...autoDerivedItems, ...FEATURE_CATALOG_ITEMS],
-    latestVersion: latestEntry?.version || 'v3.14.0',
+    latestVersion: latestEntry?.version || 'v3.16.0',
     latestDate: latestEntry?.date || '2026-12-22',
     latestSummary: latestEntry?.summary || '',
     recentUpdates: allEntries.slice(0, 4).map((e) => ({

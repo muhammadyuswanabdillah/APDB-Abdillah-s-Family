@@ -43,10 +43,14 @@ import {
 } from '../types/finance';
 import {
   isBoardMessage,
+  parseBoardChecklistEvent,
+  parseBoardEditEvent,
   parseBoardNote,
+  parseBoardReactionEvent,
   parseBoardReply,
   ParsedBoardNote,
   ParsedBoardReply,
+  splitEncodedNoteText,
 } from '../lib/sharedBoard';
 import { SharedNotesBoard } from './SharedNotesBoard';
 
@@ -154,7 +158,7 @@ export function FamilyChatView({
     const msgQuery = query(
       collection(db, 'familyRooms', activeRoomId, 'messages'),
       where('memberUids', 'array-contains', user.uid),
-      limit(100),
+      limit(250),
     );
     const unsub = onSnapshot(
       msgQuery,
@@ -217,16 +221,26 @@ export function FamilyChatView({
     });
   }, [activeRoom, messages, user.uid]);
 
-  const { chatMessages, boardNotes, boardRepliesByNoteId } = useMemo(() => {
+  const {
+    chatMessages,
+    boardNotes,
+    boardRepliesByNoteId,
+    boardChecklistByNoteId,
+    boardReactionsByNoteId,
+  } = useMemo(() => {
     const regular: FamilyChatMessage[] = [];
-    const notesList: ParsedBoardNote[] = [];
+    const notesMap = new Map<string, ParsedBoardNote>();
     const repliesMap = new Map<string, ParsedBoardReply[]>();
+    const checklistMap = new Map<string, Map<number, boolean>>();
+    const reactionMap = new Map<string, Map<string, Set<string>>>();
+    const editEvents: Array<NonNullable<ReturnType<typeof parseBoardEditEvent>>> = [];
 
+    // messages is already sorted ascending by createdAtMs
     for (const msg of messages) {
       if (isBoardMessage(msg)) {
         const parsedNote = parseBoardNote(msg);
         if (parsedNote) {
-          notesList.push(parsedNote);
+          notesMap.set(parsedNote.id, parsedNote);
           continue;
         }
         const parsedReply = parseBoardReply(msg);
@@ -236,16 +250,67 @@ export function FamilyChatView({
           repliesMap.set(parsedReply.parentNoteId, existing);
           continue;
         }
+        const checkEvent = parseBoardChecklistEvent(msg);
+        if (checkEvent) {
+          let noteChecks = checklistMap.get(checkEvent.parentNoteId);
+          if (!noteChecks) {
+            noteChecks = new Map<number, boolean>();
+            checklistMap.set(checkEvent.parentNoteId, noteChecks);
+          }
+          noteChecks.set(checkEvent.checkIndex, checkEvent.checked);
+          continue;
+        }
+        const reactEvent = parseBoardReactionEvent(msg);
+        if (reactEvent) {
+          let noteReacts = reactionMap.get(reactEvent.parentNoteId);
+          if (!noteReacts) {
+            noteReacts = new Map<string, Set<string>>();
+            reactionMap.set(reactEvent.parentNoteId, noteReacts);
+          }
+          let users = noteReacts.get(reactEvent.emoji);
+          if (!users) {
+            users = new Set<string>();
+            noteReacts.set(reactEvent.emoji, users);
+          }
+          if (reactEvent.active) {
+            users.add(reactEvent.senderId);
+          } else {
+            users.delete(reactEvent.senderId);
+          }
+          continue;
+        }
+        const editEvent = parseBoardEditEvent(msg);
+        if (editEvent) {
+          editEvents.push(editEvent);
+          continue;
+        }
+        continue;
       }
       regular.push(msg);
     }
 
+    // Apply latest valid edit revision (only note author or room owner)
+    for (const ev of editEvents) {
+      const target = notesMap.get(ev.parentNoteId);
+      if (!target) continue;
+      if (ev.senderId !== target.senderId && ev.senderId !== activeRoom?.ownerId) continue;
+      const { title, body } = splitEncodedNoteText(ev.text);
+      notesMap.set(target.id, {
+        ...target,
+        title,
+        body,
+        editedAtMs: ev.createdAtMs,
+      });
+    }
+
     return {
       chatMessages: regular,
-      boardNotes: notesList,
+      boardNotes: Array.from(notesMap.values()),
       boardRepliesByNoteId: repliesMap,
+      boardChecklistByNoteId: checklistMap,
+      boardReactionsByNoteId: reactionMap,
     };
-  }, [messages]);
+  }, [activeRoom?.ownerId, messages]);
 
   useEffect(() => {
     if (roomSubTab !== 'chat') return;
@@ -935,6 +1000,8 @@ export function FamilyChatView({
                   isRoomOwner={isOwner}
                   notes={boardNotes}
                   repliesByNoteId={boardRepliesByNoteId}
+                  checklistStateByNoteId={boardChecklistByNoteId}
+                  reactionsByNoteId={boardReactionsByNoteId}
                   loading={messagesLoading}
                   onPostNote={handlePostBoardEntry}
                   onDeleteMessage={(msgId) => deleteFamilyChatMessage(activeRoom.id, msgId)}

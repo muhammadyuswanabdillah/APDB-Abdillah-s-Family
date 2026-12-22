@@ -18,6 +18,7 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys';
 import QRCode from 'qrcode';
 import { registerFxRatesRoute } from './server/routes/fxRates.ts';
+import { registerMonthlyAiSummaryRoute } from './server/routes/monthlyAiSummary.ts';
 import { loadFirebaseConfig } from './server/utils.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -248,6 +249,7 @@ async function startServer() {
   });
 
   registerFxRatesRoute(app, verifyFirebaseIdToken);
+  registerMonthlyAiSummaryRoute(app, verifyFirebaseIdToken);
 
   app.get('/api/free-movies', async (req, res) => {
     const authUser = await verifyFirebaseIdToken(req.headers.authorization);

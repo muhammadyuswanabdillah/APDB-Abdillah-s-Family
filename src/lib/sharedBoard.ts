@@ -12,6 +12,9 @@ export const BOARD_NOTE_CATEGORIES: BoardNoteCategory[] = [
   'Umum',
 ];
 
+export const BOARD_REACTIONS = ['👍', '✅', '❤️', '🙏', '🔥'] as const;
+export type BoardReactionEmoji = (typeof BOARD_REACTIONS)[number];
+
 export const BOARD_NOTE_TONES: Array<{
   id: BoardNoteTone;
   label: string;
@@ -95,6 +98,7 @@ export interface ParsedBoardNote {
   senderName: string;
   createdAtMs: number;
   createdAt: FamilyChatMessage['createdAt'];
+  editedAtMs?: number;
 }
 
 export interface ParsedBoardReply {
@@ -107,8 +111,37 @@ export interface ParsedBoardReply {
   createdAt: FamilyChatMessage['createdAt'];
 }
 
+export interface ParsedBoardChecklistEvent {
+  parentNoteId: string;
+  checkIndex: number;
+  checked: boolean;
+  createdAtMs: number;
+}
+
+export interface ParsedBoardReactionEvent {
+  parentNoteId: string;
+  emoji: string;
+  active: boolean;
+  senderId: string;
+  createdAtMs: number;
+}
+
+export interface ParsedBoardEditEvent {
+  parentNoteId: string;
+  text: string;
+  senderId: string;
+  createdAtMs: number;
+}
+
+export type NoteBodyLine =
+  | { kind: 'check'; text: string; defaultChecked: boolean; checkIndex: number }
+  | { kind: 'text'; text: string };
+
 const NOTE_PREFIX = 'nb:';
 const REPLY_PREFIX = 'nr:';
+const CHECK_PREFIX = 'nc:';
+const REACT_PREFIX = 'nk:';
+const EDIT_PREFIX = 'ne:';
 
 const VALID_TONES = new Set<string>(BOARD_NOTE_TONES.map((t) => t.id));
 const VALID_CATEGORIES = new Set<string>(BOARD_NOTE_CATEGORIES);
@@ -117,26 +150,42 @@ export function getBoardToneStyle(tone: BoardNoteTone) {
   return BOARD_NOTE_TONES.find((t) => t.id === tone) || BOARD_NOTE_TONES[0];
 }
 
-export function isBoardNoteMessage(msg: FamilyChatMessage): boolean {
+function isZeroAmountShare(msg: FamilyChatMessage): boolean {
   return (
     msg.messageType === 'tx_share' &&
     msg.sharedAmount === 0 &&
-    typeof msg.sharedCategory === 'string' &&
-    msg.sharedCategory.startsWith(NOTE_PREFIX)
+    typeof msg.sharedCategory === 'string'
   );
+}
+
+export function isBoardNoteMessage(msg: FamilyChatMessage): boolean {
+  return isZeroAmountShare(msg) && msg.sharedCategory.startsWith(NOTE_PREFIX);
 }
 
 export function isBoardReplyMessage(msg: FamilyChatMessage): boolean {
-  return (
-    msg.messageType === 'tx_share' &&
-    msg.sharedAmount === 0 &&
-    typeof msg.sharedCategory === 'string' &&
-    msg.sharedCategory.startsWith(REPLY_PREFIX)
-  );
+  return isZeroAmountShare(msg) && msg.sharedCategory.startsWith(REPLY_PREFIX);
+}
+
+export function isBoardChecklistMessage(msg: FamilyChatMessage): boolean {
+  return isZeroAmountShare(msg) && msg.sharedCategory.startsWith(CHECK_PREFIX);
+}
+
+export function isBoardReactionMessage(msg: FamilyChatMessage): boolean {
+  return isZeroAmountShare(msg) && msg.sharedCategory.startsWith(REACT_PREFIX);
+}
+
+export function isBoardEditMessage(msg: FamilyChatMessage): boolean {
+  return isZeroAmountShare(msg) && msg.sharedCategory.startsWith(EDIT_PREFIX);
 }
 
 export function isBoardMessage(msg: FamilyChatMessage): boolean {
-  return isBoardNoteMessage(msg) || isBoardReplyMessage(msg);
+  return (
+    isBoardNoteMessage(msg) ||
+    isBoardReplyMessage(msg) ||
+    isBoardChecklistMessage(msg) ||
+    isBoardReactionMessage(msg) ||
+    isBoardEditMessage(msg)
+  );
 }
 
 export function encodeBoardNoteCategory(
@@ -148,6 +197,26 @@ export function encodeBoardNoteCategory(
 
 export function encodeBoardReplyCategory(parentNoteId: string): string {
   return `${REPLY_PREFIX}${parentNoteId}`.slice(0, 60);
+}
+
+export function encodeBoardChecklistCategory(parentNoteId: string): string {
+  return `${CHECK_PREFIX}${parentNoteId}`.slice(0, 60);
+}
+
+export function encodeBoardChecklistText(checkIndex: number, checked: boolean): string {
+  return `toggle:${checkIndex}:${checked ? 1 : 0}`;
+}
+
+export function encodeBoardReactionCategory(parentNoteId: string): string {
+  return `${REACT_PREFIX}${parentNoteId}`.slice(0, 60);
+}
+
+export function encodeBoardReactionText(emoji: string, active: boolean): string {
+  return `react:${emoji}:${active ? 1 : 0}`;
+}
+
+export function encodeBoardEditCategory(parentNoteId: string): string {
+  return `${EDIT_PREFIX}${parentNoteId}`.slice(0, 60);
 }
 
 export function encodeBoardNoteText(title: string, body: string): string {
@@ -162,6 +231,53 @@ export function encodeBoardNoteText(title: string, body: string): string {
   return `${cleanTitle}\n${cleanBody}`.slice(0, BOARD_NOTE_MAX_TOTAL);
 }
 
+export function splitEncodedNoteText(rawText: string): { title: string; body: string } {
+  const trimmed = (rawText || '').trim();
+  const newlineIndex = trimmed.indexOf('\n');
+  if (newlineIndex > 0) {
+    const firstLine = trimmed.slice(0, newlineIndex).trim();
+    const rest = trimmed.slice(newlineIndex + 1).trim();
+    // If first line itself is a checklist item, keep everything in body
+    if (/^\[[ xX]\]\s+/.test(firstLine)) {
+      return { title: '', body: trimmed };
+    }
+    return { title: firstLine, body: rest };
+  }
+  if (/^\[[ xX]\]\s+/.test(trimmed)) {
+    return { title: '', body: trimmed };
+  }
+  if (trimmed.length <= 64) {
+    return { title: trimmed, body: '' };
+  }
+  return { title: '', body: trimmed };
+}
+
+export function parseNoteBodyLines(body: string): NoteBodyLine[] {
+  if (!body.trim()) return [];
+  const lines = body.split(/\r?\n/);
+  const result: NoteBodyLine[] = [];
+  let checkIndex = 0;
+
+  for (const line of lines) {
+    const match = line.match(/^\[([ xX])\]\s+(.*)$/);
+    if (match) {
+      result.push({
+        kind: 'check',
+        defaultChecked: match[1].toLowerCase() === 'x',
+        text: match[2],
+        checkIndex,
+      });
+      checkIndex += 1;
+    } else {
+      result.push({
+        kind: 'text',
+        text: line,
+      });
+    }
+  }
+  return result;
+}
+
 export function parseBoardNote(msg: FamilyChatMessage): ParsedBoardNote | null {
   if (!isBoardNoteMessage(msg)) return null;
   const rawMeta = msg.sharedCategory.slice(NOTE_PREFIX.length);
@@ -173,18 +289,7 @@ export function parseBoardNote(msg: FamilyChatMessage): ParsedBoardNote | null {
     ? (rawCat as BoardNoteCategory)
     : 'Umum';
 
-  const rawText = (msg.text || '').trim();
-  const newlineIndex = rawText.indexOf('\n');
-  let title = '';
-  let body = rawText;
-
-  if (newlineIndex > 0) {
-    title = rawText.slice(0, newlineIndex).trim();
-    body = rawText.slice(newlineIndex + 1).trim();
-  } else if (rawText.length <= 64) {
-    title = rawText;
-    body = '';
-  }
+  const { title, body } = splitEncodedNoteText(msg.text || '');
 
   const createdAtMs =
     msg.createdAt && typeof msg.createdAt.toMillis === 'function'
@@ -222,6 +327,64 @@ export function parseBoardReply(msg: FamilyChatMessage): ParsedBoardReply | null
     senderName: msg.senderName,
     createdAtMs,
     createdAt: msg.createdAt,
+  };
+}
+
+export function parseBoardChecklistEvent(
+  msg: FamilyChatMessage,
+): ParsedBoardChecklistEvent | null {
+  if (!isBoardChecklistMessage(msg)) return null;
+  const parentNoteId = msg.sharedCategory.slice(CHECK_PREFIX.length).trim();
+  const match = (msg.text || '').trim().match(/^toggle:(\d+):([01])$/);
+  if (!parentNoteId || !match) return null;
+  const createdAtMs =
+    msg.createdAt && typeof msg.createdAt.toMillis === 'function'
+      ? msg.createdAt.toMillis()
+      : Date.now();
+  return {
+    parentNoteId,
+    checkIndex: Number(match[1]),
+    checked: match[2] === '1',
+    createdAtMs,
+  };
+}
+
+export function parseBoardReactionEvent(
+  msg: FamilyChatMessage,
+): ParsedBoardReactionEvent | null {
+  if (!isBoardReactionMessage(msg)) return null;
+  const parentNoteId = msg.sharedCategory.slice(REACT_PREFIX.length).trim();
+  const match = (msg.text || '').trim().match(/^react:(.+):([01])$/);
+  if (!parentNoteId || !match) return null;
+  const createdAtMs =
+    msg.createdAt && typeof msg.createdAt.toMillis === 'function'
+      ? msg.createdAt.toMillis()
+      : Date.now();
+  return {
+    parentNoteId,
+    emoji: match[1],
+    active: match[2] === '1',
+    senderId: msg.senderId,
+    createdAtMs,
+  };
+}
+
+export function parseBoardEditEvent(
+  msg: FamilyChatMessage,
+): ParsedBoardEditEvent | null {
+  if (!isBoardEditMessage(msg)) return null;
+  const parentNoteId = msg.sharedCategory.slice(EDIT_PREFIX.length).trim();
+  const text = (msg.text || '').trim();
+  if (!parentNoteId || !text) return null;
+  const createdAtMs =
+    msg.createdAt && typeof msg.createdAt.toMillis === 'function'
+      ? msg.createdAt.toMillis()
+      : Date.now();
+  return {
+    parentNoteId,
+    text,
+    senderId: msg.senderId,
+    createdAtMs,
   };
 }
 

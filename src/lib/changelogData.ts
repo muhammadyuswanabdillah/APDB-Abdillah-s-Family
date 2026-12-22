@@ -2,6 +2,36 @@ import { ChangelogEntry } from '../types/finance';
 
 export const BUILTIN_CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'v3.16.0',
+    version: 'v3.16.0',
+    date: '2026-12-22',
+    title: 'Ringkasan Bulanan Otomatis AI & Animasi Pembaruan Kartu Sumber Dana',
+    category: 'fitur',
+    summary:
+      'Menambahkan kartu analisis keuangan bulanan bertenaga AI yang berjalan otomatis di halaman Ringkasan berdasarkan transaksi bulan berjalan, serta efek animasi halus saat saldo tiap rekening atau sumber dana mengalami perubahan.',
+    items: [
+      'Ringkasan Bulanan Otomatis AI: Menyusun teks analisis otomatis di halaman Ringkasan berisi label status (Hemat, Seimbang, Perlu Waspada, atau Defisit), narasi perbandingan dengan bulan lalu, 3 temuan utama, dan 3 saran praktis. Mendukung cache lokal per bulan, tombol Perbarui, Salin, dan Lipat/Buka.',
+      'Pemrosesan AI Sisi Server yang Aman: Analisis dihasilkan lewat endpoint server terautentikasi yang memverifikasi sesi login, membatasi laju permintaan per akun, serta menjaga kunci API tetap berada di server.',
+      'Animasi Pembaruan Saldo Sumber Dana: Setiap kali saldo rekening atau dompet berubah (dari transaksi, transfer, atau penyesuaian), nominal bergulir halus (rolling digits) disertai kilau warna lembut (hijau saat naik, merah saat turun) dan indikator selisih sementara (±Rp...). Otomatis menghormati mode kurangi gerakan (reduced motion).',
+    ],
+  },
+  {
+    id: 'v3.15.0',
+    version: 'v3.15.0',
+    date: '2026-12-22',
+    title: 'Checklist Bersama, Reaksi & Edit Catatan, Urutkan Buku Kas, Undo Hapus 6 Detik & Pengingat Saldo Menipis',
+    category: 'fitur',
+    summary:
+      'Memperkaya kolaborasi di Papan Catatan dengan daftar checklist interaktif, reaksi emoji cepat, serta edit catatan tanpa menghapus balasan. Di sisi pengelolaan kas, Buku Kas kini mendukung pengurutan kolom dan ringkasan per kategori, penghapusan transaksi dilengkapi tombol Batalkan (Undo) 6 detik, dan setiap Sumber Dana bisa diberi batas minimum pengingat saldo menipis.',
+    items: [
+      'Checklist Bersama di Papan Catatan: Beralih antara mode "Catatan Biasa" dan "Daftar Checklist" saat menulis catatan baru. Setiap anggota ruang dapat mencentang/batal centang butir secara real-time lengkap dengan bilah progres selesai serta hasil salin bertanda ☑/☐.',
+      'Reaksi Emoji Cepat & Edit Catatan Tanpa Hilang Balasan: Tambahkan reaksi cepat (👍 ✅ ❤️ 🙏 🔥) pada setiap kartu catatan secara real-time. Penulis catatan (atau pemilik ruang) dapat mengedit isi catatan langsung sambil tetap menjaga seluruh balasan, centang checklist, dan reaksi yang sudah ada, lengkap dengan penanda "Diedit".',
+      'Urutkan Kolom & Ringkasan Kategori di Buku Kas: Klik header Tanggal, Kategori, atau Nominal di layar desktop—atau gunakan pilihan "Urutkan" di layar ponsel—untuk mengurutkan naik/turun. Saat satu atau lebih kategori dipilih, ringkasan total masuk, keluar, dan jumlah transaksi tampil otomatis per kategori.',
+      'Mode Undo (Batalkan Hapus) 6 Detik: Setelah menghapus satu transaksi di Buku Kas atau Ringkasan, pemberitahuan mengambang dengan penanda waktu 6 detik akan muncul di bagian bawah layar (aman di atas navigasi mobile) lengkap dengan tombol "Batalkan" untuk memulihkan transaksi langsung ke Firestore.',
+      'Pengingat Saldo Menipis per Sumber Dana: Tekan ikon lonceng pada kartu Sumber Dana untuk menetapkan batas saldo minimum (tersimpan lokal di perangkat). Jika saldo menyentuh atau turun di bawah batas tersebut, penanda peringatan tampil di kartu dan masuk otomatis ke panel Notifikasi lonceng dengan pintasan "Cek Sumber Dana".',
+    ],
+  },
+  {
     id: 'v3.14.0',
     version: 'v3.14.0',
     date: '2026-12-22',

@@ -1,6 +1,16 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowRightLeft, CheckCircle2, Pencil, Plus, Scale, Trash2, Wallet } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  BellRing,
+  CheckCircle2,
+  Pencil,
+  Plus,
+  Scale,
+  Trash2,
+  Wallet,
+} from 'lucide-react';
 import { ACCOUNT_TYPE_LABELS, formatRupiah, formatShortDate } from '../lib/constants';
 import { computeFundingSourceStats } from '../lib/transfersStorage';
 import { FundingSource, TransactionItem, TransferRecord } from '../types/finance';
@@ -11,6 +21,8 @@ interface FundingSourcesViewProps {
   fundingSources: FundingSource[];
   transactions: TransactionItem[];
   transfers: TransferRecord[];
+  lowBalanceThresholds?: Record<string, number>;
+  onSaveLowBalanceThreshold?: (sourceId: string, amount: number) => void;
   onOpenNewSource: () => void;
   onOpenTransfer: () => void;
   onEditSource: (source: FundingSource) => void;
@@ -23,6 +35,8 @@ export function FundingSourcesView({
   fundingSources,
   transactions,
   transfers,
+  lowBalanceThresholds,
+  onSaveLowBalanceThreshold,
   onOpenNewSource,
   onOpenTransfer,
   onEditSource,
@@ -32,6 +46,8 @@ export function FundingSourcesView({
 }: FundingSourcesViewProps) {
   const [reconcileSourceId, setReconcileSourceId] = useState<string | null>(null);
   const [actualBalanceInput, setActualBalanceInput] = useState('');
+  const [thresholdSourceId, setThresholdSourceId] = useState<string | null>(null);
+  const [thresholdInput, setThresholdInput] = useState('');
 
   const enrichedSources = fundingSources.map((src) => ({
     ...src,
@@ -94,6 +110,9 @@ export function FundingSourcesView({
         <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {enrichedSources.map((src, idx) => {
             const isReconciling = reconcileSourceId === src.id;
+            const isEditingThreshold = thresholdSourceId === src.id;
+            const minThreshold = lowBalanceThresholds?.[src.id] ?? 0;
+            const isLowBalance = minThreshold > 0 && src.currentBalance >= 0 && src.currentBalance <= minThreshold;
             const parsedActual =
               actualBalanceInput.trim() !== ''
                 ? Number(actualBalanceInput.replace(/[^\d]/g, '') || '0')
@@ -117,6 +136,33 @@ export function FundingSourcesView({
                     </p>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
+                    {onSaveLowBalanceThreshold && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isEditingThreshold) {
+                            setThresholdSourceId(null);
+                            setThresholdInput('');
+                          } else {
+                            setReconcileSourceId(null);
+                            setActualBalanceInput('');
+                            setThresholdSourceId(src.id);
+                            setThresholdInput(minThreshold > 0 ? String(minThreshold) : '');
+                          }
+                        }}
+                        className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg transition-colors ${
+                          isEditingThreshold || isLowBalance
+                            ? 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40'
+                            : minThreshold > 0
+                              ? 'text-brand-ink bg-brand-soft/60'
+                              : 'text-ink-subtle hover:text-ink'
+                        }`}
+                        title="Atur batas minimum saldo menipis"
+                        aria-label={`Atur batas saldo ${src.name}`}
+                      >
+                        <BellRing className="w-4 h-4" />
+                      </button>
+                    )}
                     {onReconcileAdjustment && (
                       <button
                         type="button"
@@ -125,6 +171,8 @@ export function FundingSourcesView({
                             setReconcileSourceId(null);
                             setActualBalanceInput('');
                           } else {
+                            setThresholdSourceId(null);
+                            setThresholdInput('');
                             setReconcileSourceId(src.id);
                             setActualBalanceInput(String(Math.max(0, Math.round(src.currentBalance))));
                           }
@@ -163,12 +211,98 @@ export function FundingSourcesView({
                   <p className="text-xs text-ink-subtle">Saldo Saat Ini</p>
                   <p
                     className={`text-xl font-bold font-mono tabular-nums mt-0.5 ${
-                      src.currentBalance >= 0 ? 'text-ink' : 'text-red-600 dark:text-red-400'
+                      src.currentBalance < 0
+                        ? 'text-red-600 dark:text-red-400'
+                        : isLowBalance
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-ink'
                     }`}
                   >
                     {formatRupiah(src.currentBalance)}
                   </p>
+                  {minThreshold > 0 && (
+                    <p
+                      className={`mt-1.5 flex items-center gap-1.5 text-[11px] font-medium ${
+                        isLowBalance
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-ink-subtle'
+                      }`}
+                    >
+                      {isLowBalance ? (
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <BellRing className="w-3 h-3 shrink-0" />
+                      )}
+                      <span>
+                        Batas minimum {formatRupiah(minThreshold)}
+                        {isLowBalance ? ' · Saldo menipis' : ''}
+                      </span>
+                    </p>
+                  )}
                 </div>
+
+                {isEditingThreshold && onSaveLowBalanceThreshold && (
+                  <div className="p-3 rounded-lg bg-surface-muted/70 border border-line space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-ink">Pengingat Saldo Menipis</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setThresholdSourceId(null);
+                          setThresholdInput('');
+                        }}
+                        className="text-ink-subtle hover:text-ink min-h-[28px]"
+                      >
+                        Tutup
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-ink-subtle leading-relaxed">
+                      Muncul di ikon lonceng jika saldo menyentuh atau turun di bawah batas ini.
+                    </p>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      aria-label={`Batas saldo minimum ${src.name}`}
+                      value={
+                        thresholdInput
+                          ? new Intl.NumberFormat('id-ID').format(
+                              Number(thresholdInput.replace(/[^\d]/g, '') || '0'),
+                            )
+                          : ''
+                      }
+                      onChange={(e) => setThresholdInput(e.target.value.replace(/[^\d]/g, ''))}
+                      placeholder="Contoh: 500.000 (kosongkan untuk nonaktif)"
+                      className="w-full px-2.5 py-2 min-h-[40px] text-xs font-mono tabular-nums bg-surface border border-line rounded-md text-ink"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const parsed = Number(thresholdInput.replace(/[^\d]/g, '') || '0');
+                          onSaveLowBalanceThreshold(src.id, parsed);
+                          setThresholdSourceId(null);
+                          setThresholdInput('');
+                        }}
+                        className="flex-1 px-3 py-2 min-h-[38px] text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-md transition-colors"
+                      >
+                        Simpan Batas
+                      </button>
+                      {minThreshold > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSaveLowBalanceThreshold(src.id, 0);
+                            setThresholdSourceId(null);
+                            setThresholdInput('');
+                          }}
+                          className="px-3 py-2 min-h-[38px] text-xs font-medium text-ink-muted bg-surface border border-line hover:bg-surface-hover rounded-md transition-colors"
+                        >
+                          Matikan
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {isReconciling && onReconcileAdjustment && (
                   <div className="p-3 rounded-lg bg-surface-muted/70 border border-line space-y-2.5 text-xs">

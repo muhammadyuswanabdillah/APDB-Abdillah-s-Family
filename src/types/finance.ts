@@ -262,6 +262,7 @@ export type NotificationKind =
   | 'budget_over'
   | 'budget_warn'
   | 'negative_balance'
+  | 'low_balance'
   | 'document_expired'
   | 'document_expiring';
 

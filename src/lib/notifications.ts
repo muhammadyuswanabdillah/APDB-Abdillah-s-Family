@@ -4,8 +4,10 @@ import {
   CategoryBudget,
   FundingSource,
   TransactionItem,
+  TransferRecord,
 } from '../types/finance';
 import { formatRupiah, getCurrentMonthKey } from './constants';
+import { computeFundingSourceStats } from './transfersStorage';
 import {
   DocumentCategoryId,
   getCategoryLabel,
@@ -117,6 +119,8 @@ export function buildLiveNotifications(params: {
   budgets: CategoryBudget[];
   transactions: TransactionItem[];
   fundingSources: FundingSource[];
+  transfers?: TransferRecord[];
+  lowBalanceThresholds?: Record<string, number>;
   expiringDocuments?: CachedDocumentExpiryAlert[];
   now?: Date;
 }): AppNotification[] {
@@ -196,15 +200,20 @@ export function buildLiveNotifications(params: {
     }
   }
 
-  // 3. Negative funding source balances
+  // 3. Negative & low funding source balances
   for (const src of params.fundingSources) {
-    const inSum = params.transactions
-      .filter((t) => t.fundingSourceId === src.id && t.type === 'income')
-      .reduce((s, t) => s + t.amount, 0);
-    const outSum = params.transactions
-      .filter((t) => t.fundingSourceId === src.id && t.type === 'expense')
-      .reduce((s, t) => s + t.amount, 0);
-    const balance = src.initialBalance + inSum - outSum;
+    const balance = params.transfers
+      ? computeFundingSourceStats(src, params.transactions, params.transfers).currentBalance
+      : (() => {
+          const inSum = params.transactions
+            .filter((t) => t.fundingSourceId === src.id && t.type === 'income')
+            .reduce((s, t) => s + t.amount, 0);
+          const outSum = params.transactions
+            .filter((t) => t.fundingSourceId === src.id && t.type === 'expense')
+            .reduce((s, t) => s + t.amount, 0);
+          return src.initialBalance + inSum - outSum;
+        })();
+
     if (balance < 0) {
       notifications.push({
         id: `src-${src.id}-negative`,
@@ -214,6 +223,18 @@ export function buildLiveNotifications(params: {
         message: `Saldo saat ini ${formatRupiah(balance)}. Periksa catatan pemasukan atau penyesuaian saldo.`,
         amount: balance,
       });
+    } else {
+      const threshold = params.lowBalanceThresholds?.[src.id] ?? 0;
+      if (threshold > 0 && balance <= threshold) {
+        notifications.push({
+          id: `src-${src.id}-low-${threshold}`,
+          severity: 'warning',
+          kind: 'low_balance',
+          title: `Saldo Menipis: ${src.name}`,
+          message: `Saldo ${formatRupiah(balance)} menyentuh batas minimum ${formatRupiah(threshold)}.`,
+          amount: balance,
+        });
+      }
     }
   }
 
